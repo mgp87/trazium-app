@@ -1,0 +1,14 @@
+/Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/deps/serde-ce1d0748d646afd1.d: /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs /Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/build/serde-a1e019cbddd356a2/out/private.rs
+
+/Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/deps/libserde-ce1d0748d646afd1.rlib: /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs /Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/build/serde-a1e019cbddd356a2/out/private.rs
+
+/Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/deps/libserde-ce1d0748d646afd1.rmeta: /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs /Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs /Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/build/serde-a1e019cbddd356a2/out/private.rs
+
+/Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs:
+/Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs:
+/Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs:
+/Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs:
+/Users/insekto/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs:
+/Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/build/serde-a1e019cbddd356a2/out/private.rs:
+
+# env-dep:OUT_DIR=/Users/insekto/Desktop/Personal_Projects/trazium-app/backend/target/debug/build/serde-a1e019cbddd356a2/out

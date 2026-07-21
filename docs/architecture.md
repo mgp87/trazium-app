@@ -1,0 +1,115 @@
+# Architecture
+
+Derived from [backlog.md](backlog.md). This describes the target shape of the system through launch (M0–M7), with the fast-follow and phase-2 pieces marked.
+
+## Design invariants
+
+These are the decisions that are not retrofittable (`CORE` in the backlog). Everything else is replaceable.
+
+1. **The log is the source of truth.** Run state is a fold over events, not a mutable row. Recovery, replay and evidence all fall out of this one choice.
+2. **Content addressing everywhere.** Definitions, policies, harnesses and payloads are identified by hash of their canonical form. Two YAML files that differ only in formatting produce the same hash.
+3. **Tenant isolation at the database, not the application.** RLS on every data table; an application bug cannot leak across orgs.
+4. **Secrets never materialise outside the executing node.** Resolved in memory immediately before the node runs; the log records the reference `{{secrets.x}}`, never the value.
+5. **One write path.** The UI calls the same `/v1` endpoints as the CLI. No privileged internal route.
+
+## Component map
+
+```
+                    ┌──────────────┐
+   browser ───────► │  app/        │  TanStack Start (SSR + UI)
+                    │  better-auth │
+                    └──────┬───────┘
+                           │  HTTP /v1 (Bearer token, scoped)
+   trazium CLI ────────────┤
+   webhooks / CI ──────────┤
+                    ┌──────▼───────┐
+                    │ crates/api   │  axum: routing, authn/z, rate limit,
+                    │              │  SET LOCAL app.tenant_id per request
+                    └──────┬───────┘
+              ┌────────────┼────────────┐
+     ┌────────▼───────┐    │    ┌───────▼────────┐
+     │ crates/runtime │    │    │ crates/core    │
+     │ executor,      │    │    │ canon+hashing, │
+     │ queue, nodes,  │    │    │ event log,     │
+     │ agent loop     │    │    │ verify, refs   │
+     └────────┬───────┘    │    └───────┬────────┘
+              │            │            │
+        ┌─────▼────────────▼────────────▼─────┐
+        │ Postgres (Neon)   │  Payload store  │
+        │ events, defs,     │  R2 / S3 / fs   │
+        │ refs, queue, RLS  │  content-addr.  │
+        └───────────────────┴─────────────────┘
+```
+
+`packages/` holds versioned workflow bundles (e.g. Recruiting) as plain definitions — they install through the same push/promote path a customer uses.
+
+## Data model (core tables)
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `orgs`, `users`, `org_members`, `api_tokens` | Tenancy and auth | Token hashes argon2; scopes `read`/`write`/`deploy`/`admin` |
+| `events` | The chain | Partitioned monthly (pg_partman). `(tenant_id, run_id, seq, event_type, payload_hash, event_hash, prev_hash, created_at)`. App role: INSERT/SELECT only |
+| `chain_heads` | Latest hash per run | Written in the same transaction as the event — this is what makes appends atomic |
+| `definitions` | Immutable workflow/policy versions | `(tenant_id, def_hash, kind, content jsonb, created_by, created_at)`; insert is idempotent by hash |
+| `refs` | Environment pointers | `(tenant_id, name, def_hash, updated_by)`; every change emits `ref.updated {from, to, actor}` |
+| `credentials` | BYOK model provider keys | Envelope encrypted: master key (env/file) → per-tenant data key → AES-256-GCM |
+| `secrets` | Generic workspace secrets | Same envelope scheme. Write-only API: reads return metadata, never the value |
+| `tenant_limits` | Concurrency, retention, per-run caps | Fed by entitlements from billing |
+
+All data tables carry `tenant_id` with RLS `tenant_id = current_setting('app.tenant_id')`. The API middleware issues `SET LOCAL` per request; the CLI and webhooks go through the same middleware.
+
+## The chain
+
+Every event is hashed over its canonical JSON plus its predecessor:
+
+```
+event_hash = blake3( canon(event) || prev_hash )
+```
+
+Canonicalisation (`crates/core`, the `trazium-canon` module) sorts keys, normalises numbers and applies NFC, so the hash is stable across producers — Rust and the JS fixtures must agree, and golden vectors in the repo enforce it. SHA-256 is computed alongside BLAKE3 for export manifests, because auditors' tooling expects it.
+
+`verify(run_id)` walks the chain, recomputes each hash, and returns either `ok` or the first divergence with its `seq`. It detects both a tampered database field and a tampered payload blob in object storage, because the payload hash is inside the hashed event.
+
+Payloads over a size threshold live in the payload store, not the row: `PayloadStore { put(bytes) -> Hash; get(Hash) -> bytes }`, with an S3-compatible (R2) implementation for cloud and a filesystem one for self-hosted. Content addressing gives deduplication for free and keeps the same code path in both deployments.
+
+## Execution
+
+**Queue.** Postgres, no Redis: `SELECT ... FOR UPDATE SKIP LOCKED` for claiming work, tokio workers, and a per-tenant semaphore bounded by `tenant_limits.concurrency`. Two tenants cannot steal each other's slots. Dropping Redis is a deliberate operational simplification — one stateful dependency, one backup story.
+
+**Run FSM.** `pending → running → waiting_approval → completed | failed | cancelled`, derived from the log rather than stored. On startup the runtime finds orphaned runs and resumes from the last completed step; per-node-type idempotency is documented, because "resume" is only safe where re-execution is.
+
+**Cancellation and pause** are cooperative: a control signal checked between steps (and between agent-loop iterations), producing a clean stop at the next checkpoint rather than a kill. Every transition carries the human actor and a reason.
+
+**Node types.**
+
+- *Triggers* — webhook (unique URL per workflow+environment, optional HMAC), cron (versioned inside the definition, as it should be), manual.
+- *Logic* — branch and loop, plus JS transforms in an embedded rquickjs sandbox: ~2s CPU interrupt, 128MB, 30s wall clock, no network, no filesystem. `while(true){}` fails that run cleanly and touches nothing else.
+- *Actions* — HTTP (configurable retries/timeout), Slack, email via Resend, Google Sheets. Every external call is an event with request and response refs.
+- *LLM call* — a `LlmProvider` trait over Anthropic/OpenAI/Azure using the tenant's own keys. The event records the model string the provider actually returned, prompt and response hashes, tokens and latency.
+- *Agent* — a tool-use loop over the LLM node, where tools are connected nodes, bounded by `max_iterations` and a token/currency budget. Each iteration emits `agent.decision {tool, args_hash, rationale}`.
+- *Approval* — parks the run in `waiting_approval` without holding a concurrency slot; resumes from an emailed link or from the API.
+
+**Per-run limits** (30 min total, 10MB per step payload, 500 steps, all tiered) exist so no single run can degrade the platform. A breach ends the run with an explanatory `run.failed {limit_exceeded}` event rather than a generic crash.
+
+## Governance layer
+
+- **Secrets resolution** happens when the node config is materialised, immediately before execution. Decrypted values are registered in the logger's denylist for the lifetime of the run, so redaction works by value as well as by pattern. Promotion is blocked if a definition references a secret that does not exist.
+- **Policies** (phase 2) are themselves content-addressed definitions — budget, allowed tools, approval triggers, deny patterns — evaluated by an auditable Rust evaluator, bound by ref, and merged org → environment → workflow with "most restrictive wins".
+- **Agent harness** (phase 2) is a block inside the agent node definition: tool allowlist with per-tool argument schemas validated *before* the tool runs, output guards, retry policy, stop conditions. A different harness is a different definition hash, so the run pins exactly which one governed it.
+- **Kill-switch** (phase 2) is hierarchical — workflow, environment or whole org — draining the queue and blocking new launches until an explicit two-step re-arm with a mandatory reason.
+
+## Evidence path
+
+The run timeline in the app is a projection of the log, with payloads fetched lazily through signed URLs. The raw event table view stays available as a "Raw" tab for power users.
+
+Export (phase 2) streams `events.jsonl` + `payloads/` + `manifest.json {chain_head, algos, sha256}` — the JSONL drops straight into `jq` or Splunk. The standalone verifier is a separate public Apache-2.0 repo, under 500 lines, with zero dependencies on the core: an auditor should be able to check an export without running or trusting Trazium.
+
+## Deployment
+
+Multi-stage Dockerfile producing one image; Postgres on Neon, blobs on R2. Self-hosted (phase 3) is the same artefact under docker compose with a TOML config, an offline ed25519-signed licence file, and an air-gap flag that disables all outbound calls. The payload store trait and the Redis-free queue are what make one codebase serve both.
+
+## Deliberate non-goals for launch
+
+- No visual editor at launch — YAML and CLI are the interface, with a read-only graph view as the fallback if the schedule slips.
+- No self-serve billing at launch — 20 early-access customers are invoiced through Stripe Payment Links by hand.
+- No import from n8n/Flowise/Make until demand justifies it; migration is done concierge, and the conversion story is best-effort with an honest gap report.

@@ -15,6 +15,7 @@ AI workflows in production are black boxes. When one fails — or when an audito
 - **Replay.** From a run's timeline, relaunch from the exact step that failed, with the state it had.
 - **Secure by default.** BYOK credentials and workspace secrets under envelope encryption — values never reach the database in clear, the event log, or internal logs.
 - **Human oversight as evidence.** Per-step approval, live intervention, and a hierarchical kill-switch — the EU AI Act Art. 14 taxonomy, recorded as events.
+- **Everything as code.** any governance artifact (workflows, policies, harness, boundaries, risk register, evals, alert rules) is a YAML definition: YAML -> canon -> hash with push/promote, changes as events. 
 
 ## Launch ICP
 

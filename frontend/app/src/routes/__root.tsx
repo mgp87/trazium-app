@@ -11,6 +11,7 @@ import WorkOSProvider from '../integrations/workos/provider'
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { AppShell } from '#/components/app-shell'
 import { getLocale } from '#/paraglide/runtime'
+import { listOrgs } from '#/lib/api/client'
 
 import appCss from '../styles.css?url'
 
@@ -26,6 +27,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       document.documentElement.setAttribute('lang', getLocale())
     }
   },
+
+  /* The shell's own data comes through the seam like everything else, so no
+     component below it reaches for a fixture. */
+  loader: async () => ({ org: (await listOrgs())[0] }),
 
   head: () => ({
     meta: [
@@ -54,8 +59,9 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 })
 
 function RootLayout() {
+  const { org } = Route.useLoaderData()
   return (
-    <AppShell>
+    <AppShell org={org}>
       <Outlet />
     </AppShell>
   )

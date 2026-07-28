@@ -350,6 +350,9 @@ body {
     display: none !important;
   }
 
+  /* Paper is the one place pure white and pure black are correct: the ink
+     ground would empty a cartridge, and the palette's contrast was designed
+     for a lit screen, not for reflected light. */
   body {
     background: #fff;
     color: #000;

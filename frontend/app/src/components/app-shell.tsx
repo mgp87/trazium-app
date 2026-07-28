@@ -13,10 +13,10 @@ import {
   Users,
 } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
+import type { Org } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale, locales, localizeHref, setLocale } from '#/paraglide/runtime'
-import { ORGS } from '#/lib/api/fixtures'
 
 /** The Trazium mark, from the brand asset set. */
 function Mark({ className }: { className?: string }) {
@@ -63,10 +63,9 @@ const SECTIONS: { heading: () => string; items: NavItem[] }[] = [
   },
 ]
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, org }: { children: ReactNode; org: Org }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const locale = getLocale()
-  const org = ORGS[0]
 
   /* The mobile scroller is ~700px of destinations in a 336px strip, so the
      active item can sit off-screen and the operator cannot see where they

@@ -133,7 +133,7 @@ export function Hash({
     >
       {value}
       {copied ? (
-        <Check className="size-3 text-verdigris" />
+        <Check className="size-3 text-copper" />
       ) : (
         <Copy className="size-3 opacity-40 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-60 transition-opacity" />
       )}

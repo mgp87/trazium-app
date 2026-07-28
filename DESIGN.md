@@ -12,6 +12,7 @@ colors:
   copper-bright: "oklch(0.82 0.09 58)"
   verdigris: "oklch(0.72 0.09 165)"
   vermillion: "oklch(0.68 0.17 27)"
+  vermillion-on-wash: "oklch(0.76 0.15 27)"
   bone: "oklch(0.95 0.005 100)"
   bone-dim: "oklch(0.74 0.03 255)"
   bone-faint: "oklch(0.64 0.03 255)"
@@ -66,6 +67,12 @@ typography:
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: "0"
+  figure:
+    fontFamily: "Spline Sans Mono, ui-monospace, monospace"
+    fontSize: "2rem"
+    fontWeight: 400
+    lineHeight: 1
+    fontFeature: "tabular-nums slashed-zero"
   wordmark:
     fontFamily: "Archivo, system-ui, sans-serif"
     fontSize: "0.9375rem"
@@ -168,12 +175,14 @@ An oxidized-metal palette on iron-gall ink: one warm metal, two patinas, and a b
 
 ### Tertiary
 - **Vermillion** (`oklch(0.68 0.17 27)`): a check that failed. The divergent row, the recomputed-hash mismatch, non-zero exit codes. This is the red ink of a ledger correction; it appears rarely and always means something is wrong.
+- **Vermillion on Wash** (`oklch(0.76 0.15 27)`): the same ink, lightened for use *on* the 5% vermillion wash. Base vermillion on that wash measures 4.08:1; this reads 7.55:1. Any vermillion text sitting on a vermillion field uses this value, and neither is ever dimmed with opacity to soften it — a failed check is the one thing on the page that must not be faint.
 
 ### Neutral
 - **Deep Ink** (`oklch(0.20 0.075 262)`): the page ground. The default surface for everything.
 - **Raised Ink** (`oklch(0.23 0.072 262)`): a half-step lighter, used to lift a record block off the page without a border or a shadow.
 - **Well** (`oklch(0.17 0.075 262)`): deeper than the ground; the footer and any recessed data well.
 - **Rule** (`oklch(0.30 0.05 262)`): every hairline that is not copper. 1px, always.
+- **Strong Rule** (`oklch(0.36 0.05 262)`): the same hairline at a half-step more presence, for the edge of a step that has run and for a hover that must answer without lifting.
 - **Bone** (`oklch(0.95 0.005 100)`): primary text. A warm off-white at 0.5% chroma; pure white is never used.
 - **Dim Bone** (`oklch(0.74 0.03 255)`): secondary prose and inactive data. Tinted toward the ground's blue, never gray.
 - **Faint Bone** (`oklch(0.64 0.03 255)`): column headers, timestamps, and record metadata. The floor — nothing sits lighter than this on ink.
@@ -197,7 +206,8 @@ An oxidized-metal palette on iron-gall ink: one warm metal, two patinas, and a b
 - **Title** (600, 1.0625rem, 1.3): entry titles and inline emphasis inside a record block.
 - **Body** (400, 1.0625rem, 1.62): prose, held to a 68ch measure.
 - **Control** (400, 1rem, 1.5): the value inside a text input, search field, select or textarea. It is deliberately larger than body on the marketing surfaces and larger than app body in the application, and it is the one step whose size is not an aesthetic decision: iOS zooms the viewport when a focused control is under 16px, and a form that jerks the page on focus is a worse defect than a half-step of type inconsistency.
-- **Wordmark** (800, 0.9375rem, `+0.18em`, uppercase, `wdth` 118): the Trazium name in the navigation bar and footer. Its own step — label size cannot anchor the bar, and display size would compete with the surface's question.
+- **Figure** (Spline Sans Mono 400, 2rem, 1, `tnum` + `zero`): a single quantity presented as the answer rather than as a cell — a price on the pricing page, a headline total. Mono because a figure that will be compared against another figure is columnar even when it is alone on the page. Its application counterpart is the metric value, one step down at 1.375rem.
+- **Wordmark** (800, 0.9375rem, `+0.18em`, uppercase, `wdth` 118): the Trazium name in the navigation bar and footer. Its own step — label size cannot anchor the bar, and display size would compete with the surface's question. The same 0.9375rem measure, without the tracking or the weight, is also the small-body size for footers, legal fine print and tier detail: one step below body, never two.
 - **Label** (Spline Sans Mono 500, 0.6875rem, `+0.13em`, uppercase): column headers, check names, record metadata, button text.
 - **Data** (Spline Sans Mono 400, 0.8125rem, 1.5, `tnum` + `zero`): every hash, sequence number, event type, timestamp, and CLI line.
 
@@ -206,7 +216,7 @@ An oxidized-metal palette on iron-gall ink: one warm metal, two patinas, and a b
 
 Marketing surfaces read at arm's length; the application is worked in for hours, at density, on a large screen. It therefore runs one scale tighter, using three roles that exist only there:
 
-- **App title** (600, 1.375rem, 1.2): the name of the screen or the record being worked on. Replaces display entirely — an Operate surface has a subject, not a question.
+- **App title** (600, 1.375rem, 1.2): the name of the screen or the record being worked on. Replaces display entirely — an Operate surface has a subject, not a question. The same step carries a metric value in mono with tabular figures, and a pricing tier's name on the marketing surface — it is the system's subhead, wherever it appears.
 - **App body** (400, 0.875rem, 1.5): all interface prose, field labels, descriptions and helper text.
 - **App micro** (400, 0.75rem, 1.4): secondary metadata beside a control, and empty-state detail.
 
@@ -215,6 +225,8 @@ Display type never appears in the application. Headline appears only on a genuin
 ### Named Rules
 
 **The Tabular Rule.** Any figure that appears in a column — sequence, hash, timestamp, token count — is set in Spline Sans Mono with `font-variant-numeric: tabular-nums slashed-zero`. Proportional figures in a ledger column are a defect.
+
+**The Figure Beside The Bar Rule.** No quantity is readable only from a mark's length. Every bar, column and line carries its value as tabular type next to it, because a chart on a phone with no hover is otherwise a decoration of a number nobody can retrieve.
 
 **The One Question Rule.** Display size is spent once per surface, on the question that surface answers. A second display-scale line means the first one was not the question.
 
@@ -261,6 +273,12 @@ A single hairline-ruled bar: the wordmark set in wordmark typography beside its 
 ### Ledger (signature component)
 The system's defining element: an append-only event register rendered from a data array — never hand-written rows. Column headers in faint-bone label type; rows in data type with tabular figures; a 1px hairline between rows; hash columns truncated with a middle ellipsis so the head and tail stay comparable down the column. Three row states: **normal** (bone), **verified** (a verdigris verdict glyph in the verdict column), and **divergent** (vermillion text over a 7% vermillion wash, with the recomputed hash shown beneath the stored one). The divergent state is the point of the component; a ledger that can only render success is not this component.
 
+### Charts (Operate surfaces)
+Charts are ruled registers, not widgets — no chart library, so nothing arrives carrying its own radius, shadow or palette. Three forms, and only three: **columns** (a count per bucket, copper at 40% with the failed portion stacked in vermillion above it), a **line** (a continuous quantity — latency, spend — over three quartile hairlines), and a **share register** (one row per slice: label, figure in tabular mono, percentage, and a 4px bar beneath). Every chart sits in a hairline frame whose caption carries the title in label type and the qualifier in micro. The chart shows shape; the figure beside it carries the value.
+
+### Run trace (signature component)
+The run painted on the definition it executed. Layout comes from the definition and state from a separate array keyed by node id — the graph never rearranges because a run went differently. Step states are drawn on the node's border, never as a fill except for failure: **completed** takes the strong rule, **running** breathes between copper and oxide copper, **awaiting approval** is a dashed copper edge, **not taken** sits at 25% opacity, **failed** and **diverged** take a vermillion edge over a 12% vermillion field. Edges carry the reading: the path taken is solid copper, the edge in progress marches (5/4 dash), and branches never taken hold at 35% opacity — legible as roads not travelled rather than hidden.
+
 ### Stanza (signature component)
 A verification-report entry: a monospace check name, a plain-language statement of what the check proves, the artifact it proves it with, and a stamped verdict. Stanzas are separated by copper rules, not boxed. Consecutive stanzas must differ in density and artifact type — a run of identically shaped stanzas is the card grid wearing a new name.
 
@@ -268,6 +286,7 @@ A verification-report entry: a monospace check name, a plain-language statement 
 
 ### Do:
 - **Do** render every ledger and record block from a data array, so states are real and a divergent row is a data value rather than markup.
+- **Do** paint only what was fetched. Every surface reads through the API seam; a component receives its data as props and holds no fixture, no seeded example and no fallback that invents a value the backend did not send. An empty response renders the empty state, not a plausible one.
 - **Do** set every columnar figure in Spline Sans Mono with `tabular-nums slashed-zero`.
 - **Do** separate with 1px hairlines (`oklch(0.30 0.05 262)`) and half-steps of ground tone.
 - **Do** spend display size exactly once per surface, on that surface's question.
@@ -281,3 +300,4 @@ A verification-report entry: a monospace check name, a plain-language statement 
 - **Don't** use pure white (`#FFFFFF`) or untinted gray for text; bone and its tints are the range.
 - **Don't** let a rule exceed 1px — heavier means it is a fill and must be built as one.
 - **Don't** hand-write ledger rows in markup, and don't ship a ledger that cannot express the divergent state.
+- **Don't** let a component reach for data itself or carry demonstration values inline — the graph, the state and the figures all arrive from the seam, kept as separate inputs so a run can never redraw the definition it ran against.

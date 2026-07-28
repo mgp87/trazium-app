@@ -86,17 +86,14 @@ export function Columns({
 export function Line({
   data,
   summary,
-  tone = 'copper',
 }: {
   data: { label: string; value: number }[]
   summary: string
-  tone?: 'copper' | 'verdigris'
 }) {
   const peak = Math.max(1, ...data.map((d) => d.value))
   const step = data.length > 1 ? 100 / (data.length - 1) : 0
   const y = (v: number) => 100 - (v / peak) * 92 - 4
   const points = data.map((d, i) => `${i * step},${y(d.value)}`)
-  const stroke = tone === 'copper' ? 'var(--color-copper)' : 'var(--color-verdigris)'
 
   return (
     <div>
@@ -114,7 +111,7 @@ export function Line({
         <polyline
           points={points.join(' ')}
           fill="none"
-          stroke={stroke}
+          stroke="var(--color-copper)"
           strokeWidth="1.2"
           vectorEffect="non-scaling-stroke"
         />

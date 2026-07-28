@@ -65,14 +65,10 @@ const links = [
 		position: sticky;
 		top: 0;
 		z-index: 10;
-		background: color-mix(in srgb, var(--ink) 92%, transparent);
+		/* Solid, not translucent. Nothing in this system frosts: a sticky bar
+		   over scrolling text either covers it or it does not. */
+		background: var(--ink);
 		border-bottom: 1px solid var(--rule);
-	}
-
-	@supports not (backdrop-filter: blur(2px)) {
-		.nav {
-			background: var(--ink);
-		}
 	}
 
 	.nav-inner {

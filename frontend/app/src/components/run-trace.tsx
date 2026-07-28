@@ -424,7 +424,7 @@ function Payload({ title, value }: { title: string; value: Record<string, unknow
             setTimeout(() => setCopied(false), 1400)
           }}
         >
-          {copied ? <Check className="size-3.5 text-verdigris" /> : <Copy className="size-3.5" />}
+          {copied ? <Check className="size-3.5 text-copper" /> : <Copy className="size-3.5" />}
         </button>
       </div>
       {open && (

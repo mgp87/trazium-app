@@ -459,5 +459,7 @@
   "trace_input": "Entrada",
   "trace_output": "Salida",
   "trace_events": "Eventos",
-  "common_chain_hash": "Hash de cadena"
+  "common_chain_hash": "Hash de cadena",
+  "tokens_empty": "Ningún token emitido",
+  "tokens_empty_hint": "Un token es como se autentican la CLI y CI. Emite uno con el alcance justo que necesite: lectura, escritura, despliegue o administración."
 }

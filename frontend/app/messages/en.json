@@ -459,5 +459,7 @@
   "trace_input": "Input",
   "trace_output": "Output",
   "trace_events": "Events",
-  "common_chain_hash": "Chain hash"
+  "common_chain_hash": "Chain hash",
+  "tokens_empty": "No tokens issued",
+  "tokens_empty_hint": "A token is how the CLI and CI authenticate. Issue one scoped to what it needs — read, write, deploy or admin."
 }

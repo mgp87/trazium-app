@@ -739,5 +739,7 @@
   "config_raw": "Configuración en bruto",
   "logs_open_event": "Abrir este evento",
   "error_title": "Eso no se ha podido resolver.",
-  "error_not_found": "Aquí no hay nada que coincida con esa dirección. Puede que se haya renombrado, o que el enlace esté truncado: los identificadores de ejecución se muestran abreviados en las tablas pero completos en la URL."
+  "error_not_found": "Aquí no hay nada que coincida con esa dirección. Puede que se haya renombrado, o que el enlace esté truncado: los identificadores de ejecución se muestran abreviados en las tablas pero completos en la URL.",
+  "editor_problem_definition": "Definición",
+  "editor_problem_open": "Ir al primer problema"
 }

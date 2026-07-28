@@ -44,6 +44,7 @@ import { Inspector } from '#/components/flow/inspector'
 import { RunConsole, useSimulation } from '#/components/flow/run-console'
 import { SPEC, defaultConfig } from '#/components/flow/node-kinds'
 import { Btn, Field, Input, Modal, Stamp } from '#/components/ui'
+import { useHoverCard } from '#/components/hover-card'
 import { Code } from '#/components/code'
 import { EnvironmentPipeline } from '#/components/environment-pipeline'
 import { cn } from '#/lib/utils'
@@ -107,6 +108,7 @@ function Editor() {
   const [measureTick, setMeasureTick] = useState(0)
 
   const sim = useSimulation(def)
+  const { card: problemCard, bind: problemHover } = useHoverCard()
   /* Phases only paint while the run pane is open. Leaving them on would make
      an ordinary edit look like a half-finished run. */
   const running = pane === 'run'
@@ -522,10 +524,33 @@ function Editor() {
               {m.editor_valid()}
             </Stamp>
           ) : (
-            <Stamp tone="bad">
-              <AlertTriangle className="size-3" />
-              {m.editor_invalid({ count: String(problems.length) })}
-            </Stamp>
+            /* The count is not the answer; the problems are. Hovering names
+               every one of them, and clicking jumps to the first node that
+               carries a fixable problem. */
+            <button
+              type="button"
+              onClick={() => {
+                const first = problems.find((p) => p.nodeId)
+                if (first?.nodeId) setSelectedId(first.nodeId)
+                setPane('inspector')
+              }}
+              {...problemHover({
+                title: m.editor_invalid({ count: String(problems.length) }),
+                rows: problems.map((p, i) => ({
+                  label: p.nodeId ?? m.editor_problem_definition(),
+                  value: PROBLEM_TEXT[p.key]({ id: p.nodeId ?? '' }),
+                  prose: true,
+                  // Two problems can share a node id, so the index disambiguates.
+                  key: `${p.key}-${p.nodeId ?? i}`,
+                })),
+                linkLabel: m.editor_problem_open(),
+              })}
+            >
+              <Stamp tone="bad">
+                <AlertTriangle className="size-3" />
+                {m.editor_invalid({ count: String(problems.length) })}
+              </Stamp>
+            </button>
           )}
           <Btn
             variant="ghost"
@@ -720,6 +745,8 @@ function Editor() {
           </div>
         </aside>
       </div>
+
+      {problemCard}
 
       <NodePickerDialog
         open={pickerOpen}

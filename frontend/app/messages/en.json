@@ -739,5 +739,7 @@
   "config_raw": "Raw configuration",
   "logs_open_event": "Open this event",
   "error_title": "That did not resolve.",
-  "error_not_found": "Nothing here matches that address. It may have been renamed, or the link may be truncated — run ids are shown shortened in tables but full in the URL."
+  "error_not_found": "Nothing here matches that address. It may have been renamed, or the link may be truncated — run ids are shown shortened in tables but full in the URL.",
+  "editor_problem_definition": "Definition",
+  "editor_problem_open": "Go to the first problem"
 }

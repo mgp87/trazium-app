@@ -16,6 +16,8 @@ import { cn } from '#/lib/utils'
 export interface HoverCardData {
   title: string
   rows: {
+    /** Distinct when two rows share a label — a node with two problems. */
+    key?: string
     label: string
     value: string
     tone?: 'bad' | 'ok'
@@ -75,12 +77,15 @@ function HoverCardView({ x, y, data }: { x: number; y: number; data: HoverCardDa
       <dl className="px-3 py-2 grid gap-1.5">
         {data.rows.map((row) =>
           row.prose ? (
-            <div key={row.label} className="border-t border-rule pt-1.5 first:border-t-0 first:pt-0">
+            <div
+              key={row.key ?? row.label}
+              className="border-t border-rule pt-1.5 first:border-t-0 first:pt-0"
+            >
               <dt className="app-label text-bone-faint">{row.label}</dt>
               <dd className="app-micro text-bone-dim mt-1 leading-snug">{row.value}</dd>
             </div>
           ) : (
-            <div key={row.label} className="flex items-baseline justify-between gap-4">
+            <div key={row.key ?? row.label} className="flex items-baseline justify-between gap-4">
               <dt className="app-micro text-bone-faint">{row.label}</dt>
               <dd
                 className={cn(

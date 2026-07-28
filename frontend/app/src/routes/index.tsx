@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { AlertTriangle, ArrowRight } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Info } from 'lucide-react'
 import { getActivity, getOverview, listApprovals, listRuns } from '#/lib/api/client'
 import { ActivityStrip } from '#/components/activity-strip'
 import { RunsTable } from '#/components/runs-table'
@@ -30,26 +30,60 @@ function Overview() {
     <>
       <PageHeader title={m.overview_title()} subtitle={m.overview_subtitle()} />
 
+      {/* What the page is, before the numbers. An operator landing here for the
+          first time should not have to infer what a divergence is from a zero. */}
+      <details className="border border-rule bg-ink-raised mb-8" open={false}>
+        <summary className="app-label text-bone-faint px-4 py-3 flex items-center gap-2 hover:text-copper transition-colors">
+          <Info className="size-3.5" />
+          {m.overview_reading()}
+        </summary>
+        <p className="text-bone-dim px-4 pb-4 max-w-[76ch]">{m.overview_reading_body()}</p>
+      </details>
+
       {/* The register's own summary line, not a grid of stat cards. */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-6 gap-y-8 border-y border-rule py-6 mb-10">
-        <Metric label={m.overview_runs24h()} value={count(stats.runs24h, locale)} />
+        <Metric
+          label={m.overview_runs24h()}
+          value={count(stats.runs24h, locale)}
+          explain={m.overview_explain_runs24h()}
+          to="/runs"
+          search={{ range: '24h' }}
+        />
         <Metric
           label={m.overview_failures24h()}
           value={count(stats.failures24h, locale)}
           tone={stats.failures24h > 0 ? 'bad' : 'default'}
+          explain={m.overview_explain_failures24h()}
+          to="/runs"
+          search={{ range: '24h', state: 'failed' }}
         />
         <Metric
           label={m.overview_awaiting()}
           value={count(stats.awaitingApproval, locale)}
           tone={stats.awaitingApproval > 0 ? 'copper' : 'default'}
+          explain={m.overview_explain_awaiting()}
+          to="/approvals"
         />
-        <Metric label={m.overview_verified()} value={count(stats.verified, locale)} tone="ok" />
+        <Metric
+          label={m.overview_verified()}
+          value={count(stats.verified, locale)}
+          tone="ok"
+          explain={m.overview_explain_verified()}
+          to="/runs"
+        />
         <Metric
           label={m.overview_divergences()}
           value={count(stats.divergences, locale)}
           tone={stats.divergences > 0 ? 'bad' : 'ok'}
+          explain={m.overview_explain_divergences()}
+          to="/logs"
         />
-        <Metric label={m.overview_spend()} value={money(stats.spendUsd30d, locale)} />
+        <Metric
+          label={m.overview_spend()}
+          value={money(stats.spendUsd30d, locale)}
+          explain={m.overview_explain_spend()}
+          to="/usage"
+        />
       </div>
 
       {/* --------------------------------------------------- attention */}

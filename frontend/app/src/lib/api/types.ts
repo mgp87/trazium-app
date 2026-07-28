@@ -109,6 +109,12 @@ export interface Workflow {
   name: string;
   description: string;
   trigger: TriggerKind;
+  /**
+   * How many times the working copy has been saved. Not the definition's
+   * schema version and not a content hash — it is a human counter, so an
+   * operator can say "revision 12" out loud and mean something.
+   */
+  revision: number;
   refs: Partial<Record<Environment, Hash>>;
   /** Rolling counts over the retention window, for the list view. */
   runs24h: number;
@@ -323,7 +329,13 @@ export type FieldType =
   | 'select'
   | 'boolean'
   | 'secret'
-  | 'list';
+  | 'list'
+  /**
+   * A set of node ids drawn from the graph rather than typed. An agent's tools
+   * are the boxes wired to it, so the field offers those and nothing else —
+   * a hand-written id is a tool that does not exist until somebody draws it.
+   */
+  | 'nodes';
 
 export interface FieldSpec {
   key: string;
@@ -529,4 +541,148 @@ export interface StepDetail {
   input: Record<string, unknown> | null;
   output: Record<string, unknown> | null;
   events: RunEvent[];
+}
+
+/* ------------------------------------------------------------- projects
+
+   A project is the unit of ownership: workflows belong to one, people are
+   granted a role in one. Org-level roles still apply — a project grant can
+   narrow what somebody sees, never widen it past what the org role allows. */
+
+export interface Project {
+  /* No slug. A project is referenced by id everywhere — the scope switcher
+     stores the id, and a renameable slug would only be a second identity that
+     drifts from the first. */
+  id: Uuid;
+  name: string;
+  description: string;
+  /**
+   * What the project is about, in the organisation's own words — "Finance",
+   * "Customer support". Free text rather than a closed list: every company
+   * groups its work differently, and a fixed enum would be wrong for most.
+   */
+  tag: string;
+  /**
+   * Member ids with the role they hold *in this project*, plus an optional
+   * title. The role decides what they may do; the title decides nothing at all
+   * — it is how the organisation describes the person ("Tech lead",
+   * "Architect"), which is information a permission model has no place
+   * encoding but a reader still needs.
+   */
+  members: { memberId: Uuid; role: Role; title?: string }[];
+  /** Who answers for this project. Always one of `members`. */
+  ownerId: Uuid | null;
+  /** Workflow slugs filed under this project. */
+  workflows: string[];
+  createdBy: string;
+  createdAt: Iso;
+  updatedBy: string;
+  updatedAt: Iso;
+}
+
+/* -------------------------------------------------------------- alerts
+
+   An alert is a standing question about the ledger — "did anything diverge",
+   "is the spend past the line" — evaluated on a window and delivered to a
+   channel. Firings are recorded so the answer is auditable after the fact. */
+
+export type AlertMetric =
+  | 'run.failed'
+  | 'chain.diverged'
+  | 'approval.waiting'
+  | 'spend.usd'
+  | 'run.duration_ms';
+
+export type AlertChannel = 'email' | 'slack' | 'webhook';
+
+export interface AlertRule {
+  id: Uuid;
+  name: string;
+  metric: AlertMetric;
+  /** Fires when the metric over `windowMinutes` goes above this. */
+  threshold: number;
+  windowMinutes: number;
+  /** Empty means every workflow. */
+  workflows: string[];
+  /** Empty means every environment. */
+  environments: Environment[];
+  channel: AlertChannel;
+  target: string;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: Iso;
+  lastFiredAt: Iso | null;
+  firedCount: number;
+}
+
+export interface AlertEvent {
+  id: Uuid;
+  ruleId: Uuid;
+  ruleName: string;
+  severity: 'critical' | 'warning' | 'info';
+  message: string;
+  observed: number;
+  threshold: number;
+  runId: Uuid | null;
+  firedAt: Iso;
+  acknowledgedBy: string | null;
+}
+
+/* ------------------------------------------------------------ schedules */
+
+export interface Schedule {
+  id: Uuid;
+  workflow: string;
+  workflowName: string;
+  env: Environment;
+  /** Standard five-field cron. The schedule is versioned inside the definition. */
+  cron: string;
+  timezone: string;
+  enabled: boolean;
+  lastRunAt: Iso | null;
+  nextRunAt: Iso;
+  createdBy: string;
+}
+
+/* ---------------------------------------------------------- permissions
+
+   The matrix the admin screen renders. Roles are fixed; what each one may do
+   is data, so the screen never hardcodes a grid. */
+
+export type Capability =
+  | 'workflow.read'
+  | 'workflow.write'
+  | 'definition.push'
+  | 'env.promote'
+  | 'env.promote_protected'
+  | 'secret.write'
+  | 'run.cancel'
+  | 'approval.decide'
+  | 'member.manage'
+  | 'token.manage'
+  | 'project.manage';
+
+export type PermissionMatrix = Record<Capability, Role[]>;
+
+/* ---------------------------------------------------------------- viewer
+
+   Who is looking. Distinct from Member because the viewer knows things about
+   itself a directory row does not carry — which projects it can reach, when it
+   joined, which organisation it is currently acting in. */
+
+export interface Viewer {
+  id: Uuid;
+  /** The number people quote to support. Not the primary key. */
+  memberNumber: string;
+  name: string;
+  email: string;
+  role: Role;
+  orgId: Uuid;
+  orgName: string;
+  /** Absolute or data URL. Null renders the monogram instead. */
+  avatarUrl: string | null;
+  timezone: string;
+  locale: string;
+  joinedAt: Iso;
+  lastActive: Iso;
 }

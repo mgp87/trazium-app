@@ -1,32 +1,49 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useHotkeys } from '@tanstack/react-hotkeys'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import {
   Background,
   BackgroundVariant,
   Controls,
   ReactFlow,
+  ReactFlowProvider,
   applyNodeChanges,
+  useReactFlow,
   type Connection,
   type Edge,
   type Node,
   type NodeChange,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { AlertTriangle, ArrowLeft, Check, Plus, UploadCloud } from 'lucide-react'
 import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Download,
+  FileUp,
+  Play,
+  Plus,
+  Save,
+  UploadCloud,
+} from 'lucide-react'
+import {
+  createWorkflow,
   getWorkflow,
   getDefinitionDraft,
+  listRuns,
   listSecrets,
   listEnvironments,
   listRefs,
+  saveDefinitionDraft,
 } from '#/lib/api/client'
-import { hashDefinition, toYaml, validate } from '#/lib/canon'
+import { fromYaml, hashDefinition, toYaml, validate } from '#/lib/canon'
+import { downloadYaml, readTextFile } from '#/lib/export'
 import { nodeTypes, type DefNodeData } from '#/components/flow/nodes'
 import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
 import { Inspector } from '#/components/flow/inspector'
-import { defaultConfig } from '#/components/flow/node-kinds'
-import { Btn, Stamp } from '#/components/ui'
+import { RunConsole, useSimulation } from '#/components/flow/run-console'
+import { SPEC, defaultConfig } from '#/components/flow/node-kinds'
+import { Btn, Field, Input, Modal, Stamp } from '#/components/ui'
 import { Code } from '#/components/code'
 import { EnvironmentPipeline } from '#/components/environment-pipeline'
 import { cn } from '#/lib/utils'
@@ -37,12 +54,19 @@ import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
 export const Route = createFileRoute('/workflows/$slug')({
   loader: async ({ params }) => ({
     workflow: await getWorkflow(params.slug),
-    draft: await getDefinitionDraft(),
+    draft: await getDefinitionDraft(params.slug),
     secrets: (await listSecrets()).map((s) => s.name),
     environments: await listEnvironments(),
     refs: await listRefs(params.slug),
+    runs: await listRuns({ workflow: params.slug }),
   }),
-  component: Editor,
+  component: () => (
+    /* The canvas needs the instance to re-fit itself after layout, and the
+       instance only exists inside a provider. */
+    <ReactFlowProvider>
+      <Editor />
+    </ReactFlowProvider>
+  ),
 })
 
 /* An edge is identified by its endpoints and handle, so the id stays correct
@@ -57,15 +81,94 @@ const PROBLEM_TEXT = {
   editor_err_missing_secret: m.editor_err_missing_secret,
 }
 
+type Pane = 'inspector' | 'yaml' | 'pipeline' | 'run'
+
 function Editor() {
-  const { workflow, draft, secrets, environments, refs } = Route.useLoaderData()
+  const { workflow, draft, secrets, environments, refs, runs } = Route.useLoaderData()
   const [def, setDef] = useState<WorkflowDefinition>(draft)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [pane, setPane] = useState<'inspector' | 'yaml' | 'pipeline'>('inspector')
+  const [pane, setPane] = useState<Pane>('inspector')
   const [dirty, setDirty] = useState(false)
+  const [saved, setSaved] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [replayOf, setReplayOf] = useState<string | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
+  const [importError, setImportError] = useState<string | null>(null)
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [revision, setRevision] = useState(workflow.revision)
   const narrow = useNarrow()
   const canvas = useRef<HTMLDivElement>(null)
+  const flow = useReactFlow()
+
+  const sim = useSimulation(def)
+  /* Phases only paint while the run pane is open. Leaving them on would make
+     an ordinary edit look like a half-finished run. */
+  const running = pane === 'run'
+
+  /* fitView runs once, against whatever the container measured at that moment
+     — and on first paint the three-column grid has not settled, so the graph
+     landed under the palette and looked like it had vanished. Re-fit after
+     layout, and again whenever the canvas is actually resized. */
+  useEffect(() => {
+    const el = canvas.current
+    if (!el) return
+    /* Fit, but within a readable band. A two-node draft would otherwise fill
+       the canvas at 2x, and a seven-node graph in a 640px column would shrink
+       to a diagram nobody can read. Below the floor the fit stops shrinking and
+       the viewport anchors on the trigger instead, because the useful default
+       for a graph wider than its canvas is "the start of it, legibly". */
+    const FLOOR = 0.55
+    const CEILING = 0.9
+    const NODE_W = 228
+    const NODE_H = 96
+    const PAD = 0.82
+
+    const fit = () => {
+      if (def.nodes.length === 0) return
+      const box = el.getBoundingClientRect()
+      if (box.width === 0) return
+
+      const minX = Math.min(...def.nodes.map((n) => n.x))
+      const minY = Math.min(...def.nodes.map((n) => n.y))
+      const width = Math.max(...def.nodes.map((n) => n.x + NODE_W)) - minX
+      const height = Math.max(...def.nodes.map((n) => n.y + NODE_H)) - minY
+
+      /* The fit is computed here rather than read back from fitView, because
+         the store has not applied the new viewport by the time the call
+         returns — reading the zoom straight after it gives the old one. */
+      const fitZoom = Math.min((box.width * PAD) / width, (box.height * PAD) / height, CEILING)
+
+      if (fitZoom >= FLOOR) {
+        flow.setViewport({
+          zoom: fitZoom,
+          x: (box.width - width * fitZoom) / 2 - minX * fitZoom,
+          y: (box.height - height * fitZoom) / 2 - minY * fitZoom,
+        })
+        return
+      }
+
+      /* Wider than the canvas at any readable zoom. Anchor the top-left just
+         inside the edge instead of centring: reading a graph starts at the
+         trigger, and centring an oversized one puts the trigger off the left
+         edge where nobody looks for it. */
+      flow.setViewport({
+        zoom: FLOOR,
+        x: 32 - minX * FLOOR,
+        y: Math.max(24, (box.height - height * FLOOR) / 2) - minY * FLOOR,
+      })
+    }
+
+    const frame = requestAnimationFrame(fit)
+    const observer = new ResizeObserver(fit)
+    observer.observe(el)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+    // Re-fits on mount and on resize, not on every edit: a viewport that jumps
+    // while you drag a node is worse than one that is slightly off.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow])
 
   /* Adding a node is the editor's most frequent action, so it gets the
      command-palette shortcut people already have in their fingers. */
@@ -80,6 +183,8 @@ function Editor() {
       { hotkey: 'Mod+1', callback: () => setPane('inspector') },
       { hotkey: 'Mod+2', callback: () => setPane('yaml') },
       { hotkey: 'Mod+3', callback: () => setPane('pipeline') },
+      { hotkey: 'Mod+4', callback: () => setPane('run') },
+      { hotkey: 'Mod+S', callback: () => void save() },
     ],
     { preventDefault: true },
   )
@@ -87,7 +192,16 @@ function Editor() {
   const edit = useCallback((next: WorkflowDefinition) => {
     setDef(next)
     setDirty(true)
+    setSaved(false)
   }, [])
+
+  /* Save writes the working copy back and moves nothing else: no hash is
+     published, no environment ref changes. Push is the step that does. */
+  const save = useCallback(async () => {
+    setRevision(await saveDefinitionDraft(workflow.slug, def))
+    setDirty(false)
+    setSaved(true)
+  }, [workflow.slug, def])
 
   /* Everything below is derived from the definition: the hash and the YAML
      cannot drift from what the canvas shows, because there is one source. */
@@ -126,23 +240,33 @@ function Editor() {
           kind: n.kind,
           config: n.config,
           problem: problemByNode.get(n.id),
+          phase: running ? sim.phaseFor(n.id) : undefined,
         } satisfies DefNodeData,
       })),
-    [def.nodes, selectedId, problemByNode],
+    [def.nodes, selectedId, problemByNode, running, sim],
   )
 
   const edges: Edge[] = useMemo(
     () =>
-      def.edges.map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-        sourceHandle: e.label ?? 'out',
-        label: e.label,
-        labelStyle: { fill: 'var(--color-bone-faint)', fontSize: 11 },
-        labelBgStyle: { fill: 'var(--color-ink)' },
-      })),
-    [def.edges],
+      def.edges.map((e) => {
+        const crossed = running && sim.traversed.has(e.id)
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          sourceHandle: e.label ?? 'out',
+          label: e.label,
+          animated: crossed && sim.playing,
+          style: crossed
+            ? { stroke: 'var(--color-copper)', strokeWidth: 1.6 }
+            : running
+              ? { opacity: 0.35 }
+              : undefined,
+          labelStyle: { fill: 'var(--color-bone-faint)', fontSize: 11 },
+          labelBgStyle: { fill: 'var(--color-ink)' },
+        }
+      }),
+    [def.edges, running, sim],
   )
 
   const onNodesChange = useCallback(
@@ -216,6 +340,18 @@ function Editor() {
 
   const selected = def.nodes.find((n) => n.id === selectedId) ?? null
 
+  /* What the selected node is wired to, downstream. This is the candidate set
+     for any field that names other nodes — an agent's tools, a constraint's
+     allow list — so those can never reference a box that is not connected. */
+  const connected = useMemo(() => {
+    if (!selected) return []
+    return def.edges
+      .filter((e) => e.source === selected.id)
+      .map((e) => def.nodes.find((n) => n.id === e.target))
+      .filter((n): n is DefNode => Boolean(n))
+      .map((n) => ({ id: n.id, label: SPEC.get(n.kind)?.label() ?? n.kind }))
+  }, [def, selected])
+
   const renameNode = useCallback(
     (nextId: string) => {
       if (!selected || !nextId || def.nodes.some((n) => n.id === nextId && n.id !== selected.id)) {
@@ -235,6 +371,64 @@ function Editor() {
       setSelectedId(nextId)
     },
     [def, selected, edit],
+  )
+
+  /* One reader for both directions. `replace` swaps the whole graph; `merge`
+     drops the file's nodes onto the canvas, which is what a single exported
+     box is for. Ids that already exist are suffixed rather than overwritten —
+     an import must never silently reconfigure a node already on the canvas. */
+  const importFile = useCallback(
+    async (mode: 'replace' | 'merge') => {
+      const file = await readTextFile('.yaml,.yml,text/yaml')
+      if (!file) return
+      try {
+        const incoming = fromYaml(file.text)
+        if (mode === 'replace') {
+          /* The file names the graph; the workflow names itself. Taking the
+             file's name too would let an import silently rename the workflow
+             it was dropped into. */
+          edit({ ...incoming, name: def.name })
+          setSelectedId(null)
+        } else {
+          const taken = new Set(def.nodes.map((n) => n.id))
+          const renamed = new Map<string, string>()
+          for (const n of incoming.nodes) {
+            let id = n.id
+            let i = 2
+            while (taken.has(id)) id = `${n.id}_${i++}`
+            taken.add(id)
+            renamed.set(n.id, id)
+          }
+          const offset = def.nodes.length === 0 ? 0 : 40
+          edit({
+            ...def,
+            nodes: [
+              ...def.nodes,
+              ...incoming.nodes.map((n) => ({
+                ...n,
+                id: renamed.get(n.id) ?? n.id,
+                x: n.x + offset,
+                y: n.y + offset,
+              })),
+            ],
+            edges: [
+              ...def.edges,
+              ...incoming.edges.map((e) => {
+                const source = renamed.get(e.source) ?? e.source
+                const target = renamed.get(e.target) ?? e.target
+                return { ...e, source, target, id: edgeId(source, target, e.label) }
+              }),
+            ],
+          })
+          setSelectedId(renamed.get(incoming.nodes[0].id) ?? null)
+        }
+        setImportOpen(false)
+        setImportError(null)
+      } catch (error) {
+        setImportError(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [def, edit],
   )
 
   const deleteNode = useCallback(() => {
@@ -264,7 +458,15 @@ function Editor() {
         <span className="flex items-center gap-2">
           <span className="app-label text-bone-faint">{m.common_definition()}</span>
           <span className="app-data text-copper">{hash}</span>
-          {dirty && <Stamp tone="wait">{m.editor_unsaved()}</Stamp>}
+          <span className="app-label text-bone-faint">{m.editor_revision({ n: String(revision) })}</span>
+          {dirty ? (
+            <Stamp tone="wait">{m.editor_unsaved()}</Stamp>
+          ) : saved ? (
+            <Stamp tone="ok">
+              <Check className="size-3" />
+              {m.editor_saved()}
+            </Stamp>
+          ) : null}
         </span>
 
         <span className="flex flex-wrap items-center gap-2 lg:ml-auto">
@@ -288,6 +490,39 @@ function Editor() {
               {m.editor_invalid({ count: String(problems.length) })}
             </Stamp>
           )}
+          <Btn
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setPane('run')
+              sim.reset()
+              sim.play()
+            }}
+            disabled={sim.order.length === 0}
+          >
+            <Play className="size-3.5" />
+            {m.editor_run()}
+          </Btn>
+
+          <Btn variant="ghost" size="sm" onClick={() => setImportOpen(true)}>
+            <FileUp className="size-3.5" />
+            {m.editor_import()}
+          </Btn>
+
+          <Btn
+            variant="ghost"
+            size="sm"
+            onClick={() => downloadYaml(`${workflow.slug}.trazium.yaml`, yaml)}
+          >
+            <Download className="size-3.5" />
+            {m.editor_export()}
+          </Btn>
+
+          <Btn variant="ghost" size="sm" onClick={() => setSaveOpen(true)} disabled={!dirty}>
+            <Save className="size-3.5" />
+            {m.common_save()}
+          </Btn>
+
           <Btn variant="ghost" size="sm" disabled={problems.length > 0 || !target}>
             {target ? m.editor_promote_to({ env: target.name }) : m.editor_promote_done()}
           </Btn>
@@ -334,7 +569,11 @@ function Editor() {
             onEdgesDelete={(removed) =>
               edit({ ...def, edges: def.edges.filter((e) => !removed.some((r) => r.id === e.id)) })
             }
-            fitView
+            /* Both keys, because half the people who reach for "remove this"
+               reach for Backspace and the other half for Delete. */
+            deleteKeyCode={['Delete', 'Backspace']}
+            nodesDraggable={!running}
+            minZoom={0.15}
             preventScrolling={!narrow}
             zoomOnScroll={!narrow}
             proOptions={{ hideAttribution: true }}
@@ -359,6 +598,7 @@ function Editor() {
                 ['inspector', m.editor_inspector()],
                 ['yaml', m.editor_yaml()],
                 ['pipeline', m.env_pipeline()],
+                ['run', m.editor_run()],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -399,6 +639,7 @@ function Editor() {
                 <Inspector
                   node={selected}
                   knownSecrets={secrets}
+                  connected={connected}
                   takenIds={def.nodes.map((n) => n.id).filter((id) => id !== selected?.id)}
                   problem={selected ? problemByNode.get(selected.id) : undefined}
                   onChange={(config) =>
@@ -421,12 +662,22 @@ function Editor() {
                 </p>
                 <Code code={yaml} lang="yaml" />
               </div>
-            ) : (
+            ) : pane === 'pipeline' ? (
               <EnvironmentPipeline
                 environments={environments}
                 refs={refs}
                 draftHash={hash}
                 dirty={dirty}
+              />
+            ) : (
+              <RunConsole
+                def={def}
+                sim={sim}
+                runs={runs}
+                replayOf={replayOf}
+                onReplayOf={setReplayOf}
+                selectedId={selectedId}
+                onSelect={setSelectedId}
               />
             )}
           </div>
@@ -438,6 +689,160 @@ function Editor() {
         onPick={(kind) => addNode(kind)}
         onClose={() => setPickerOpen(false)}
       />
+
+      <SaveDialog
+        open={saveOpen}
+        def={def}
+        nextRevision={revision + 1}
+        onClose={() => setSaveOpen(false)}
+        onSaveVersion={async () => {
+          await save()
+          setSaveOpen(false)
+        }}
+      />
+
+      <Modal
+        open={importOpen}
+        onClose={() => {
+          setImportOpen(false)
+          setImportError(null)
+        }}
+        title={m.editor_import()}
+        description={m.editor_import_hint()}
+        footer={
+          <>
+            <Btn
+              size="sm"
+              variant="quiet"
+              onClick={() => {
+                setImportOpen(false)
+                setImportError(null)
+              }}
+            >
+              {m.common_cancel()}
+            </Btn>
+            <Btn size="sm" variant="ghost" onClick={() => void importFile('merge')}>
+              <FileUp className="size-3.5" />
+              {m.editor_import_nodes()}
+            </Btn>
+            <Btn size="sm" variant="primary" onClick={() => void importFile('replace')}>
+              <FileUp className="size-3.5" />
+              {m.editor_import_pick()}
+            </Btn>
+          </>
+        }
+      >
+        <p className="text-bone-dim">{m.editor_import_replaces()}</p>
+        <p className="text-bone-dim">{m.editor_import_merges()}</p>
+        {importError && (
+          <p className="app-micro text-vermillion border border-vermillion/50 bg-vermillion/8 px-3 py-2">
+            {importError}
+          </p>
+        )}
+      </Modal>
     </div>
+  )
+}
+
+/* Saving is two different intentions wearing one button.
+
+   "New version" advances this workflow's revision and leaves every environment
+   pointer where it was. "New workflow" forks the graph into its own slug, which
+   is what people actually want when they are about to try something they may
+   not keep. Neither pushes: promotion is still a separate, deliberate act. */
+function SaveDialog({
+  open,
+  def,
+  nextRevision,
+  onClose,
+  onSaveVersion,
+}: {
+  open: boolean
+  def: WorkflowDefinition
+  nextRevision: number
+  onClose: () => void
+  onSaveVersion: () => Promise<void>
+}) {
+  const navigate = useNavigate()
+  const [mode, setMode] = useState<'version' | 'fork'>('version')
+  const [name, setName] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async () => {
+    if (mode === 'version') return onSaveVersion()
+    try {
+      const created = await createWorkflow({
+        name,
+        description: '',
+        trigger: 'manual',
+        projectId: null,
+        definition: def,
+      })
+      onClose()
+      await navigate({ to: '/workflows/$slug', params: { slug: created.slug } })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={m.common_save()}
+      description={m.editor_save_hint()}
+      footer={
+        <>
+          <Btn size="sm" variant="quiet" onClick={onClose}>
+            {m.common_cancel()}
+          </Btn>
+          <Btn
+            size="sm"
+            variant="primary"
+            disabled={mode === 'fork' && !name.trim()}
+            onClick={() => void submit()}
+          >
+            {m.common_save()}
+          </Btn>
+        </>
+      }
+    >
+      <div className="grid gap-px bg-rule border border-rule">
+        {(
+          [
+            ['version', m.editor_save_version({ n: String(nextRevision) }), m.editor_save_version_hint()],
+            ['fork', m.editor_save_fork(), m.editor_save_fork_hint()],
+          ] as const
+        ).map(([value, label, hint]) => (
+          <label
+            key={value}
+            className={cn(
+              'flex gap-3 p-4 bg-ink-raised transition-colors',
+              mode === value ? 'bg-copper/8' : 'hover:bg-rule/40',
+            )}
+          >
+            <input
+              type="radio"
+              name="save-mode"
+              checked={mode === value}
+              onChange={() => setMode(value)}
+              className="accent-copper mt-1 shrink-0"
+            />
+            <span className="min-w-0">
+              <span className={cn('block', mode === value ? 'text-copper' : 'text-bone')}>
+                {label}
+              </span>
+              <span className="app-micro text-bone-faint block mt-1 leading-snug">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      {mode === 'fork' && (
+        <Field label={m.common_name()} hint={m.wf_new_name_hint()} error={error ?? undefined}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+      )}
+    </Modal>
   )
 }

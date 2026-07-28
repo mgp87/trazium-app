@@ -1,11 +1,19 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Search, X } from 'lucide-react'
+import { ChevronRight, Search, X } from 'lucide-react'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import type { NodeKind } from '#/lib/api/types'
-import { FAMILIES, FAMILY_LABEL, FAMILY_TEXT, KINDS, searchKinds, type KindSpec } from './node-kinds'
+import {
+  FAMILIES,
+  FAMILY_LABEL,
+  FAMILY_TEXT,
+  KINDS,
+  searchKinds,
+  type KindSpec,
+} from './node-kinds'
+import type { NodeFamily } from '#/lib/api/types'
 
 /* One picker, two placements: docked in the editor rail and, on ⌘K or a
    dangling connection, raised into a focused overlay. Finding a node is the
@@ -24,6 +32,11 @@ export function NodePicker({
 }) {
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
+  /* Every family starts closed: the catalogue is 57 kinds, and the first
+     useful view is the eight family names, not a scroll. Search still reaches
+     everything without opening anything. Closed families stay out of the
+     keyboard order too, so ↓ never lands on a row nobody can see. */
+  const [closed, setClosed] = useState<ReadonlySet<NodeFamily>>(() => new Set(FAMILIES))
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listId = useId()
@@ -44,8 +57,10 @@ export function NodePicker({
     () =>
       searching
         ? results
-        : FAMILIES.flatMap((f) => KINDS.filter((k) => k.family === f)),
-    [searching, results],
+        : FAMILIES.filter((f) => !closed.has(f)).flatMap((f) =>
+            KINDS.filter((k) => k.family === f),
+          ),
+    [searching, results, closed],
   )
 
   useEffect(() => setCursor(0), [debouncedQuery])
@@ -123,7 +138,9 @@ export function NodePicker({
       </div>
 
       <div ref={listRef} id={listId} role="listbox" className="flex-1 overflow-y-auto min-h-0">
-        {flat.length === 0 ? (
+        {/* Only a search can come up empty. With every family collapsed the
+            flat list is empty too, and that must still render the headings. */}
+        {searching && flat.length === 0 ? (
           <div className="px-4 py-10 text-center">
             <p className="text-bone">{m.editor_no_results()}</p>
             <p className="app-micro text-bone-faint mt-2 max-w-[38ch] mx-auto">
@@ -165,24 +182,47 @@ export function NodePicker({
           FAMILIES.map((family) => {
             const items = KINDS.filter((k) => k.family === family)
             if (items.length === 0) return null
+            const open = !closed.has(family)
             return (
               <div key={family} className="border-b border-rule last:border-b-0">
-                <p className={cn('app-label px-4 pt-3 pb-1.5', FAMILY_TEXT[family])}>
-                  {FAMILY_LABEL[family]()}
-                </p>
-                <ul role="none" className="pb-2">
-                  {items.map((spec) => (
-                    <Row
-                      key={spec.kind}
-                      spec={spec}
-                      index={indexOf(spec)}
-                      active={indexOf(spec) === cursor}
-                      onPick={onPick}
-                      onHover={setCursor}
-                      id={optionId(indexOf(spec))}
-                    />
-                  ))}
-                </ul>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-expanded={open}
+                  onClick={() =>
+                    setClosed((prev) => {
+                      const next = new Set(prev)
+                      if (!next.delete(family)) next.add(family)
+                      return next
+                    })
+                  }
+                  className={cn(
+                    'w-full flex items-center gap-2 px-4 pt-3 pb-1.5 text-left transition-colors hover:bg-rule/40',
+                    FAMILY_TEXT[family],
+                  )}
+                >
+                  <ChevronRight
+                    className={cn('size-3 shrink-0 transition-transform', open && 'rotate-90')}
+                    aria-hidden="true"
+                  />
+                  <span className="app-label">{FAMILY_LABEL[family]()}</span>
+                  <span className="app-micro text-bone-faint ml-auto">{items.length}</span>
+                </button>
+                {open && (
+                  <ul role="none" className="pb-2">
+                    {items.map((spec) => (
+                      <Row
+                        key={spec.kind}
+                        spec={spec}
+                        index={indexOf(spec)}
+                        active={indexOf(spec) === cursor}
+                        onPick={onPick}
+                        onHover={setCursor}
+                        id={optionId(indexOf(spec))}
+                      />
+                    ))}
+                  </ul>
+                )}
               </div>
             )
           })

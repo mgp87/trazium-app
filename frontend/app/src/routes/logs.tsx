@@ -1,15 +1,25 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useDebouncedValue } from '@tanstack/react-pacer'
-import { AlertTriangle, Download, Search } from 'lucide-react'
-import { listLogs, listEnvironments, listWorkflows } from '#/lib/api/client'
-import { Btn, Empty, Hash, PageHeader, Select } from '#/components/ui'
-import { absolute, bytes } from '#/lib/format'
+import { AlertTriangle, ChevronRight, Download, Search } from 'lucide-react'
+import {
+  getDefinition,
+  getRun,
+  getStepDetail,
+  listLogs,
+  listEnvironments,
+  listWorkflows,
+} from '#/lib/api/client'
+import { Btn, Empty, Hash, PageHeader, Select, Stamp } from '#/components/ui'
+import { Code } from '#/components/code'
+import { SPEC } from '#/components/flow/node-kinds'
+import { ConfigList } from '#/components/flow/config-list'
+import { absolute, bytes, duration } from '#/lib/format'
 import { downloadCsv, downloadJson, exportName } from '#/lib/export'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { EventType, LogLine } from '#/lib/api/types'
+import type { DefNode, EventType, LogLine, StepDetail } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { useNarrow } from '#/lib/use-narrow'
 
@@ -67,6 +77,10 @@ function Logs() {
       return true
     })
   }, [lines, query, workflow, env, type, divergedOnly])
+
+  /* One row open at a time. Two open rows in a virtualised list means two
+     detail fetches and a scroll position nobody asked for. */
+  const [openKey, setOpenKey] = useState<string | null>(null)
 
   const narrow = useNarrow()
   const scroller = useRef<HTMLDivElement>(null)
@@ -206,6 +220,7 @@ function Logs() {
             <div style={{ height: rows.getTotalSize(), position: 'relative' }}>
               {rows.getVirtualItems().map((v) => {
                 const line = filtered[v.index]
+                const key = `${line.runId}-${line.seq}`
                 return (
                   <div
                     key={`${line.runId}-${line.seq}`}
@@ -223,7 +238,15 @@ function Logs() {
                       line.recomputedHash && 'bg-vermillion/6',
                     )}
                   >
-                    <Row line={line} locale={locale} />
+                    <Row
+                      line={line}
+                      locale={locale}
+                      open={openKey === key}
+                      onToggle={() => setOpenKey((prev) => (prev === key ? null : key))}
+                    />
+                    {openKey === key && (
+                      <LineDetail line={line} lines={filtered} locale={locale} />
+                    )}
                   </div>
                 )
               })}
@@ -235,16 +258,44 @@ function Logs() {
   )
 }
 
-function Row({ line, locale }: { line: LogLine; locale: string }) {
+function Row({
+  line,
+  locale,
+  open,
+  onToggle,
+}: {
+  line: LogLine
+  locale: string
+  open: boolean
+  onToggle: () => void
+}) {
   return (
     <div className="lg:grid lg:grid-cols-[5rem_9rem_1fr_9rem_9rem_6rem] gap-4 px-4 py-2 items-baseline flex flex-wrap">
-      <span className="app-data text-bone-faint">{line.seq}</span>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-label={open ? m.logs_collapse() : m.logs_expand()}
+        className="app-data text-bone-faint inline-flex items-center gap-1.5 hover:text-copper transition-colors inline-target"
+      >
+        <ChevronRight className={cn('size-3 transition-transform', open && 'rotate-90')} />
+        {line.seq}
+      </button>
       <span className="app-data text-bone-faint truncate">{absolute(line.createdAt, locale)}</span>
 
       <span className="min-w-0 flex items-baseline gap-2 basis-full lg:basis-auto">
-        <span className={cn('app-data', line.recomputedHash ? 'text-vermillion' : 'text-bone')}>
+        {/* The type is the row's own link: the chevron opens it in place, this
+            opens the page you can send to somebody. */}
+        <Link
+          to="/logs/$runId/$seq"
+          params={{ runId: line.runId, seq: String(line.seq) }}
+          className={cn(
+            'app-data hover:text-copper transition-colors inline-target',
+            line.recomputedHash ? 'text-vermillion' : 'text-bone',
+          )}
+        >
           {line.type}
-        </span>
+        </Link>
         {line.node && <span className="text-bone-dim truncate">{line.node}</span>}
         <span className="app-micro text-bone-faint truncate">{line.actor}</span>
       </span>
@@ -262,6 +313,183 @@ function Row({ line, locale }: { line: LogLine; locale: string }) {
       </span>
 
       <span className="app-data text-bone-faint lg:text-right">{bytes(line.payloadBytes, locale)}</span>
+    </div>
+  )
+}
+
+/* The row, opened.
+
+   A log line on its own answers "what happened"; the questions that follow are
+   always the same — what was this node configured to do, what went in, what
+   came out, how long it took, and what sat either side of it. All of that is
+   fetched here rather than loaded for four thousand rows nobody expands. */
+function LineDetail({
+  line,
+  lines,
+  locale,
+}: {
+  line: LogLine
+  lines: LogLine[]
+  locale: string
+}) {
+  const [detail, setDetail] = useState<StepDetail | null>(null)
+  const [node, setNode] = useState<DefNode | null>(null)
+  const [elapsedMs, setElapsedMs] = useState<number | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let live = true
+    setLoading(true)
+    setDetail(null)
+    setNode(null)
+    ;(async () => {
+      const run = await getRun(line.runId)
+      const definition = await getDefinition(run.defHash)
+      if (!live) return
+      setNode(definition.nodes.find((n) => n.id === line.node) ?? null)
+      if (line.node) {
+        const step = await getStepDetail(line.runId, line.node)
+        if (!live) return
+        setDetail(step)
+        /* Elapsed is folded from the step's own events rather than stored, so
+           it can never disagree with the rows above it. */
+        const times = step.events.map((e) => Date.parse(e.createdAt))
+        setElapsedMs(times.length > 1 ? Math.max(...times) - Math.min(...times) : null)
+      }
+    })().finally(() => {
+      if (live) setLoading(false)
+    })
+    return () => {
+      live = false
+    }
+  }, [line.runId, line.node])
+
+  /* Neighbours within the same run, in chain order — not the rows that happen
+     to sit next to this one after filtering. */
+  const sameRun = lines
+    .filter((l) => l.runId === line.runId)
+    .sort((a, b) => a.seq - b.seq)
+  const at = sameRun.findIndex((l) => l.seq === line.seq)
+  const previous = at > 0 ? sameRun[at - 1] : null
+  const next = at >= 0 && at < sameRun.length - 1 ? sameRun[at + 1] : null
+
+  const spec = node ? SPEC.get(node.kind) : undefined
+
+  return (
+    <div className="border-t border-rule bg-ink-deep px-4 py-5 grid gap-5 lg:grid-cols-2">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 lg:col-span-2">
+        <Fact label={m.logs_node_type()}>
+          {/* The readable name first; the dotted key underneath for anyone who
+              needs to grep the definition for it. */}
+          {spec ? (
+            <>
+              <span className="text-bone font-sans">{spec.label()}</span>
+              <span className="block app-micro text-bone-faint mt-0.5">{node?.kind}</span>
+            </>
+          ) : (
+            <span className="text-bone-faint">{line.node ?? '—'}</span>
+          )}
+        </Fact>
+        <Fact label={m.logs_result()}>
+          <Stamp
+            tone={
+              line.recomputedHash
+                ? 'bad'
+                : line.runState === 'failed'
+                  ? 'bad'
+                  : line.runState === 'completed'
+                    ? 'ok'
+                    : 'wait'
+            }
+          >
+            {line.runState}
+          </Stamp>
+        </Fact>
+        <Fact label={m.logs_processing()}>
+          {elapsedMs === null ? '—' : duration(elapsedMs, locale)}
+        </Fact>
+        <Fact label={m.common_actor()}>{line.actor}</Fact>
+      </dl>
+
+      {loading && <p className="app-micro text-bone-faint lg:col-span-2">{m.trace_loading()}</p>}
+
+      {node && Object.keys(node.config).length > 0 && (
+        <section className="min-w-0">
+          <p className="app-label text-bone-faint mb-3">{m.logs_config()}</p>
+          <ConfigList node={node} />
+        </section>
+      )}
+      {detail?.input && <Block title={m.logs_input()} value={detail.input} />}
+      {detail?.output && <Block title={m.logs_output()} value={detail.output} />}
+      {line.payload && !detail?.output && <Block title={m.logs_output()} value={line.payload} />}
+
+      <div className="lg:col-span-2 grid sm:grid-cols-2 gap-4 border-t border-rule pt-4">
+        <Neighbour label={m.logs_prev_step()} line={previous} empty={m.logs_no_prev()} locale={locale} />
+        <Neighbour label={m.logs_next_step()} line={next} empty={m.logs_no_next()} locale={locale} />
+      </div>
+
+      <p className="lg:col-span-2 flex flex-wrap gap-x-6 gap-y-2">
+        <Link
+          to="/logs/$runId/$seq"
+          params={{ runId: line.runId, seq: String(line.seq) }}
+          className="app-label text-copper hover:text-copper-bright transition-colors"
+        >
+          {m.logs_open_event()}
+        </Link>
+        <Link
+          to="/runs/$runId"
+          params={{ runId: line.runId }}
+          className="app-label text-bone-dim hover:text-copper transition-colors"
+        >
+          {m.logs_open_run()}
+        </Link>
+      </p>
+    </div>
+  )
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="app-label text-bone-faint">{label}</dt>
+      <dd className="app-data text-bone mt-1.5">{children}</dd>
+    </div>
+  )
+}
+
+function Block({ title, value }: { title: string; value: Record<string, unknown> }) {
+  return (
+    <section className="min-w-0">
+      <p className="app-label text-bone-faint mb-2">{title}</p>
+      <Code code={JSON.stringify(value, null, 2)} lang="json" className="app-data" />
+    </section>
+  )
+}
+
+function Neighbour({
+  label,
+  line,
+  empty,
+  locale,
+}: {
+  label: string
+  line: LogLine | null
+  empty: string
+  locale: string
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="app-label text-bone-faint mb-2">{label}</p>
+      {line ? (
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="app-data text-bone-faint">{line.seq}</span>
+          <span className="app-data text-bone truncate">{line.type}</span>
+          {line.node && <span className="text-bone-dim truncate">{line.node}</span>}
+          <span className="app-micro text-bone-faint">{absolute(line.createdAt, locale)}</span>
+        </p>
+      ) : (
+        <p className="app-micro text-bone-faint">{empty}</p>
+      )}
     </div>
   )
 }

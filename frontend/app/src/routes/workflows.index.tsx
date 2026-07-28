@@ -1,10 +1,22 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
-import { listEnvironments, listRefs, listWorkflows } from '#/lib/api/client'
+import { useState } from 'react'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Plus } from 'lucide-react'
+import {
+  createWorkflow,
+  listEnvironments,
+  listProjects,
+  listRefs,
+  listWorkflows,
+} from '#/lib/api/client'
 import { PipelineStrip } from '#/components/environment-pipeline'
-import { Empty, PageHeader, Table, Td, Th } from '#/components/ui'
+import { Btn, Empty, Field, Input, Modal, PageHeader, Select, Table, Td, Th } from '#/components/ui'
+import { TEMPLATES } from '#/components/flow/templates'
 import { count, relative } from '#/lib/format'
+import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
+import { useProjectScope } from '#/lib/scope'
+import type { Project } from '#/lib/api/types'
 
 export const Route = createFileRoute('/workflows/')({
   loader: async () => {
@@ -12,6 +24,7 @@ export const Route = createFileRoute('/workflows/')({
     return {
       workflows,
       environments: await listEnvironments(),
+      projects: await listProjects(),
       // One pipeline per workflow, so the list can show how far each has gone
       // without a column per environment.
       refsBySlug: Object.fromEntries(
@@ -25,21 +38,84 @@ export const Route = createFileRoute('/workflows/')({
 })
 
 function Workflows() {
-  const { workflows, environments, refsBySlug } = Route.useLoaderData()
+  const { workflows: all, environments, projects, refsBySlug } = Route.useLoaderData()
   const locale = getLocale()
+  const [newOpen, setNewOpen] = useState(false)
+  /* Narrows within whatever the header's scope already allows — it never
+     widens it, so a project-scoped session cannot see past its own list. With
+     a project already chosen up there this control has nothing left to do, so
+     it is not rendered: two filters that mean the same thing invite the reader
+     to wonder which one won. */
+  const scope = useProjectScope()
+  const [projectId, setProjectId] = useState('')
+
+  const project = projects.find((p) => p.id === projectId)
+  const workflows =
+    scope
+      ? all
+      : projectId === '__none'
+      ? all.filter((w) => !filedIn(projects, w.slug))
+        : project
+          ? all.filter((w) => project.workflows.includes(w.slug))
+          : all
+
+  const newButton = (
+    <Btn variant="primary" size="sm" onClick={() => setNewOpen(true)}>
+      <Plus className="size-3.5" />
+      {m.wf_new()}
+    </Btn>
+  )
+
+  const dialog = (
+    <NewWorkflowDialog
+      open={newOpen}
+      projects={projects}
+      onClose={() => setNewOpen(false)}
+    />
+  )
 
   if (workflows.length === 0) {
     return (
       <>
-        <PageHeader title={m.wf_title()} subtitle={m.wf_subtitle()} />
-        <Empty title={m.wf_empty()} hint={m.wf_empty_hint()} />
+        <PageHeader title={m.wf_title()} subtitle={m.wf_subtitle()} actions={newButton} />
+        <Empty title={m.wf_empty()} hint={m.wf_empty_hint()} action={newButton} />
+        {dialog}
       </>
     )
   }
 
   return (
     <>
-      <PageHeader title={m.wf_title()} subtitle={m.wf_subtitle()} />
+      <PageHeader title={m.wf_title()} subtitle={m.wf_subtitle()} actions={newButton} />
+      {dialog}
+
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+        {scope ? (
+          <span className="app-micro text-bone-faint">
+            {m.wf_scoped({ project: projects.find((p) => p.id === scope)?.name ?? '' })}
+          </span>
+        ) : (
+          <Select
+            value={projectId}
+            onChange={(e) => setProjectId(e.target.value)}
+            aria-label={m.common_project()}
+          >
+            <option value="">
+              {m.common_project()} · {m.common_all()}
+            </option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+            <option value="__none">{m.wf_project_none()}</option>
+          </Select>
+        )}
+
+        <span className="app-micro text-bone-faint">
+          {m.wf_count({ shown: String(workflows.length), total: String(all.length) })}
+        </span>
+      </div>
 
       <Table>
         <thead>
@@ -91,5 +167,130 @@ function Workflows() {
         </tbody>
       </Table>
     </>
+  )
+}
+
+/** Whether any project has filed this workflow. */
+function filedIn(projects: Project[], slug: string): boolean {
+  return projects.some((p) => p.workflows.includes(slug))
+}
+
+/* Creating a workflow is two decisions — what it is called and what shape it
+   starts in — so it is a dialog, not a page. The template drops a real graph
+   the operator then edits; nothing here is a wizard step. */
+function NewWorkflowDialog({
+  open,
+  projects,
+  onClose,
+}: {
+  open: boolean
+  projects: Project[]
+  onClose: () => void
+}) {
+  const navigate = useNavigate()
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
+  const [templateId, setTemplateId] = useState(TEMPLATES[0].id)
+  const [projectId, setProjectId] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0]
+
+  const submit = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const wf = await createWorkflow({
+        name,
+        description,
+        trigger: template.trigger,
+        projectId: projectId || null,
+        definition: template.build(name.trim()),
+      })
+      onClose()
+      setName('')
+      setDescription('')
+      await navigate({ to: '/workflows/$slug', params: { slug: wf.slug } })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      wide
+      title={m.wf_new()}
+      description={m.wf_new_hint()}
+      footer={
+        <>
+          <Btn size="sm" variant="quiet" onClick={onClose}>
+            {m.common_cancel()}
+          </Btn>
+          <Btn size="sm" variant="primary" disabled={!name.trim() || busy} onClick={submit}>
+            {m.common_create()}
+          </Btn>
+        </>
+      }
+    >
+      <Field label={m.common_name()} hint={m.wf_new_name_hint()} error={error ?? undefined}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      </Field>
+
+      <Field label={m.common_description()}>
+        <Input value={description} onChange={(e) => setDescription(e.target.value)} />
+      </Field>
+
+      <Field label={m.wf_project()}>
+        <Select
+          value={projectId}
+          onChange={(e) => setProjectId(e.target.value)}
+          className="w-full normal-case tracking-normal"
+        >
+          <option value="">{m.wf_project_none()}</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
+      <fieldset>
+        <legend className="app-label text-bone-faint mb-3">{m.tpl_title()}</legend>
+        <div className="grid sm:grid-cols-2 gap-px bg-rule border border-rule">
+          {TEMPLATES.map((t) => (
+            <label
+              key={t.id}
+              className={cn(
+                'flex gap-3 p-4 bg-ink-raised transition-colors',
+                templateId === t.id ? 'bg-copper/8' : 'hover:bg-rule/40',
+              )}
+            >
+              <input
+                type="radio"
+                name="template"
+                value={t.id}
+                checked={templateId === t.id}
+                onChange={() => setTemplateId(t.id)}
+                className="accent-copper mt-1 shrink-0"
+              />
+              <span className="min-w-0">
+                <span className={cn('block', templateId === t.id ? 'text-copper' : 'text-bone')}>
+                  {t.label()}
+                </span>
+                <span className="app-micro text-bone-faint block mt-1 leading-snug">
+                  {t.blurb()}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </Modal>
   )
 }

@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import { cn } from '#/lib/utils'
+import { useHoverCard, type HoverCardData } from './hover-card'
 
 /* Charts as ruled registers.
 
@@ -40,16 +42,33 @@ export function ChartFrame({
  * on top, one column per bucket. The same idiom as the overview strip, sized
  * for a full-width panel.
  */
+export interface ColumnDatum {
+  label: string
+  total: number
+  bad?: number
+  /** Extra lines for the hover card, beyond the total and the failures. */
+  rows?: HoverCardData['rows']
+  /** Where this bucket's rows live. A column you cannot open is a dead end. */
+  to?: string
+  search?: Record<string, unknown>
+  linkLabel?: string
+}
+
 export function Columns({
   data,
   height = 'h-40',
   summary,
+  totalLabel,
+  badLabel,
 }: {
-  data: { label: string; total: number; bad?: number }[]
+  data: ColumnDatum[]
   height?: string
   summary: string
+  totalLabel: string
+  badLabel: string
 }) {
   const peak = Math.max(1, ...data.map((d) => d.total))
+  const { card, bind } = useHoverCard()
 
   return (
     <div>
@@ -57,12 +76,9 @@ export function Columns({
         {data.map((d, i) => {
           const h = (d.total / peak) * 100
           const badH = d.total ? ((d.bad ?? 0) / d.total) * h : 0
-          return (
-            <div
-              key={i}
-              className="flex-1 min-w-0 h-full flex flex-col justify-end group"
-              title={`${d.label} · ${d.total}${d.bad ? ` · ${d.bad}` : ''}`}
-            >
+
+          const mark = (
+            <>
               {(d.bad ?? 0) > 0 && (
                 <div className="w-full bg-vermillion" style={{ height: `${Math.max(badH, 2)}%` }} />
               )}
@@ -70,11 +86,48 @@ export function Columns({
                 className="w-full bg-copper/40 group-hover:bg-copper transition-colors duration-150"
                 style={{ height: `${Math.max(h - badH, d.total ? 2 : 0.5)}%` }}
               />
+            </>
+          )
+
+          const hover = bind({
+            title: d.label,
+            rows: [
+              { label: totalLabel, value: String(d.total) },
+              ...((d.bad ?? 0) > 0
+                ? [{ label: badLabel, value: String(d.bad), tone: 'bad' as const }]
+                : []),
+              ...(d.rows ?? []),
+            ],
+            linkLabel: d.to ? d.linkLabel : undefined,
+          })
+
+          const shell = 'flex-1 min-w-0 h-full flex flex-col justify-end group'
+          /* The label stays on the element for screen readers and for touch,
+             where there is no pointer to follow. */
+          const aria = `${d.label} · ${totalLabel} ${d.total}${d.bad ? ` · ${badLabel} ${d.bad}` : ''}`
+
+          return d.to ? (
+            <Link
+              // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
+              key={i}
+              to={d.to}
+              search={d.search as never}
+              aria-label={aria}
+              className={shell}
+              {...hover}
+            >
+              {mark}
+            </Link>
+          ) : (
+            // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
+            <div key={i} className={shell} aria-label={aria} {...hover}>
+              {mark}
             </div>
           )
         })}
       </div>
       <Axis data={data} />
+      {card}
     </div>
   )
 }
@@ -83,40 +136,111 @@ export function Columns({
  * A line over the same grid. Used where the quantity is continuous — latency,
  * spend — and a column would imply a count.
  */
+export interface LineDatum {
+  label: string
+  value: number
+  /** How the value reads to a person — "$14.20", "1.4 s". */
+  display?: string
+  rows?: HoverCardData['rows']
+  to?: string
+  search?: Record<string, unknown>
+  linkLabel?: string
+}
+
 export function Line({
   data,
   summary,
+  valueLabel,
 }: {
-  data: { label: string; value: number }[]
+  data: LineDatum[]
   summary: string
+  valueLabel: string
 }) {
   const peak = Math.max(1, ...data.map((d) => d.value))
   const step = data.length > 1 ? 100 / (data.length - 1) : 0
   const y = (v: number) => 100 - (v / peak) * 92 - 4
   const points = data.map((d, i) => `${i * step},${y(d.value)}`)
+  const { card, bind } = useHoverCard()
 
   return (
     <div>
-      <svg
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        className="w-full h-32"
-        role="img"
-        aria-label={summary}
-      >
-        {/* Quartile rules, so a slope can be read against something. */}
-        {[25, 50, 75].map((p) => (
-          <line key={p} x1="0" x2="100" y1={p} y2={p} stroke="var(--color-rule)" strokeWidth="0.4" />
-        ))}
-        <polyline
-          points={points.join(' ')}
-          fill="none"
-          stroke="var(--color-copper)"
-          strokeWidth="1.2"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
+      {/* The line is drawn once; the hit zones sit over it as ordinary boxes,
+          because a 1.2px stroke is not something anybody can point at. */}
+      <div className="relative">
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="w-full h-32"
+          role="img"
+          aria-label={summary}
+        >
+          {/* Quartile rules, so a slope can be read against something. */}
+          {[25, 50, 75].map((p) => (
+            <line
+              key={p}
+              x1="0"
+              x2="100"
+              y1={p}
+              y2={p}
+              stroke="var(--color-rule)"
+              strokeWidth="0.4"
+            />
+          ))}
+          <polyline
+            points={points.join(' ')}
+            fill="none"
+            stroke="var(--color-copper)"
+            strokeWidth="1.2"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+
+        <div className="absolute inset-0 flex">
+          {data.map((d, i) => {
+            const hover = bind({
+              title: d.label,
+              rows: [
+                { label: valueLabel, value: d.display ?? String(d.value) },
+                ...(d.rows ?? []),
+              ],
+              linkLabel: d.to ? d.linkLabel : undefined,
+            })
+            const aria = `${d.label} · ${valueLabel} ${d.display ?? d.value}`
+            const shell =
+              'flex-1 min-w-0 relative group before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-copper before:opacity-0 hover:before:opacity-40 before:transition-opacity'
+
+            const dot = (
+              <span
+                className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 size-1.5 bg-copper opacity-0 group-hover:opacity-100 transition-opacity"
+                style={{ top: `${y(d.value)}%` }}
+                aria-hidden="true"
+              />
+            )
+
+            return d.to ? (
+              <Link
+                // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
+                key={i}
+                to={d.to}
+                search={d.search as never}
+                aria-label={aria}
+                className={shell}
+                {...hover}
+              >
+                {dot}
+              </Link>
+            ) : (
+              // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
+              <div key={i} className={shell} aria-label={aria} {...hover}>
+                {dot}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
       <Axis data={data} />
+      {card}
     </div>
   )
 }

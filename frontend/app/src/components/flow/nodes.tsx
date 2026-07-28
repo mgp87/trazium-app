@@ -9,12 +9,21 @@ export interface DefNodeData extends Record<string, unknown> {
   config: Record<string, unknown>
   /** Set when validation flagged this node. */
   problem?: string
+  /** Set while the run console is walking the graph; absent when editing. */
+  phase?: 'pending' | 'running' | 'completed' | 'skipped'
+}
+
+const PHASE_RING: Record<NonNullable<DefNodeData['phase']>, string> = {
+  pending: 'border-rule opacity-40',
+  running: 'border-copper bg-copper/10',
+  completed: 'border-verdigris/60',
+  skipped: 'border-rule opacity-25',
 }
 
 /* A node is a record block, not a card: square, hairline-ruled, flat, with a
    family-coloured rule across its head. */
 export function DefinitionNode({ id, data, selected }: NodeProps) {
-  const { kind, config, problem } = data as DefNodeData
+  const { kind, config, problem, phase } = data as DefNodeData
   const spec = SPEC.get(kind)
   if (!spec) return null
 
@@ -26,13 +35,28 @@ export function DefinitionNode({ id, data, selected }: NodeProps) {
     <div
       className={cn(
         'relative w-[228px] border bg-ink-raised transition-colors duration-150',
-        problem
-          ? 'border-vermillion'
-          : selected
-            ? 'border-copper bg-copper/8'
-            : 'border-rule hover:border-rule-strong',
+        /* Run state outranks validation while the console is walking: what the
+           reader is asking then is "where is it", not "is it valid". */
+        phase
+          ? PHASE_RING[phase]
+          : problem
+            ? 'border-vermillion'
+            : selected
+              ? 'border-copper bg-copper/8'
+              : 'border-rule hover:border-rule-strong',
+        selected && 'border-copper opacity-100',
       )}
+      /* The native tooltip is the touch-safe path here: a node lives inside a
+         pannable, zoomable canvas, and a positioned popover would be clipped
+         by the viewport transform. */
+      title={problem ?? `${spec.label()} · ${id}`}
     >
+      {phase === 'running' && (
+        <span
+          className="absolute -inset-px border border-copper animate-pulse"
+          aria-hidden="true"
+        />
+      )}
       <span className={cn('absolute inset-x-0 top-0 h-0.5', FAMILY_RULE[spec.family])} />
 
       {spec.hasInput !== false && (
@@ -58,6 +82,14 @@ export function DefinitionNode({ id, data, selected }: NodeProps) {
 
         {summary !== undefined && summary !== '' && (
           <p className="app-micro text-bone-faint mt-1 truncate font-mono">{String(summary)}</p>
+        )}
+
+        {/* The problem in words, on the node. Hunting for which of nine boxes
+            the "1 problem" refers to is the thing this replaces. */}
+        {problem && (
+          <p className="app-micro text-vermillion mt-2 leading-snug border-t border-vermillion/40 pt-2">
+            {problem}
+          </p>
         )}
       </div>
 

@@ -9,6 +9,8 @@
 
 import { z } from 'zod';
 import * as fx from './fixtures';
+import { resolveRange, within, type RangeKey } from '../range';
+import { getProjectScope } from '../scope';
 import {
   environmentDefSchema,
   parseResponse,
@@ -39,6 +41,19 @@ import type {
   UsageReport,
   StepDetail,
   WorkflowDefinition,
+  AlertChannel,
+  AlertEvent,
+  AlertMetric,
+  AlertRule,
+  Capability,
+  PermissionMatrix,
+  Project,
+  Role,
+  Schedule,
+  TokenScope,
+  TriggerKind,
+  Uuid,
+  Viewer,
 } from './types';
 
 /** Stand-in for network latency so loading states are real during development. */
@@ -65,6 +80,17 @@ export class NotFoundError extends Error {
   }
 }
 
+/** GET /v1/me — who is looking, and what they can reach. */
+export const getViewer = (): Promise<Viewer> => resolve(fx.VIEWER);
+
+/** PATCH /v1/me */
+export async function updateViewer(
+  patch: Partial<Pick<Viewer, 'name' | 'timezone' | 'avatarUrl'>>,
+): Promise<Viewer> {
+  Object.assign(fx.VIEWER, patch);
+  return resolve(fx.VIEWER);
+}
+
 /** GET /v1/orgs */
 export const listOrgs = (): Promise<Org[]> => resolve(fx.ORGS);
 
@@ -78,10 +104,10 @@ export const listTokens = (): Promise<ApiToken[]> => resolve(fx.TOKENS);
 export const getLimits = (): Promise<TenantLimits> => resolve(fx.LIMITS);
 
 /** GET /v1/overview */
-export const getOverview = (): Promise<OverviewStats> => resolve(fx.overview());
+export const getOverview = (): Promise<OverviewStats> => resolve(fx.overview(inScope));
 
 /** GET /v1/overview/activity */
-export const getActivity = () => resolve(fx.activity());
+export const getActivity = () => resolve(fx.activity(inScope));
 
 /** GET /v1/environments — the organisation's ordered pipeline. */
 export const listEnvironments = (): Promise<EnvironmentDef[]> =>
@@ -91,8 +117,27 @@ export const listEnvironments = (): Promise<EnvironmentDef[]> =>
 export const listRefs = (slug: string): Promise<WorkflowRef[]> =>
   checked(`GET /v1/workflows/${slug}/refs`, z.array(workflowRefSchema), fx.refsFor(slug));
 
-/** GET /v1/workflows */
-export const listWorkflows = (): Promise<Workflow[]> => resolve(fx.WORKFLOWS);
+/* The scoped slugs, or null for "everything". One helper, so no screen can
+   accidentally answer a scoped question with an org-wide list. */
+function scopedSlugs(): Set<string> | null {
+  const id = getProjectScope();
+  if (!id) return null;
+  const project = fx.PROJECTS.find((p) => p.id === id);
+  return new Set(project?.workflows ?? []);
+}
+
+/** True when a workflow slug is inside the current scope. */
+export function inScope(slug: string): boolean {
+  const slugs = scopedSlugs();
+  return slugs === null || slugs.has(slug);
+}
+
+/** GET /v1/workflows?project= */
+export const listWorkflows = (): Promise<Workflow[]> =>
+  resolve(fx.WORKFLOWS.filter((w) => inScope(w.slug)));
+
+/** Every workflow, ignoring the scope. For pickers that must offer them all. */
+export const listAllWorkflows = (): Promise<Workflow[]> => resolve(fx.WORKFLOWS);
 
 /** GET /v1/workflows/:slug */
 export async function getWorkflow(slug: string): Promise<Workflow> {
@@ -109,12 +154,23 @@ export interface RunQuery {
   env?: string;
   state?: string;
   search?: string;
+  /** Preset window over startedAt. Omitted means every run in retention. */
+  range?: RangeKey;
+  /** Only read when `range` is 'custom'. Dates, not instants. */
+  from?: string;
+  to?: string;
 }
 
 /** GET /v1/runs */
 export async function listRuns(query: RunQuery = {}): Promise<Run[]> {
   const q = query.search?.trim().toLowerCase();
+  /* Resolved against the fixture epoch, not the wall clock: the demo data is
+     pinned there, and "last 24 hours" of real time would be empty. The real
+     client resolves against the server's now. */
+  const window = resolveRange(query.range ?? 'all', fx.EPOCH, { from: query.from, to: query.to });
   const rows = fx.RUNS.filter((r) => {
+    if (!inScope(r.workflow)) return false;
+    if (!within(r.startedAt, window)) return false;
     if (query.workflow && query.workflow !== 'all' && r.workflow !== query.workflow) return false;
     if (query.env && query.env !== 'all' && r.env !== query.env) return false;
     if (query.state && query.state !== 'all' && r.state !== query.state) return false;
@@ -152,14 +208,30 @@ export async function verifyRun(id: string): Promise<VerifyResult> {
 }
 
 /** GET /v1/approvals */
-export const listApprovals = (): Promise<Approval[]> => resolve(fx.APPROVALS);
+export const listApprovals = (): Promise<Approval[]> =>
+  resolve(fx.APPROVALS.filter((a) => inScope(a.workflow)));
 
 /** GET /v1/secrets — metadata only; a value is never returned. */
 export const listSecrets = (): Promise<Secret[]> =>
   checked('GET /v1/secrets', z.array(secretSchema) as unknown as z.ZodType<Secret[]>, fx.SECRETS);
 
-/** The starter definition the editor opens with. GET /v1/definitions/:hash */
-export const getDefinitionDraft = () => resolve(fx.STARTER_DEFINITION);
+/** The working copy the editor opens with. GET /v1/workflows/:slug/draft */
+export const getDefinitionDraft = (slug: string): Promise<WorkflowDefinition> =>
+  resolve(fx.draftFor(slug));
+
+/** PUT /v1/workflows/:slug/draft — saves without promoting anything. */
+export async function saveDefinitionDraft(
+  slug: string,
+  def: WorkflowDefinition,
+): Promise<number> {
+  fx.setDraft(slug, def);
+  const wf = fx.WORKFLOWS.find((w) => w.slug === slug);
+  if (!wf) throw new NotFoundError(`workflow ${slug}`);
+  wf.revision += 1;
+  wf.updatedAt = new Date().toISOString();
+  wf.updatedBy = 'you';
+  return resolve(wf.revision);
+}
 
 /** GET /v1/usage?range= — a metered rollup, not a fold over raw runs. */
 export const getUsage = (range: UsageRange = '7d'): Promise<UsageReport> =>
@@ -167,7 +239,7 @@ export const getUsage = (range: UsageRange = '7d'): Promise<UsageReport> =>
 
 /** GET /v1/logs — events across every run, newest first. */
 export const listLogs = (query: LogQuery = {}): Promise<LogLine[]> =>
-  resolve(fx.logLines(query));
+  resolve(fx.logLines(query).filter((l) => inScope(l.workflow)));
 
 /** GET /v1/definitions/:hash — the graph a run executed, not the current draft. */
 export const getDefinition = (hash: string): Promise<WorkflowDefinition> =>
@@ -176,4 +248,354 @@ export const getDefinition = (hash: string): Promise<WorkflowDefinition> =>
 /** GET /v1/runs/:id/steps/:node — payloads and events for one step, on demand. */
 export async function getStepDetail(runId: string, node: string): Promise<StepDetail> {
   return resolve(fx.stepDetail(await getRun(runId), node));
+}
+
+/* ------------------------------------------------------------- mutations
+
+   There is no backend yet, so a create writes into the fixture arrays and the
+   caller invalidates the router. Each one is named for the /v1 route it will
+   become; when the API lands the body changes and the call sites do not. */
+
+/** GET /v1/projects */
+export const listProjects = (): Promise<Project[]> => resolve(fx.PROJECTS);
+
+/** POST /v1/projects */
+export async function createProject(input: {
+  name: string;
+  description: string;
+  tag: string;
+  memberIds: Uuid[];
+}): Promise<Project> {
+  const slug = slugify(input.name);
+  if (fx.PROJECTS.some((p) => p.name.trim() === input.name.trim())) {
+    throw new Error(`a project called ${input.name.trim()} already exists`);
+  }
+  const project: Project = {
+    id: `prj_${slug}`,
+    name: input.name.trim(),
+    description: input.description.trim(),
+    tag: input.tag.trim(),
+    members: input.memberIds.map((memberId) => ({
+      memberId,
+      role: fx.MEMBERS.find((mem) => mem.id === memberId)?.role ?? 'developer',
+    })),
+    ownerId: input.memberIds[0] ?? null,
+    workflows: [],
+    createdBy: 'you',
+    createdAt: new Date().toISOString(),
+    updatedBy: 'you',
+    updatedAt: new Date().toISOString(),
+  };
+  fx.PROJECTS.push(project);
+  return resolve(project);
+}
+
+/** PATCH /v1/projects/:id */
+export async function updateProject(
+  id: string,
+  patch: {
+    name?: string;
+    description?: string;
+    tag?: string;
+    ownerId?: Uuid | null;
+    workflows?: string[];
+  },
+): Promise<Project> {
+  const project = fx.PROJECTS.find((p) => p.id === id);
+  if (!project) throw new NotFoundError(`project ${id}`);
+  /* The id is never derived again from a new name: it is what links, bookmarks
+     and the scope switcher's stored value point at. Renaming is a label change,
+     never an identity change. */
+  Object.assign(project, patch, { updatedBy: 'you', updatedAt: new Date().toISOString() });
+  return resolve(project);
+}
+
+/** DELETE /v1/projects/:id — the workflows survive; they stop being filed. */
+export async function deleteProject(id: string): Promise<void> {
+  const at = fx.PROJECTS.findIndex((p) => p.id === id);
+  if (at >= 0) fx.PROJECTS.splice(at, 1);
+}
+
+/** PUT /v1/projects/:id/members */
+export async function setProjectMembers(
+  id: string,
+  members: { memberId: Uuid; role: Role; title?: string }[],
+): Promise<void> {
+  const project = fx.PROJECTS.find((p) => p.id === id);
+  if (!project) throw new NotFoundError(`project ${id}`);
+  project.members = members;
+  /* An owner who is no longer a member is not an owner. Clearing it here beats
+     rendering a name the project no longer contains. */
+  if (project.ownerId && !members.some((g) => g.memberId === project.ownerId)) {
+    project.ownerId = null;
+  }
+  project.updatedBy = 'you';
+  project.updatedAt = new Date().toISOString();
+}
+
+/* An org-wide rule (empty `workflows`) belongs to every scope: narrowing it
+   out would hide the divergence alert exactly when a project needs it. */
+/** GET /v1/alerts/rules */
+export const listAlertRules = (): Promise<AlertRule[]> =>
+  resolve(
+    fx.ALERT_RULES.filter(
+      (r) => r.workflows.length === 0 || r.workflows.some((slug) => inScope(slug)),
+    ),
+  );
+
+/** GET /v1/alerts/events — newest first. */
+export const listAlertEvents = (): Promise<AlertEvent[]> =>
+  resolve([...fx.ALERT_EVENTS].sort((a, b) => Date.parse(b.firedAt) - Date.parse(a.firedAt)));
+
+/** POST /v1/alerts/rules */
+export async function createAlertRule(input: {
+  name: string;
+  metric: AlertMetric;
+  threshold: number;
+  windowMinutes: number;
+  workflows: string[];
+  environments: string[];
+  channel: AlertChannel;
+  target: string;
+}): Promise<AlertRule> {
+  const rule: AlertRule = {
+    ...input,
+    id: `alr_${fx.ALERT_RULES.length + 1}_${slugify(input.name)}`,
+    enabled: true,
+    createdBy: 'you',
+    createdAt: new Date().toISOString(),
+    lastFiredAt: null,
+    firedCount: 0,
+  };
+  fx.ALERT_RULES.push(rule);
+  return resolve(rule);
+}
+
+/** PATCH /v1/alerts/rules/:id */
+export async function setAlertRuleEnabled(id: string, enabled: boolean): Promise<void> {
+  const rule = fx.ALERT_RULES.find((r) => r.id === id);
+  if (!rule) throw new NotFoundError(`alert rule ${id}`);
+  rule.enabled = enabled;
+}
+
+/** DELETE /v1/alerts/events/:id */
+export async function deleteAlert(id: string): Promise<void> {
+  const at = fx.ALERT_EVENTS.findIndex((e) => e.id === id);
+  if (at >= 0) fx.ALERT_EVENTS.splice(at, 1);
+}
+
+/** DELETE /v1/alerts/events — clears the inbox, not the rules. */
+export async function clearAlerts(): Promise<void> {
+  fx.ALERT_EVENTS.length = 0;
+}
+
+/** POST /v1/alerts/events/ack — acknowledge everything currently unread. */
+export async function acknowledgeAllAlerts(): Promise<void> {
+  for (const event of fx.ALERT_EVENTS) event.acknowledgedBy ??= 'you';
+}
+
+/** POST /v1/alerts/events/:id/ack */
+export async function acknowledgeAlert(id: string): Promise<void> {
+  const event = fx.ALERT_EVENTS.find((e) => e.id === id);
+  if (!event) throw new NotFoundError(`alert ${id}`);
+  event.acknowledgedBy = 'you';
+}
+
+/** GET /v1/schedules */
+export const listSchedules = (): Promise<Schedule[]> =>
+  resolve(fx.SCHEDULES.filter((s) => inScope(s.workflow)));
+
+/** POST /v1/schedules */
+export async function createSchedule(input: {
+  workflow: string;
+  env: string;
+  cron: string;
+  timezone: string;
+}): Promise<Schedule> {
+  const wf = fx.WORKFLOWS.find((w) => w.slug === input.workflow);
+  if (!wf) throw new NotFoundError(`workflow ${input.workflow}`);
+  const schedule: Schedule = {
+    ...input,
+    id: `sch_${input.workflow}_${fx.SCHEDULES.length}`,
+    workflowName: wf.name,
+    enabled: true,
+    lastRunAt: null,
+    nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
+    createdBy: 'you',
+  };
+  fx.SCHEDULES.push(schedule);
+  return resolve(schedule);
+}
+
+/** PATCH /v1/schedules/:id */
+export async function setScheduleEnabled(id: string, enabled: boolean): Promise<void> {
+  const schedule = fx.SCHEDULES.find((s) => s.id === id);
+  if (!schedule) throw new NotFoundError(`schedule ${id}`);
+  schedule.enabled = enabled;
+}
+
+/** GET /v1/org/permissions — the capability matrix the admin screen renders. */
+export const getPermissions = (): Promise<PermissionMatrix> => resolve(fx.PERMISSIONS);
+
+/** PUT /v1/org/permissions */
+export async function setCapabilityRoles(capability: Capability, roles: Role[]): Promise<void> {
+  fx.PERMISSIONS[capability] = roles;
+}
+
+/** PATCH /v1/org/members/:id */
+export async function setMemberRole(id: string, role: Role): Promise<void> {
+  const member = fx.MEMBERS.find((mem) => mem.id === id);
+  if (!member) throw new NotFoundError(`member ${id}`);
+  member.role = role;
+}
+
+/** POST /v1/org/members — an invite, so the row lands in `invited`. */
+export async function inviteMember(input: {
+  name: string;
+  email: string;
+  role: Role;
+}): Promise<Member> {
+  if (fx.MEMBERS.some((mem) => mem.email === input.email)) {
+    throw new Error(`${input.email} is already a member`);
+  }
+  const member: Member = {
+    ...input,
+    id: `mem_${fx.MEMBERS.length}`,
+    lastActive: new Date().toISOString(),
+    status: 'invited',
+  };
+  fx.MEMBERS.push(member);
+  return resolve(member);
+}
+
+/** POST /v1/org/tokens — the only moment the secret half exists. */
+export async function createToken(input: {
+  name: string;
+  scopes: TokenScope[];
+  kind: 'api' | 'mcp';
+  expiresInDays: number | null;
+}): Promise<{ token: ApiToken; secret: string }> {
+  const suffix = Math.random().toString(16).slice(2, 6);
+  const prefix = `trz_${input.kind}_${suffix}`;
+  const token: ApiToken = {
+    id: `tok_${suffix}`,
+    name: input.name.trim(),
+    prefix,
+    scopes: input.scopes,
+    createdBy: 'you',
+    createdAt: new Date().toISOString(),
+    lastUsedAt: null,
+    expiresAt: input.expiresInDays
+      ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString()
+      : null,
+  };
+  fx.TOKENS.push(token);
+  /* Shown once and never stored in a readable form — the list only ever gets
+     the prefix back. */
+  const secret = `${prefix}_${Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 10)).join('')}`;
+  return resolve({ token, secret });
+}
+
+/** DELETE /v1/org/tokens/:id */
+export async function revokeToken(id: string): Promise<void> {
+  const at = fx.TOKENS.findIndex((t) => t.id === id);
+  if (at >= 0) fx.TOKENS.splice(at, 1);
+}
+
+/** POST /v1/secrets — the value is written, never read back. */
+export async function createSecret(input: {
+  name: string;
+  kind: Secret['kind'];
+  provider: string | null;
+  value: string;
+}): Promise<Secret> {
+  if (!input.value.trim()) throw new Error('a secret needs a value');
+  if (fx.SECRETS.some((s) => s.name === input.name)) {
+    throw new Error(`${input.name} already exists`);
+  }
+  const secret: Secret = {
+    name: input.name,
+    kind: input.kind,
+    provider: input.provider ?? undefined,
+    referencedBy: [],
+    lastUsedAt: null,
+    updatedAt: new Date().toISOString(),
+    updatedBy: 'you',
+    // A new secret is set everywhere it can be until somebody scopes it down.
+    setIn: fx.ENVIRONMENTS.filter((e) => e.kind !== 'draft').map((e) => e.slug),
+  };
+  fx.SECRETS.push(secret);
+  return resolve(secret);
+}
+
+/** POST /v1/environments */
+export async function createEnvironment(input: {
+  name: string;
+  kind: 'standard' | 'protected';
+  description: string;
+  afterRank: number;
+}): Promise<EnvironmentDef> {
+  const slug = slugify(input.name);
+  if (fx.ENVIRONMENTS.some((e) => e.slug === slug)) throw new Error(`${slug} already exists`);
+  const env: EnvironmentDef = {
+    slug,
+    name: input.name.trim(),
+    rank: input.afterRank + 0.5,
+    kind: input.kind,
+    mandatory: false,
+    description: input.description.trim(),
+  };
+  fx.ENVIRONMENTS.push(env);
+  // Ranks are an order, not an index. Re-number so the halves disappear.
+  fx.ENVIRONMENTS.sort((a, b) => a.rank - b.rank).forEach((e, i) => {
+    e.rank = i;
+  });
+  return resolve(env);
+}
+
+/** POST /v1/workflows */
+export async function createWorkflow(input: {
+  name: string;
+  description: string;
+  trigger: TriggerKind;
+  projectId: string | null;
+  /** A template's graph. Omitted means "just the trigger". */
+  definition?: WorkflowDefinition;
+}): Promise<Workflow> {
+  const slug = slugify(input.name);
+  if (fx.WORKFLOWS.some((w) => w.slug === slug)) throw new Error(`${slug} already exists`);
+  const workflow: Workflow = {
+    slug,
+    name: input.name.trim(),
+    description: input.description.trim(),
+    trigger: input.trigger,
+    refs: {},
+    revision: 1,
+    runs24h: 0,
+    failures24h: 0,
+    lastRunAt: null,
+    updatedBy: 'you',
+    updatedAt: new Date().toISOString(),
+  };
+  fx.WORKFLOWS.push(workflow);
+  fx.PROJECTS.find((p) => p.id === input.projectId)?.workflows.push(slug);
+  fx.setDraft(
+    slug,
+    input.definition
+      ? { ...input.definition, name: workflow.name }
+      : fx.blankDefinition(workflow.name, input.trigger),
+  );
+  return resolve(workflow);
+}
+
+/** Lowercase, hyphens, no leading or trailing punctuation. */
+function slugify(value: string): string {
+  const slug = value
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (!slug) throw new Error('a name needs at least one letter or digit');
+  return slug;
 }

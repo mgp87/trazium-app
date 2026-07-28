@@ -13,6 +13,17 @@ import { cn } from '#/lib/utils'
 
 const RANGES: UsageRange[] = ['24h', '7d', '30d']
 
+/* One bucket is one day, and the runs list filters on a date range, so the
+   link is that day's half-open window. */
+function dayLink(startIso: string) {
+  const day = startIso.slice(0, 10)
+  return {
+    to: '/runs',
+    search: { range: 'custom' as const, from: day, to: day },
+    linkLabel: m.usage_open_runs(),
+  }
+}
+
 export const Route = createFileRoute('/usage')({
   validateSearch: (search: Record<string, unknown>): { range: UsageRange } => ({
     range: RANGES.includes(search.range as UsageRange) ? (search.range as UsageRange) : '7d',
@@ -132,23 +143,52 @@ function Executions({ report }: { report: UsageReport }) {
         meta={m.usage_chart_runs_meta({ grain: report.grain === 'hour' ? m.usage_hourly() : m.usage_daily() })}
       >
         <Columns
-          data={report.buckets.map((b, i) => ({ label: labels[i], total: b.runs, bad: b.failed }))}
+          data={report.buckets.map((b, i) => ({
+            label: labels[i],
+            total: b.runs,
+            bad: b.failed,
+            rows: [
+              { label: m.usage_p95(), value: duration(b.p95Ms, locale) },
+              { label: m.usage_cost(), value: money(b.costUsd, locale) },
+            ],
+            /* Straight to the runs that made the column, over exactly this
+               bucket's day — not "around then". */
+            ...dayLink(b.start),
+          }))}
           summary={m.usage_chart_runs()}
+          totalLabel={m.usage_runs()}
+          badLabel={m.usage_failed()}
         />
       </ChartFrame>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <ChartFrame title={m.usage_chart_latency()} meta={m.usage_p95()}>
           <Line
-            data={report.buckets.map((b, i) => ({ label: labels[i], value: b.p95Ms }))}
+            data={report.buckets.map((b, i) => ({
+              label: labels[i],
+              value: b.p95Ms,
+              display: duration(b.p95Ms, locale),
+              rows: [
+                { label: m.usage_p50(), value: duration(b.p50Ms, locale) },
+                { label: m.usage_runs(), value: count(b.runs, locale) },
+              ],
+              ...dayLink(b.start),
+            }))}
             summary={m.usage_chart_latency()}
+            valueLabel={m.usage_p95()}
           />
         </ChartFrame>
 
         <ChartFrame title={m.usage_chart_approvals()} meta={m.usage_chart_approvals_meta()}>
           <Columns
-            data={report.buckets.map((b, i) => ({ label: labels[i], total: b.approvals }))}
+            data={report.buckets.map((b, i) => ({
+              label: labels[i],
+              total: b.approvals,
+              ...dayLink(b.start),
+            }))}
             summary={m.usage_chart_approvals()}
+            totalLabel={m.usage_chart_approvals()}
+            badLabel={m.usage_failed()}
           />
         </ChartFrame>
       </div>
@@ -191,8 +231,21 @@ function Spend({ report }: { report: UsageReport }) {
     <div className="grid gap-6">
       <ChartFrame title={m.usage_chart_spend()} meta={m.usage_chart_spend_meta()}>
         <Line
-          data={report.buckets.map((b, i) => ({ label: labels[i], value: b.costUsd }))}
+          data={report.buckets.map((b, i) => ({
+            label: labels[i],
+            value: b.costUsd,
+            display: money(b.costUsd, locale),
+            rows: [
+              { label: m.usage_runs(), value: count(b.runs, locale) },
+              {
+                label: m.usage_tokens(),
+                value: count(b.tokensIn + b.tokensOut, locale),
+              },
+            ],
+            ...dayLink(b.start),
+          }))}
           summary={m.usage_chart_spend()}
+          valueLabel={m.usage_cost()}
         />
       </ChartFrame>
 

@@ -1,6 +1,8 @@
+import { Link } from '@tanstack/react-router'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 import { count } from '#/lib/format'
+import { useHoverCard } from './hover-card'
 
 /* Runs per hour as ruled columns — a register read sideways, not a chart
    widget. Failures stack in vermillion on top of the completed count. */
@@ -11,6 +13,7 @@ export function ActivityStrip({
 }) {
   const locale = getLocale()
   const peak = Math.max(1, ...data.map((d) => d.total))
+  const { card, bind } = useHoverCard()
 
   return (
     <figure className="m-0">
@@ -22,11 +25,33 @@ export function ActivityStrip({
         {data.map((d) => {
           const h = Math.round((d.total / peak) * 100)
           const failedH = d.total ? Math.round((d.failed / d.total) * h) : 0
+          /* Hours are counted back from now, so 23 is the current hour. */
+          const ago = 23 - d.hour
+          const label = ago === 0 ? m.activity_this_hour() : m.activity_hours_ago({ n: String(ago) })
+
           return (
-            <div
+            <Link
               key={d.hour}
+              to="/runs"
+              search={{ range: '24h' }}
+              aria-label={`${label} · ${count(d.total, locale)} · ${count(d.failed, locale)}`}
               className="flex-1 flex flex-col justify-end h-full min-w-0 group"
-              title={`${d.total} · ${d.failed}`}
+              {...bind({
+                title: label,
+                rows: [
+                  { label: m.usage_runs(), value: count(d.total, locale) },
+                  ...(d.failed > 0
+                    ? [
+                        {
+                          label: m.usage_failed(),
+                          value: count(d.failed, locale),
+                          tone: 'bad' as const,
+                        },
+                      ]
+                    : []),
+                ],
+                linkLabel: m.usage_open_runs(),
+              })}
             >
               {d.failed > 0 && (
                 <div
@@ -38,7 +63,7 @@ export function ActivityStrip({
                 className="w-full bg-copper/45 group-hover:bg-copper transition-colors duration-150"
                 style={{ height: `${Math.max(h - failedH, d.total ? 3 : 1)}%` }}
               />
-            </div>
+            </Link>
           )
         })}
       </div>
@@ -49,6 +74,7 @@ export function ActivityStrip({
         </span>
         <span className="app-micro text-bone-faint">now</span>
       </div>
+      {card}
     </figure>
   )
 }

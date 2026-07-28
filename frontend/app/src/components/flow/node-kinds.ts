@@ -112,6 +112,8 @@ export const KINDS: KindSpec[] = [
     fields: [
       { key: 'schedule', type: 'text', label: 'schedule', placeholder: '0 6 * * *', help: m.field_help_cron() },
       { key: 'timezone', type: 'text', label: 'timezone', placeholder: 'UTC' },
+      { key: 'catch_up', type: 'boolean', label: 'catch_up', help: m.field_help_catch_up() },
+      { key: 'jitter_s', type: 'number', label: 'jitter_s', help: m.field_help_jitter() },
     ],
   },
   {
@@ -122,7 +124,13 @@ export const KINDS: KindSpec[] = [
     icon: Hand,
     keywords: ['manual', 'button', 'run', 'start'],
     hasInput: false,
-    fields: [],
+    summaryKey: 'label',
+    fields: [
+      { key: 'label', type: 'text', label: 'label', placeholder: 'Run screening' },
+      { key: 'allowed_roles', type: 'list', label: 'allowed_roles', help: m.field_help_allowed_roles() },
+      { key: 'input_schema', type: 'code', label: 'input_schema', languageKey: 'schema_format', help: m.field_help_input_schema() },
+      { key: 'confirm', type: 'boolean', label: 'confirm', help: m.field_help_confirm() },
+    ],
   },
 
 
@@ -170,6 +178,8 @@ export const KINDS: KindSpec[] = [
     outputs: ['true', 'false'],
     fields: [
       { key: 'expression', type: 'text', label: 'expression', placeholder: 'score < 50' },
+      { key: 'on_missing', type: 'select', label: 'on_missing', options: ['false', 'true', 'fail_run'], help: m.field_help_on_missing() },
+      { key: 'note', type: 'textarea', label: 'note', help: m.field_help_note() },
     ],
   },
   {
@@ -182,6 +192,8 @@ export const KINDS: KindSpec[] = [
     summaryKey: 'expression',
     fields: [
       { key: 'expression', type: 'text', label: 'expression', placeholder: 'item.status == "open"' },
+      { key: 'mode', type: 'select', label: 'mode', options: ['keep', 'drop'], help: m.field_help_filter_mode() },
+      { key: 'on_empty', type: 'select', label: 'on_empty', options: ['continue', 'fail_run', 'skip_rest'], help: m.field_help_on_empty() },
     ],
   },
   {
@@ -208,6 +220,8 @@ export const KINDS: KindSpec[] = [
     summaryKey: 'mode',
     fields: [
       { key: 'mode', type: 'select', label: 'mode', options: ['append', 'zip', 'first_wins'] },
+      { key: 'wait_for_all', type: 'boolean', label: 'wait_for_all', help: m.field_help_wait_for_all() },
+      { key: 'key', type: 'text', label: 'key', placeholder: 'candidate_id', help: m.field_help_merge_key() },
     ],
   },
   {
@@ -219,7 +233,10 @@ export const KINDS: KindSpec[] = [
     keywords: ['wait', 'delay', 'sleep', 'pause', 'throttle'],
     summaryKey: 'duration',
     fields: [
+      { key: 'mode', type: 'select', label: 'mode', options: ['duration', 'until', 'signal'], help: m.field_help_wait_mode() },
       { key: 'duration', type: 'text', label: 'duration', placeholder: '30s', help: m.field_help_wait() },
+      { key: 'until', type: 'text', label: 'until', placeholder: '2026-08-01T09:00:00Z' },
+      { key: 'signal', type: 'text', label: 'signal', placeholder: 'candidate.replied' },
     ],
   },
 
@@ -385,7 +402,7 @@ export const KINDS: KindSpec[] = [
       { key: 'base_url', type: 'text', label: 'base_url', help: m.field_help_baseurl() },
       { key: 'credentials', type: 'secret', label: 'credentials' },
       { key: 'system', type: 'textarea', label: 'system' },
-      { key: 'tools', type: 'list', label: 'tools', help: m.field_help_tools() },
+      { key: 'tools', type: 'nodes', label: 'tools', help: m.field_help_tools() },
       { key: 'max_iterations', type: 'number', label: 'max_iterations' },
       { key: 'budget_usd', type: 'number', label: 'budget_usd', help: m.field_help_budget() },
     ],
@@ -851,6 +868,7 @@ export const KINDS: KindSpec[] = [
     fields: [
       { key: 'expression', type: 'text', label: 'expression', placeholder: 'output.score >= 0 && output.score <= 100' },
       { key: 'message', type: 'text', label: 'message' },
+      { key: 'severity', type: 'select', label: 'severity', options: ['error', 'warning'], help: m.field_help_severity() },
     ],
   },
 
@@ -908,8 +926,8 @@ export const KINDS: KindSpec[] = [
     summaryKey: 'applies_to',
     fields: [
       { key: 'applies_to', type: 'text', label: 'applies_to', placeholder: 'screen', help: m.field_help_constraint() },
-      { key: 'allowed_tools', type: 'list', label: 'allowed_tools' },
-      { key: 'denied_tools', type: 'list', label: 'denied_tools' },
+      { key: 'allowed_tools', type: 'nodes', label: 'allowed_tools' },
+      { key: 'denied_tools', type: 'nodes', label: 'denied_tools' },
       { key: 'max_iterations', type: 'number', label: 'max_iterations' },
       { key: 'budget_usd', type: 'number', label: 'budget_usd' },
       { key: 'stop_conditions', type: 'list', label: 'stop_conditions' },
@@ -961,6 +979,47 @@ export const KINDS: KindSpec[] = [
     ],
   },
 ]
+
+/* Every node that executes answers the same four questions, whatever it does:
+   what its result is called downstream, what happens when it throws, how many
+   times to try, and when to give up. Writing those onto each of the fifty-odd
+   kinds by hand would guarantee they drift, so they are appended once here and
+   any kind that already declares one keeps its own. */
+const COMMON_FIELDS: FieldSpec[] = [
+  {
+    key: 'output_as',
+    type: 'text',
+    label: 'output_as',
+    placeholder: 'step_output',
+    help: m.field_help_output_as(),
+  },
+  {
+    key: 'on_error',
+    type: 'select',
+    label: 'on_error',
+    options: ['fail_run', 'retry', 'continue', 'route'],
+    help: m.field_help_on_error(),
+  },
+  { key: 'retries', type: 'number', label: 'retries' },
+  { key: 'timeout_ms', type: 'number', label: 'timeout_ms', help: m.field_help_timeout() },
+]
+
+/* Triggers start a run rather than execute inside one, and oversight nodes are
+   governance controls whose failure behaviour is not the operator's to choose. */
+const EXECUTING_FAMILIES: NodeFamily[] = [
+  'logic',
+  'code',
+  'model',
+  'connection',
+  'integration',
+  'validate',
+]
+
+for (const spec of KINDS) {
+  if (!EXECUTING_FAMILIES.includes(spec.family)) continue
+  const declared = new Set(spec.fields.map((f) => f.key))
+  spec.fields = [...spec.fields, ...COMMON_FIELDS.filter((f) => !declared.has(f.key))]
+}
 
 export const SPEC = new Map(KINDS.map((k) => [k.kind, k]))
 

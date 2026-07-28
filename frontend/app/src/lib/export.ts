@@ -44,6 +44,28 @@ export function downloadJson(filename: string, value: unknown) {
   download(filename, 'application/json', JSON.stringify(value, null, 2));
 }
 
+/** The definition as the file a user commits. Same bytes the YAML pane shows. */
+export function downloadYaml(filename: string, yaml: string) {
+  download(filename, 'application/yaml', yaml);
+}
+
+/** Read one picked file as text. The caller parses; this only does the I/O. */
+export function readTextFile(accept: string): Promise<{ name: string; text: string } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      file.text().then((text) => resolve({ name: file.name, text }));
+    };
+    /* No cancel event fires reliably across browsers, so a dismissed picker
+       simply never resolves — the promise is dropped with the handler. */
+    input.click();
+  });
+}
+
 /**
  * A filename that says what the file is without being opened: subject, range
  * and the instant it covers, which is the part people lose track of.
@@ -51,4 +73,31 @@ export function downloadJson(filename: string, value: unknown) {
 export function exportName(subject: string, range: string, to: string, ext: string): string {
   const stamp = to.slice(0, 19).replaceAll(':', '').replace('T', '-');
   return `trazium-${subject}-${range}-${stamp}.${ext}`;
+}
+
+/**
+ * Read one picked image as a data URL, rejecting anything over `maxBytes`.
+ *
+ * The size check happens before the read, not after: a 40MB pick would
+ * otherwise be decoded into memory and base64-expanded by a third before
+ * anybody found out it was too big.
+ */
+export function readImageFile(
+  maxBytes: number,
+): Promise<{ name: string; dataUrl: string } | { error: 'too_large'; bytes: number } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return resolve(null);
+      if (file.size > maxBytes) return resolve({ error: 'too_large', bytes: file.size });
+      const reader = new FileReader();
+      reader.onload = () => resolve({ name: file.name, dataUrl: String(reader.result) });
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  });
 }

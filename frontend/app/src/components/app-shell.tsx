@@ -1,7 +1,10 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
   BarChart3,
+  Bell,
+  CalendarClock,
   FileCode2,
+  FolderKanban,
   GitBranch,
   Gauge,
   KeyRound,
@@ -9,14 +12,18 @@ import {
   ListChecks,
   ScrollText,
   ShieldCheck,
+  ShieldHalf,
   SlidersHorizontal,
   Users,
 } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
-import type { Org } from '#/lib/api/types'
+import type { AlertEvent, Org, Project, Viewer } from '#/lib/api/types'
+import { AlertsBell } from './alerts-bell'
+import { ScopeSwitcher } from './scope-switcher'
+import { UserMenu } from './user-menu'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
-import { getLocale, locales, localizeHref, setLocale } from '#/paraglide/runtime'
+import { getLocale, locales, setLocale } from '#/paraglide/runtime'
 
 /** The Trazium mark, from the brand asset set. */
 function Mark({ className }: { className?: string }) {
@@ -43,18 +50,22 @@ const SECTIONS: { heading: () => string; items: NavItem[] }[] = [
       { to: '/logs', label: m.nav_logs, icon: Logs },
       { to: '/usage', label: m.nav_usage, icon: BarChart3 },
       { to: '/approvals', label: m.nav_approvals, icon: ListChecks },
+      { to: '/alerts', label: m.nav_alerts, icon: Bell },
     ],
   },
   {
     heading: m.nav_section_define,
     items: [
       { to: '/workflows', label: m.nav_workflows, icon: FileCode2 },
+      { to: '/projects', label: m.nav_projects, icon: FolderKanban },
+      { to: '/schedules', label: m.nav_schedules, icon: CalendarClock },
       { to: '/environments', label: m.nav_environments, icon: GitBranch },
     ],
   },
   {
     heading: m.nav_section_govern,
     items: [
+      { to: '/admin', label: m.nav_setup, icon: ShieldHalf },
       { to: '/secrets', label: m.nav_secrets, icon: ShieldCheck },
       { to: '/members', label: m.nav_members, icon: Users },
       { to: '/tokens', label: m.nav_tokens, icon: KeyRound },
@@ -63,7 +74,19 @@ const SECTIONS: { heading: () => string; items: NavItem[] }[] = [
   },
 ]
 
-export function AppShell({ children, org }: { children: ReactNode; org: Org }) {
+export function AppShell({
+  children,
+  org,
+  alerts,
+  viewer,
+  projects,
+}: {
+  children: ReactNode
+  org: Org
+  alerts: AlertEvent[]
+  viewer: Viewer
+  projects: Project[]
+}) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const locale = getLocale()
 
@@ -138,12 +161,18 @@ export function AppShell({ children, org }: { children: ReactNode; org: Org }) {
         <header className="sticky top-0 z-10 min-h-[57px] shrink-0 border-b border-rule bg-ink/95 flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:py-0 sm:h-[57px] sm:flex-nowrap">
           {/* One organisation today, so this states which one rather than
               offering a switch that goes nowhere. */}
-          <p className="app-label flex items-center gap-2">
-            <span className="text-bone">{org.name}</span>
-            <span className="text-bone-faint">{org.plan}</span>
+          <p className="app-label flex items-center gap-2 min-w-0">
+            <span className="text-bone truncate">{org.name}</span>
+            <span className="text-bone-faint hidden sm:inline">{org.plan}</span>
           </p>
 
-          <div className="ml-auto flex items-center gap-1" role="group" aria-label={m.common_language()}>
+          <ScopeSwitcher projects={projects} />
+
+          <div className="ml-auto">
+            <AlertsBell alerts={alerts} />
+          </div>
+
+          <div className="flex items-center gap-1" role="group" aria-label={m.common_language()}>
             {locales.map((l) => (
               <button
                 key={l}
@@ -162,12 +191,7 @@ export function AppShell({ children, org }: { children: ReactNode; org: Org }) {
             ))}
           </div>
 
-          <a
-            href={localizeHref('/api/auth/sign-in')}
-            className="app-label text-bone-dim hover:text-copper transition-colors"
-          >
-            {m.user_signout()}
-          </a>
+          <UserMenu viewer={viewer} />
         </header>
 
         {/* Mobile nav: the sidebar collapses to a ruled scroller rather than

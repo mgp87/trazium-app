@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   createColumnHelper,
@@ -6,11 +6,13 @@ import {
   getCoreRowModel,
   getSortedRowModel,
   useReactTable,
+  type ColumnSizingState,
   type SortingState,
+  type VisibilityState,
 } from '@tanstack/react-table'
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronsUpDown, Columns3 } from 'lucide-react'
 import type { Run } from '#/lib/api/types'
-import { StateStamp, Table, Td, Th } from './ui'
+import { Btn, StateStamp, Table, Td, Th } from './ui'
 import { duration, money, relative } from '#/lib/format'
 import { getLocale } from '#/paraglide/runtime'
 import { m } from '#/paraglide/messages'
@@ -28,9 +30,55 @@ interface ColMeta {
 
 const column = createColumnHelper<Run>()
 
-export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: boolean }) {
+/* Column choices are the reader's, not the page's, so they persist per table
+   and survive a reload. localStorage rather than the URL: nobody wants their
+   column widths in a link they paste to a colleague. */
+function useStickyState<T>(key: string, initial: T): [T, (next: T) => void] {
+  const [value, setValue] = useState<T>(initial)
+
+  // Read after mount: the server has no localStorage and would hydrate a
+  // different tree.
+  useEffect(() => {
+    const stored = window.localStorage.getItem(key)
+    if (stored) {
+      try {
+        setValue(JSON.parse(stored) as T)
+      } catch {
+        window.localStorage.removeItem(key)
+      }
+    }
+  }, [key])
+
+  return [
+    value,
+    (next: T) => {
+      setValue(next)
+      window.localStorage.setItem(key, JSON.stringify(next))
+    },
+  ]
+}
+
+export function RunsTable({
+  runs,
+  compact = false,
+  storageKey = 'runs-table',
+}: {
+  runs: Run[]
+  compact?: boolean
+  /** Distinct per placement, so the dashboard's condensed table keeps its own. */
+  storageKey?: string
+}) {
   const locale = getLocale()
   const [sorting, setSorting] = useState<SortingState>([{ id: 'startedAt', desc: true }])
+  const [columnVisibility, setColumnVisibility] = useStickyState<VisibilityState>(
+    `trazium:${storageKey}:columns`,
+    {},
+  )
+  const [columnSizing, setColumnSizing] = useStickyState<ColumnSizingState>(
+    `trazium:${storageKey}:widths`,
+    {},
+  )
+  const [menuOpen, setMenuOpen] = useState(false)
 
   const columns = useMemo(
     () => [
@@ -109,16 +157,72 @@ export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: bo
   const table = useReactTable({
     data: runs,
     columns,
-    state: { sorting },
+    state: { sorting, columnVisibility, columnSizing },
     onSortingChange: setSorting,
+    onColumnVisibilityChange: (updater) =>
+      setColumnVisibility(typeof updater === 'function' ? updater(columnVisibility) : updater),
+    onColumnSizingChange: (updater) =>
+      setColumnSizing(typeof updater === 'function' ? updater(columnSizing) : updater),
+    columnResizeMode: 'onChange',
+    enableColumnResizing: true,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   })
 
   const metaOf = (def: { meta?: unknown }) => (def.meta ?? {}) as ColMeta
 
+  /* Column widths have a floor: a column dragged to nothing is a column the
+     reader cannot drag back. */
+  const resizeBy = (id: string, current: number, delta: number) =>
+    setColumnSizing({ ...columnSizing, [id]: Math.max(60, current + delta) })
+
+  const headerLabel = (id: string) =>
+    table.getColumn(id)?.columnDef.header as (() => string) | undefined
+
   return (
-    <Table>
+    <>
+      {/* Hidden on the dashboard's condensed placement: that table is a preview
+          of the full one, and configuring a preview helps nobody. */}
+      {!compact && (
+        <div className="relative flex justify-end mb-2">
+          <Btn size="sm" variant="quiet" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}>
+            <Columns3 className="size-3.5" />
+            {m.table_columns()}
+          </Btn>
+
+          {menuOpen && (
+            <div className="absolute right-0 top-full mt-1 z-30 w-64 border border-copper-deep bg-ink-raised">
+              <ul className="max-h-72 overflow-y-auto">
+                {table.getAllLeafColumns().map((col) => (
+                  <li key={col.id} className="border-b border-rule last:border-b-0">
+                    <label className="flex items-center gap-3 px-4 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={col.getIsVisible()}
+                        onChange={col.getToggleVisibilityHandler()}
+                        className="size-4 accent-copper shrink-0"
+                      />
+                      <span className="text-bone-dim truncate">
+                        {headerLabel(col.id)?.() ?? col.id}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-between gap-2 px-4 py-3 border-t border-rule">
+                <Btn size="sm" variant="quiet" onClick={() => setColumnSizing({})}>
+                  {m.table_reset_widths()}
+                </Btn>
+                <Btn size="sm" variant="quiet" onClick={() => setMenuOpen(false)}>
+                  {m.common_done()}
+                </Btn>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <Table>
       <thead>
         {table.getHeaderGroups().map((group) => (
           <tr key={group.id}>
@@ -129,6 +233,11 @@ export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: bo
               return (
                 <Th
                   key={header.id}
+                  style={
+                    columnSizing[header.column.id]
+                      ? { width: header.getSize() }
+                      : undefined
+                  }
                   className={cn(meta.align, meta.width, meta.secondary && 'hidden lg:table-cell')}
                   aria-sort={
                     sorted === 'asc'
@@ -138,6 +247,12 @@ export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: bo
                         : 'none'
                   }
                 >
+                  <span
+                    /* The grip is absolutely placed against the cell, so the
+                       header keeps its own padding and the hit area is the
+                       full column height rather than a 2px line. */
+                    className="relative block"
+                  >
                   <button
                     type="button"
                     onClick={header.column.getToggleSortingHandler()}
@@ -156,6 +271,34 @@ export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: bo
                       <ChevronsUpDown className="size-3 opacity-30" aria-hidden="true" />
                     )}
                   </button>
+                  {header.column.getCanResize() && (
+                    /* A button rather than a bare separator: the arrow keys
+                       resize it too, so a column width is not a mouse-only
+                       setting. */
+                    <button
+                      type="button"
+                      aria-label={m.table_resize()}
+                      onMouseDown={header.getResizeHandler()}
+                      onTouchStart={header.getResizeHandler()}
+                      onKeyDown={(e) => {
+                        const step = e.shiftKey ? 32 : 8
+                        if (e.key === 'ArrowLeft') {
+                          e.preventDefault()
+                          resizeBy(header.column.id, header.getSize(), -step)
+                        } else if (e.key === 'ArrowRight') {
+                          e.preventDefault()
+                          resizeBy(header.column.id, header.getSize(), step)
+                        }
+                      }}
+                      className={cn(
+                        'absolute -right-2 top-0 h-full w-4 cursor-col-resize select-none touch-none',
+                        'after:absolute after:right-2 after:top-0 after:h-full after:w-px after:bg-transparent',
+                        'hover:after:bg-copper focus-visible:after:bg-copper',
+                        header.column.getIsResizing() && 'after:bg-copper',
+                      )}
+                    />
+                  )}
+                  </span>
                 </Th>
               )
             })}
@@ -188,6 +331,7 @@ export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: bo
           </tr>
         ))}
       </tbody>
-    </Table>
+      </Table>
+    </>
   )
 }

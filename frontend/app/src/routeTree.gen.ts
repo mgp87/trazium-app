@@ -10,11 +10,16 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AlertsRouteImport } from './routes/alerts'
 import { Route as ApprovalsRouteImport } from './routes/approvals'
 import { Route as EnvironmentsRouteImport } from './routes/environments'
 import { Route as LimitsRouteImport } from './routes/limits'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as MembersRouteImport } from './routes/members'
+import { Route as ProfileRouteImport } from './routes/profile'
+import { Route as ProjectsRouteImport } from './routes/projects'
+import { Route as SchedulesRouteImport } from './routes/schedules'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as TokensRouteImport } from './routes/tokens'
@@ -26,10 +31,21 @@ import { Route as WorkflowsSlugRouteImport } from './routes/workflows.$slug'
 import { Route as ApiAuthCallbackRouteImport } from './routes/api/auth/callback'
 import { Route as ApiAuthSignInRouteImport } from './routes/api/auth/sign-in'
 import { Route as ApiAuthSignUpRouteImport } from './routes/api/auth/sign-up'
+import { Route as LogsRunIdSeqRouteImport } from './routes/logs_.$runId.$seq'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AlertsRoute = AlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApprovalsRoute = ApprovalsRouteImport.update({
@@ -55,6 +71,21 @@ const LogsRoute = LogsRouteImport.update({
 const MembersRoute = MembersRouteImport.update({
   id: '/members',
   path: '/members',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsRoute = ProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SchedulesRoute = SchedulesRouteImport.update({
+  id: '/schedules',
+  path: '/schedules',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SecretsRoute = SecretsRouteImport.update({
@@ -112,14 +143,24 @@ const ApiAuthSignUpRoute = ApiAuthSignUpRouteImport.update({
   path: '/api/auth/sign-up',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LogsRunIdSeqRoute = LogsRunIdSeqRouteImport.update({
+  id: '/logs_/$runId/$seq',
+  path: '/logs/$runId/$seq',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
   '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
   '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
+  '/profile': typeof ProfileRoute
+  '/projects': typeof ProjectsRoute
+  '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
@@ -131,14 +172,20 @@ export interface FileRoutesByFullPath {
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
+  '/logs/$runId/$seq': typeof LogsRunIdSeqRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
   '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
   '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
+  '/profile': typeof ProfileRoute
+  '/projects': typeof ProjectsRoute
+  '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
@@ -150,15 +197,21 @@ export interface FileRoutesByTo {
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
+  '/logs/$runId/$seq': typeof LogsRunIdSeqRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
   '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
   '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
+  '/profile': typeof ProfileRoute
+  '/projects': typeof ProjectsRoute
+  '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
@@ -170,16 +223,22 @@ export interface FileRoutesById {
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
+  '/logs_/$runId/$seq': typeof LogsRunIdSeqRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
+    | '/alerts'
     | '/approvals'
     | '/environments'
     | '/limits'
     | '/logs'
     | '/members'
+    | '/profile'
+    | '/projects'
+    | '/schedules'
     | '/secrets'
     | '/signup'
     | '/tokens'
@@ -191,14 +250,20 @@ export interface FileRouteTypes {
     | '/api/auth/callback'
     | '/api/auth/sign-in'
     | '/api/auth/sign-up'
+    | '/logs/$runId/$seq'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
+    | '/alerts'
     | '/approvals'
     | '/environments'
     | '/limits'
     | '/logs'
     | '/members'
+    | '/profile'
+    | '/projects'
+    | '/schedules'
     | '/secrets'
     | '/signup'
     | '/tokens'
@@ -210,14 +275,20 @@ export interface FileRouteTypes {
     | '/api/auth/callback'
     | '/api/auth/sign-in'
     | '/api/auth/sign-up'
+    | '/logs/$runId/$seq'
   id:
     | '__root__'
     | '/'
+    | '/admin'
+    | '/alerts'
     | '/approvals'
     | '/environments'
     | '/limits'
     | '/logs'
     | '/members'
+    | '/profile'
+    | '/projects'
+    | '/schedules'
     | '/secrets'
     | '/signup'
     | '/tokens'
@@ -229,15 +300,21 @@ export interface FileRouteTypes {
     | '/api/auth/callback'
     | '/api/auth/sign-in'
     | '/api/auth/sign-up'
+    | '/logs_/$runId/$seq'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
+  AlertsRoute: typeof AlertsRoute
   ApprovalsRoute: typeof ApprovalsRoute
   EnvironmentsRoute: typeof EnvironmentsRoute
   LimitsRoute: typeof LimitsRoute
   LogsRoute: typeof LogsRoute
   MembersRoute: typeof MembersRoute
+  ProfileRoute: typeof ProfileRoute
+  ProjectsRoute: typeof ProjectsRoute
+  SchedulesRoute: typeof SchedulesRoute
   SecretsRoute: typeof SecretsRoute
   SignupRoute: typeof SignupRoute
   TokensRoute: typeof TokensRoute
@@ -249,6 +326,7 @@ export interface RootRouteChildren {
   ApiAuthCallbackRoute: typeof ApiAuthCallbackRoute
   ApiAuthSignInRoute: typeof ApiAuthSignInRoute
   ApiAuthSignUpRoute: typeof ApiAuthSignUpRoute
+  LogsRunIdSeqRoute: typeof LogsRunIdSeqRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -258,6 +336,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/alerts': {
+      id: '/alerts'
+      path: '/alerts'
+      fullPath: '/alerts'
+      preLoaderRoute: typeof AlertsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/approvals': {
@@ -293,6 +385,27 @@ declare module '@tanstack/react-router' {
       path: '/members'
       fullPath: '/members'
       preLoaderRoute: typeof MembersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects': {
+      id: '/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof ProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/schedules': {
+      id: '/schedules'
+      path: '/schedules'
+      fullPath: '/schedules'
+      preLoaderRoute: typeof SchedulesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/secrets': {
@@ -372,16 +485,28 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSignUpRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/logs_/$runId/$seq': {
+      id: '/logs_/$runId/$seq'
+      path: '/logs/$runId/$seq'
+      fullPath: '/logs/$runId/$seq'
+      preLoaderRoute: typeof LogsRunIdSeqRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
+  AlertsRoute: AlertsRoute,
   ApprovalsRoute: ApprovalsRoute,
   EnvironmentsRoute: EnvironmentsRoute,
   LimitsRoute: LimitsRoute,
   LogsRoute: LogsRoute,
   MembersRoute: MembersRoute,
+  ProfileRoute: ProfileRoute,
+  ProjectsRoute: ProjectsRoute,
+  SchedulesRoute: SchedulesRoute,
   SecretsRoute: SecretsRoute,
   SignupRoute: SignupRoute,
   TokensRoute: TokensRoute,
@@ -393,6 +518,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthCallbackRoute: ApiAuthCallbackRoute,
   ApiAuthSignInRoute: ApiAuthSignInRoute,
   ApiAuthSignUpRoute: ApiAuthSignUpRoute,
+  LogsRunIdSeqRoute: LogsRunIdSeqRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

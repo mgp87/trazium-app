@@ -9,8 +9,26 @@ import { count } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 import type { RunState } from '#/lib/api/types'
+import { RANGE_KEYS, type RangeKey } from '#/lib/range'
 
-type Search = { workflow?: string; env?: string; state?: string; q?: string }
+type Search = {
+  workflow?: string
+  env?: string
+  state?: string
+  q?: string
+  range?: RangeKey
+  from?: string
+  to?: string
+}
+
+const RANGE_LABEL: Record<RangeKey, () => string> = {
+  '24h': m.range_24h,
+  '3d': m.range_3d,
+  '7d': m.range_7d,
+  '30d': m.range_30d,
+  all: m.range_all,
+  custom: m.range_custom,
+}
 
 const STATES: RunState[] = [
   'running',
@@ -36,6 +54,9 @@ export const Route = createFileRoute('/runs/')({
     env: typeof s.env === 'string' ? s.env : undefined,
     state: typeof s.state === 'string' ? s.state : undefined,
     q: typeof s.q === 'string' ? s.q : undefined,
+    range: RANGE_KEYS.includes(s.range as RangeKey) ? (s.range as RangeKey) : undefined,
+    from: typeof s.from === 'string' ? s.from : undefined,
+    to: typeof s.to === 'string' ? s.to : undefined,
   }),
   loaderDeps: ({ search }) => search,
   loader: async ({ deps }) => ({
@@ -44,6 +65,9 @@ export const Route = createFileRoute('/runs/')({
       env: deps.env,
       state: deps.state,
       search: deps.q,
+      range: deps.range,
+      from: deps.from,
+      to: deps.to,
     }),
     workflows: await listWorkflows(),
     environments: await listEnvironments(),
@@ -74,7 +98,10 @@ function Runs() {
     setDraftQuery(search.q ?? '')
   }, [search.q])
 
-  const filtered = Boolean(search.workflow || search.env || search.state || search.q)
+  const range = search.range ?? 'all'
+  const filtered = Boolean(
+    search.workflow || search.env || search.state || search.q || search.range,
+  )
 
   return (
     <>
@@ -96,6 +123,47 @@ function Runs() {
             className="w-full bg-transparent text-bone py-2 placeholder:text-bone-faint focus:outline-none"
           />
         </div>
+
+        <Select
+          value={range}
+          onChange={(e) =>
+            set({ range: e.target.value === 'all' ? undefined : (e.target.value as RangeKey) })
+          }
+          aria-label={m.runs_range()}
+          title={m.runs_range_hint()}
+        >
+          {RANGE_KEYS.map((key) => (
+            <option key={key} value={key}>
+              {RANGE_LABEL[key]()}
+            </option>
+          ))}
+        </Select>
+
+        {/* Native date inputs: the browser already localises, validates and
+            offers a picker, and none of that has to be maintained here. */}
+        {range === 'custom' && (
+          <span className="flex items-center gap-2">
+            <label className="app-label text-bone-faint">
+              <span className="sr-only">{m.common_from()}</span>
+              <input
+                type="date"
+                value={search.from ?? ''}
+                onChange={(e) => set({ from: e.target.value || undefined })}
+                className="bg-ink-raised text-bone-dim border border-rule px-3 py-2 focus:outline-none focus:border-copper transition-colors"
+              />
+            </label>
+            <span className="app-label text-bone-faint">—</span>
+            <label className="app-label text-bone-faint">
+              <span className="sr-only">{m.common_to()}</span>
+              <input
+                type="date"
+                value={search.to ?? ''}
+                onChange={(e) => set({ to: e.target.value || undefined })}
+                className="bg-ink-raised text-bone-dim border border-rule px-3 py-2 focus:outline-none focus:border-copper transition-colors"
+              />
+            </label>
+          </span>
+        )}
 
         <Select
           value={search.workflow ?? 'all'}
@@ -144,7 +212,7 @@ function Runs() {
             size="sm"
             onClick={() => navigate({ search: {}, replace: true })}
           >
-            {m.common_cancel()}
+            {m.common_clear_filters()}
           </Btn>
         )}
       </div>

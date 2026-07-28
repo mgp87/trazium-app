@@ -4,7 +4,7 @@
    is invisible in the UI until someone's deploy history rewrites itself. */
 
 import assert from 'node:assert/strict';
-import { canonicalise, hashDefinition, toYaml, validate, referencedSecrets } from './canon';
+import { canonicalise, fromYaml, hashDefinition, toYaml, validate, referencedSecrets } from './canon';
 import { STARTER_DEFINITION } from './api/fixtures';
 import { defaultConfig } from '../components/flow/node-kinds';
 import type { WorkflowDefinition } from './api/types';
@@ -163,5 +163,53 @@ const webhookConfig = defaultConfig('trigger.webhook');
 assert.equal(webhookConfig.path, '', 'placeholders are hints, not values');
 assert.equal(defaultConfig('connection.http').url, '');
 assert.equal(defaultConfig('connection.http').timeout_ms, 8000, 'real defaults survive');
+
+/* A definition that survives a trip through the file a user commits is the
+   whole point of the import.
+
+   Two caveats the assertions below encode rather than hide. Edge ids are
+   derived from the endpoints instead of being written to the file, so the
+   invariant only holds for graphs the editor produced — the starter fixture
+   still carries hand-written ids from before that rule. And toYaml sorts nodes
+   and edges by id while canonicalise is order-sensitive, so the hash matches
+   only once both sides are in the same order; sorting is compared here rather
+   than in canonicalise, which the Rust core's golden vectors pin. */
+const bySortedId = (def: WorkflowDefinition): WorkflowDefinition => ({
+  ...def,
+  nodes: [...def.nodes].sort((a, b) => a.id.localeCompare(b.id)),
+  edges: [...def.edges].sort((a, b) => a.id.localeCompare(b.id)),
+});
+
+const exported: WorkflowDefinition = {
+  ...STARTER_DEFINITION,
+  edges: STARTER_DEFINITION.edges.map((e) => ({
+    ...e,
+    id: `e_${e.source}__${e.target}__${e.label ?? 'out'}`,
+  })),
+};
+const reread = fromYaml(toYaml(exported));
+
+assert.equal(
+  hashDefinition(bySortedId(reread)),
+  hashDefinition(bySortedId(exported)),
+  'YAML round-trip must not change the definition',
+);
+assert.equal(reread.nodes.length, exported.nodes.length);
+assert.equal(reread.edges.length, exported.edges.length);
+assert.deepEqual(
+  reread.nodes.find((n) => n.id === 'screen')?.config.tools,
+  ['score_candidate', 'clause_lookup'],
+  'list config survives the round trip',
+);
+assert.equal(
+  reread.nodes.find((n) => n.id === 'inbound')?.config.hmac,
+  true,
+  'booleans come back as booleans, not as the string "true"',
+);
+
+// A file this parser cannot read is rejected, never half-applied.
+assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/);
+assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/);
+assert.throws(() => fromYaml('surprise: 1\n'), /unknown top-level key/);
 
 console.log('canon: ok');

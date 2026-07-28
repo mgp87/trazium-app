@@ -17,12 +17,19 @@ import { Check, ChevronRight, Copy, Crosshair, X } from 'lucide-react'
 import { Btn, Hash, Stamp } from './ui'
 import { Code } from './code'
 import { SPEC } from './flow/node-kinds'
+import { ConfigList } from './flow/config-list'
 import { absolute, duration } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 import { cn } from '#/lib/utils'
 import { useNarrow } from '#/lib/use-narrow'
-import type { StepDetail, StepPhase, StepState, WorkflowDefinition } from '#/lib/api/types'
+import type {
+  DefNode,
+  StepDetail,
+  StepPhase,
+  StepState,
+  WorkflowDefinition,
+} from '#/lib/api/types'
 
 /* RunTrace — the run drawn on the definition it ran.
 
@@ -48,12 +55,17 @@ export interface RunTraceProps {
   live?: boolean
 }
 
+/* Roads not travelled stay legible. They used to sit at a quarter opacity,
+   which read as "broken render" and left no headroom — filtering could not dim
+   them any further because they were already invisible. At ~0.6 they are
+   clearly secondary, and dropping to 0.12 under a filter is a change you
+   cannot miss. */
 const PHASE_RING: Record<StepPhase, string> = {
-  pending: 'border-rule opacity-40',
+  pending: 'border-rule opacity-65',
   running: 'border-copper trace-pulse',
   completed: 'border-rule-strong',
   failed: 'border-vermillion bg-vermillion/12',
-  skipped: 'border-rule opacity-25',
+  skipped: 'border-rule opacity-60',
   waiting_approval: 'border-copper border-dashed',
   diverged: 'border-vermillion bg-vermillion/12',
 }
@@ -71,10 +83,12 @@ const PHASE_LABEL: Record<StepPhase, () => string> = {
 type TraceData = Record<string, unknown> & {
   kind: string
   step: StepState
+  /** Set when a state filter is on and this step is not one of the chosen. */
+  dimmed?: boolean
 }
 
 function TraceNode({ id, data, selected }: NodeProps) {
-  const { kind, step } = data as TraceData
+  const { kind, step, dimmed } = data as TraceData
   const spec = SPEC.get(kind as never)
   const locale = getLocale()
   const Icon = spec?.icon
@@ -82,8 +96,14 @@ function TraceNode({ id, data, selected }: NodeProps) {
   return (
     <div
       className={cn(
-        'relative w-[220px] border bg-ink-raised transition-colors duration-150',
+        'relative w-[220px] border bg-ink-raised',
+        // Opacity is animated so a filter reads as the canvas responding
+        // rather than as a redraw.
+        'transition-[opacity,border-color,background-color] duration-300 ease-out',
         PHASE_RING[step.phase],
+        /* Filtering dims rather than hides: the shape of the run is the point,
+           and a graph with holes in it is unreadable. */
+        dimmed && 'opacity-12',
         selected && 'border-copper bg-copper/8 opacity-100',
       )}
       /* The native tooltip is the touch-safe path: no hover, no lost content. */
@@ -130,9 +150,22 @@ export function RunTrace(props: RunTraceProps) {
   )
 }
 
+const FILTERABLE: StepPhase[] = [
+  'running',
+  'waiting_approval',
+  'completed',
+  'failed',
+  'diverged',
+  'pending',
+  'skipped',
+]
+
 function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps) {
   const [selected, setSelected] = useState<string | null>(null)
   const [follow, setFollow] = useState(true)
+  /* Empty means "show everything" rather than "show nothing" — an operator
+     unticking the last box wants the filter off, not an empty canvas. */
+  const [only, setOnly] = useState<ReadonlySet<StepPhase>>(() => new Set())
   const flow = useReactFlow()
   const narrow = useNarrow()
 
@@ -148,6 +181,8 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
         draggable: false,
         data: {
           kind: n.kind,
+          dimmed:
+            only.size > 0 && !only.has(byNode.get(n.id)?.phase ?? 'skipped'),
           step:
             byNode.get(n.id) ??
             ({
@@ -161,7 +196,7 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
             } satisfies StepState),
         } satisfies TraceData,
       })),
-    [definition, byNode, selected],
+    [definition, byNode, selected, only],
   )
 
   const edges: Edge[] = useMemo(
@@ -198,8 +233,45 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
     if (node) flow.setCenter(node.x + 110, node.y + 40, { zoom: 1, duration: 400 })
   }, [live, follow, running?.node, definition, flow])
 
+  const counts = useMemo(() => {
+    const out = new Map<StepPhase, number>()
+    for (const n of definition.nodes) {
+      const phase = byNode.get(n.id)?.phase ?? 'skipped'
+      out.set(phase, (out.get(phase) ?? 0) + 1)
+    }
+    return out
+  }, [definition, byNode])
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] border border-rule">
+      <div className="lg:col-span-2 border-b border-rule px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <span className="app-label text-bone-faint">{m.trace_filter()}</span>
+        {FILTERABLE.filter((phase) => (counts.get(phase) ?? 0) > 0).map((phase) => (
+          <label key={phase} className="app-micro text-bone-dim flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={only.has(phase)}
+              onChange={(e) =>
+                setOnly((prev) => {
+                  const next = new Set(prev)
+                  if (e.target.checked) next.add(phase)
+                  else next.delete(phase)
+                  return next
+                })
+              }
+              className="size-3.5 accent-copper"
+            />
+            {PHASE_LABEL[phase]()}
+            <span className="text-bone-faint">{counts.get(phase)}</span>
+          </label>
+        ))}
+        {only.size > 0 && (
+          <Btn size="sm" variant="quiet" onClick={() => setOnly(new Set())}>
+            {m.common_clear_filters()}
+          </Btn>
+        )}
+        <span className="app-micro text-bone-faint basis-full">{m.trace_filter_hint()}</span>
+      </div>
       <div className="relative min-h-[280px] lg:min-h-[520px] bg-ink">
         <ReactFlow
           nodes={nodes}
@@ -211,6 +283,8 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
           nodesDraggable={false}
           edgesFocusable={false}
           fitView
+          fitViewOptions={{ padding: 0.2, maxZoom: 0.9 }}
+          minZoom={0.15}
           preventScrolling={!narrow}
           zoomOnScroll={!narrow}
           proOptions={{ hideAttribution: true }}
@@ -239,6 +313,7 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
 
       <StepInspector
         node={selected}
+        defNode={selected ? (definition.nodes.find((n) => n.id === selected) ?? null) : null}
         step={selected ? (byNode.get(selected) ?? null) : null}
         loadStep={loadStep}
         onClose={() => setSelected(null)}
@@ -272,11 +347,14 @@ function Legend() {
 
 function StepInspector({
   node,
+  defNode,
   step,
   loadStep,
   onClose,
 }: {
   node: string | null
+  /** The node as the definition declared it — the config the run executed. */
+  defNode: DefNode | null
   step: StepState | null
   loadStep: (node: string) => Promise<StepDetail>
   onClose: () => void
@@ -350,6 +428,41 @@ function StepInspector({
           )}
         </Fact>
       </dl>
+
+      {/* The configuration comes from the definition this run executed, not
+          from the current draft — which is the whole reason a trace renders an
+          old graph rather than today's one. */}
+      {defNode && (
+        <section className="border-b border-rule">
+          <p className="app-label text-bone-faint px-4 pt-4">{m.logs_node_type()}</p>
+          <p className="px-4 mt-1.5 text-bone">
+            {SPEC.get(defNode.kind)?.label() ?? defNode.kind}
+          </p>
+          <p className="px-4 app-micro text-bone-faint mt-0.5">{defNode.kind}</p>
+
+          {Object.keys(defNode.config).length > 0 && (
+            <div className="px-4 py-4">
+              <p className="app-label text-bone-faint mb-3">{m.logs_config()}</p>
+              <ConfigList node={defNode} />
+
+              {/* The raw form stays one click away: the labelled list is for
+                  reading, the JSON is what the definition actually holds. */}
+              <details className="mt-4">
+                <summary className="app-micro text-bone-faint hover:text-copper transition-colors">
+                  {m.config_raw()}
+                </summary>
+                <div className="mt-2">
+                  <Code
+                    code={JSON.stringify(defNode.config, null, 2)}
+                    lang="json"
+                    className="app-data"
+                  />
+                </div>
+              </details>
+            </div>
+          )}
+        </section>
+      )}
 
       {loading && <p className="app-micro text-bone-faint px-4 py-4">{m.trace_loading()}</p>}
 

@@ -217,3 +217,156 @@ export function validate(def: WorkflowDefinition, knownSecrets: string[]): DefPr
 
   return problems;
 }
+
+/* ------------------------------------------------------------ yaml (in)
+
+   The inverse of toYaml, over exactly the subset toYaml emits: scalars, flat
+   lists, and one level of nested map. This is not a general YAML reader and
+   does not pretend to be — a file it cannot read is rejected loudly rather
+   than half-parsed into a definition that hashes to something nobody meant.
+   When the API exists, the server's parser is the authority and this becomes
+   a client-side pre-check. */
+
+class YamlError extends Error {}
+
+function unscalar(raw: string): unknown {
+  const s = raw.trim();
+  if (s === '' || s === 'null' || s === '~') return null;
+  if (s === 'true') return true;
+  if (s === 'false') return false;
+  if (s.startsWith('"')) {
+    try {
+      return JSON.parse(s) as string;
+    } catch {
+      throw new YamlError(`unreadable quoted string: ${s}`);
+    }
+  }
+  if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s);
+  return s;
+}
+
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+/** Split `key: rest` on the first colon that is not inside quotes. */
+function splitPair(line: string): [string, string] {
+  const trimmed = line.trim();
+  const at = trimmed.startsWith('"')
+    ? trimmed.indexOf(':', trimmed.indexOf('"', 1))
+    : trimmed.indexOf(':');
+  if (at === -1) throw new YamlError(`expected "key: value", got: ${trimmed}`);
+  return [String(unscalar(trimmed.slice(0, at))), trimmed.slice(at + 1).trim()];
+}
+
+/** `{ a: 1, b: two }` — the only flow mapping toYaml emits. */
+function parseFlowMap(raw: string): Record<string, unknown> {
+  const body = raw.trim().replace(/^\{/, '').replace(/\}$/, '');
+  const out: Record<string, unknown> = {};
+  for (const part of body.split(',')) {
+    if (!part.trim()) continue;
+    const [key, value] = splitPair(part);
+    out[key] = unscalar(value);
+  }
+  return out;
+}
+
+/** A block map at `indent`, consuming lines from `at`. Returns where it ended. */
+function parseBlock(
+  lines: string[],
+  at: number,
+  indent: number,
+): [Record<string, unknown>, number] {
+  const out: Record<string, unknown> = {};
+  let i = at;
+  while (i < lines.length && indentOf(lines[i]) >= indent) {
+    if (indentOf(lines[i]) > indent) throw new YamlError(`unexpected indent: ${lines[i]}`);
+    const [key, value] = splitPair(lines[i]);
+    i++;
+    if (value !== '') {
+      out[key] = value.startsWith('{') ? parseFlowMap(value) : unscalar(value);
+      continue;
+    }
+    // An empty value opens either a list or a nested map.
+    const childIndent = i < lines.length ? indentOf(lines[i]) : indent;
+    if (childIndent <= indent) {
+      out[key] = null;
+      continue;
+    }
+    if (lines[i].trim().startsWith('- ')) {
+      const items: unknown[] = [];
+      while (i < lines.length && indentOf(lines[i]) === childIndent && lines[i].trim().startsWith('- ')) {
+        items.push(unscalar(lines[i].trim().slice(2)));
+        i++;
+      }
+      out[key] = items;
+      continue;
+    }
+    const [nested, next] = parseBlock(lines, i, childIndent);
+    out[key] = nested;
+    i = next;
+  }
+  return [out, i];
+}
+
+/**
+ * Read back a definition this editor wrote. Throws on anything it does not
+ * recognise, because a silently-dropped node is a definition that hashes
+ * differently from the file the user believes they imported.
+ */
+export function fromYaml(text: string): WorkflowDefinition {
+  const lines = text
+    .split(/\r?\n/)
+    .filter((l) => l.trim() !== '' && !l.trim().startsWith('#'));
+
+  const def: WorkflowDefinition = { version: 1, name: '', nodes: [], edges: [] };
+  let i = 0;
+
+  while (i < lines.length) {
+    if (indentOf(lines[i]) !== 0) throw new YamlError(`unexpected indent: ${lines[i]}`);
+    const [key, value] = splitPair(lines[i]);
+    i++;
+
+    if (key === 'version') {
+      if (Number(unscalar(value)) !== 1) throw new YamlError('unsupported definition version');
+    } else if (key === 'name') {
+      def.name = String(unscalar(value) ?? '');
+    } else if (key === 'nodes') {
+      while (i < lines.length && lines[i].trim().startsWith('- ')) {
+        const itemIndent = indentOf(lines[i]);
+        // Re-indent the item so its first key sits level with the rest.
+        const body = [' '.repeat(itemIndent + 2) + lines[i].trim().slice(2)];
+        i++;
+        while (i < lines.length && indentOf(lines[i]) > itemIndent) {
+          body.push(lines[i]);
+          i++;
+        }
+        const [raw] = parseBlock(body, 0, itemIndent + 2);
+        const position = (raw.position ?? {}) as Record<string, unknown>;
+        if (typeof raw.id !== 'string' || typeof raw.type !== 'string') {
+          throw new YamlError('every node needs an id and a type');
+        }
+        def.nodes.push({
+          id: raw.id,
+          kind: raw.type as DefNode['kind'],
+          x: Number(position.x ?? 0),
+          y: Number(position.y ?? 0),
+          config: (raw.config ?? {}) as Record<string, unknown>,
+        });
+      }
+    } else if (key === 'edges') {
+      while (i < lines.length && lines[i].trim().startsWith('- ')) {
+        const raw = parseFlowMap(lines[i].trim().slice(2));
+        const source = String(raw.from ?? '');
+        const target = String(raw.to ?? '');
+        const label = raw.when === undefined ? undefined : String(raw.when);
+        if (!source || !target) throw new YamlError('every edge needs a from and a to');
+        def.edges.push({ id: `e_${source}__${target}__${label ?? 'out'}`, source, target, label });
+        i++;
+      }
+    } else {
+      throw new YamlError(`unknown top-level key: ${key}`);
+    }
+  }
+
+  if (def.nodes.length === 0) throw new YamlError('the file contains no nodes');
+  return def;
+}

@@ -1,7 +1,8 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { EyeOff, Plus } from 'lucide-react'
-import { listSecrets } from '#/lib/api/client'
-import { Btn, Empty, PageHeader, Table, Td, Th } from '#/components/ui'
+import { createSecret, listSecrets } from '#/lib/api/client'
+import { Btn, Empty, Field, Input, Modal, PageHeader, Select, Table, Td, Th } from '#/components/ui'
 import { relative } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -13,7 +14,9 @@ export const Route = createFileRoute('/secrets')({
 
 function Secrets() {
   const { secrets } = Route.useLoaderData()
+  const router = useRouter()
   const locale = getLocale()
+  const [newOpen, setNewOpen] = useState(false)
 
   return (
     <>
@@ -21,7 +24,7 @@ function Secrets() {
         title={m.secrets_title()}
         subtitle={m.secrets_subtitle()}
         actions={
-          <Btn variant="primary" size="sm">
+          <Btn variant="primary" size="sm" onClick={() => setNewOpen(true)}>
             <Plus className="size-3.5" />
             {m.secrets_new()}
           </Btn>
@@ -33,6 +36,12 @@ function Secrets() {
         <EyeOff className="size-4 shrink-0 mt-0.5 text-copper" />
         {m.secrets_writeonly()}
       </p>
+
+      <NewSecretDialog
+        open={newOpen}
+        onClose={() => setNewOpen(false)}
+        onCreated={() => router.invalidate()}
+      />
 
       {secrets.length === 0 ? (
         <Empty title={m.secrets_empty()} hint={m.secrets_empty_hint()} />
@@ -89,5 +98,102 @@ function Secrets() {
         </Table>
       )}
     </>
+  )
+}
+
+/* The value goes in and never comes back out, so the dialog says so before the
+   field rather than after it. Nothing here reads an existing value: there is
+   no endpoint that returns one. */
+function NewSecretDialog({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean
+  onClose: () => void
+  onCreated: () => void
+}) {
+  const [name, setName] = useState('')
+  const [kind, setKind] = useState<'secret' | 'credential'>('secret')
+  const [provider, setProvider] = useState('')
+  const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={m.secrets_new()}
+      description={m.secrets_new_hint()}
+      footer={
+        <>
+          <Btn size="sm" variant="quiet" onClick={onClose}>
+            {m.common_cancel()}
+          </Btn>
+          <Btn
+            size="sm"
+            variant="primary"
+            disabled={!name.trim() || !value.trim()}
+            onClick={async () => {
+              try {
+                await createSecret({
+                  name: name.trim(),
+                  kind,
+                  provider: kind === 'credential' ? provider.trim() || null : null,
+                  value,
+                })
+                onCreated()
+                onClose()
+                setName('')
+                setValue('')
+                setError(null)
+              } catch (e) {
+                setError(e instanceof Error ? e.message : String(e))
+              }
+            }}
+          >
+            {m.common_create()}
+          </Btn>
+        </>
+      }
+    >
+      <Field label={m.secrets_name()} error={error ?? undefined}>
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          spellCheck={false}
+          placeholder="slack_bot_token"
+          className="font-mono"
+        />
+      </Field>
+
+      <Field label={m.secrets_kind()}>
+        <Select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as 'secret' | 'credential')}
+          className="w-full normal-case tracking-normal"
+        >
+          <option value="secret">{m.secrets_kind_secret()}</option>
+          <option value="credential">{m.secrets_kind_credential()}</option>
+        </Select>
+      </Field>
+
+      {kind === 'credential' && (
+        <Field label={m.secrets_provider()} hint={m.secrets_provider_hint()}>
+          <Input value={provider} onChange={(e) => setProvider(e.target.value)} />
+        </Field>
+      )}
+
+      <Field label={m.secrets_value()} hint={m.secrets_writeonly()}>
+        <Input
+          type="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+          className="font-mono"
+        />
+      </Field>
+    </Modal>
   )
 }

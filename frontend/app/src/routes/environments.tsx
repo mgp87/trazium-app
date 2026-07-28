@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from 'lucide-react'
 import { useForm } from '@tanstack/react-form'
 import { listEnvironments, listSecrets } from '#/lib/api/client'
-import { Btn, Field, Input, PageHeader, Panel, Select, Stamp } from '#/components/ui'
+import { Btn, Field, Input, Modal, PageHeader, Panel, Select, Stamp } from '#/components/ui'
 import { environmentSchema } from '#/lib/schema'
 import { z } from 'zod'
 import { m } from '#/paraglide/messages'
@@ -88,17 +88,15 @@ function Environments() {
         }
       />
 
-      {adding && (
-        <div className="mb-8">
-          <NewEnvironment
-            taken={ladder.map((e) => e.slug)}
-            onAdd={(env) => {
-              add(env)
-              setAdding(false)
-            }}
-          />
-        </div>
-      )}
+      <NewEnvironment
+        open={adding}
+        taken={ladder.map((e) => e.slug)}
+        onClose={() => setAdding(false)}
+        onAdd={(env) => {
+          add(env)
+          setAdding(false)
+        }}
+      />
 
       <Panel label={m.envs_ladder()} meta={m.envs_count({ count: String(ladder.length) })} bodyClassName="p-0">
         <ol>
@@ -195,10 +193,14 @@ const newEnvironmentSchema = z.object({
 })
 
 function NewEnvironment({
+  open,
   taken,
+  onClose,
   onAdd,
 }: {
+  open: boolean
   taken: string[]
+  onClose: () => void
   onAdd: (env: { slug: string; name: string; protectedEnv: boolean }) => void
 }) {
   const [protectedEnv, setProtectedEnv] = useState(false)
@@ -219,7 +221,7 @@ function NewEnvironment({
   })
 
   return (
-    <Panel label={m.envs_new()}>
+    <Modal open={open} onClose={onClose} title={m.envs_new()} description={m.env_new_hint()}>
       <form
         className="grid gap-5 sm:grid-cols-2"
         onSubmit={(e) => {
@@ -272,7 +274,10 @@ function NewEnvironment({
 
         <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
           {([canSubmit, isSubmitting]) => (
-            <div className="flex items-end">
+            <div className="flex items-end justify-end gap-2 sm:col-span-2">
+              <Btn variant="quiet" size="sm" onClick={onClose}>
+                {m.common_cancel()}
+              </Btn>
               <Btn type="submit" variant="primary" size="sm" disabled={!canSubmit || isSubmitting}>
                 {m.envs_add()}
               </Btn>
@@ -280,6 +285,6 @@ function NewEnvironment({
           )}
         </form.Subscribe>
       </form>
-    </Panel>
+    </Modal>
   )
 }

@@ -32,6 +32,13 @@ import type {
   UsageRange,
   UsageReport,
   UsageSlice,
+  NodeKind,
+  Viewer,
+  AlertEvent,
+  AlertRule,
+  PermissionMatrix,
+  Project,
+  Schedule,
 } from './types';
 
 /** The "now" every relative timestamp is measured from. */
@@ -246,6 +253,7 @@ export const WORKFLOWS: Workflow[] = WF_SEEDS.map((w) => {
     name: w.name,
     description: w.description,
     trigger: w.trigger,
+    revision: int(r, 3, 24),
     refs,
     runs24h: Math.round(w.runs / 7),
     failures24h: w.fails > 2 ? 1 : 0,
@@ -614,25 +622,31 @@ export const LIMITS: TenantLimits = {
 
 /* --------------------------------------------------------------- derived */
 
-export function overview(): OverviewStats {
+export function overview(inScope: (slug: string) => boolean = () => true): OverviewStats {
   const since = EPOCH - DAY;
-  const recent = RUNS.filter((r) => Date.parse(r.startedAt) >= since);
+  /* Folded from the same rows the tables below the figures render, so a scoped
+     overview can never disagree with the scoped list underneath it. */
+  const runs = RUNS.filter((r) => inScope(r.workflow));
+  const recent = runs.filter((r) => Date.parse(r.startedAt) >= since);
   return {
     runs24h: recent.length,
     failures24h: recent.filter((r) => r.state === 'failed').length,
-    awaitingApproval: APPROVALS.length,
-    verified: RUNS.filter((r) => r.chainOk === true).length,
-    divergences: RUNS.filter((r) => r.chainOk === false).length,
-    spendUsd30d: Math.round(RUNS.reduce((a, r) => a + r.costUsd, 0) * 100) / 100,
+    awaitingApproval: APPROVALS.filter((a) => inScope(a.workflow)).length,
+    verified: runs.filter((r) => r.chainOk === true).length,
+    divergences: runs.filter((r) => r.chainOk === false).length,
+    spendUsd30d: Math.round(runs.reduce((a, r) => a + r.costUsd, 0) * 100) / 100,
   };
 }
 
 /** Runs per hour over the last 24h, for the activity strip. */
-export function activity(): { hour: number; total: number; failed: number }[] {
+export function activity(
+  inScope: (slug: string) => boolean = () => true,
+): { hour: number; total: number; failed: number }[] {
   return Array.from({ length: 24 }, (_, i) => {
     const hi = EPOCH - i * HOUR;
     const lo = hi - HOUR;
     const inBucket = RUNS.filter((r) => {
+      if (!inScope(r.workflow)) return false;
       const t = Date.parse(r.startedAt);
       return t > lo && t <= hi;
     });
@@ -910,4 +924,286 @@ export const STARTER_DEFINITION: WorkflowDefinition = {
     { id: 'e5', source: 'gate', target: 'advance', label: 'false' },
     { id: 'e6', source: 'approve', target: 'notify_recruiter' },
   ],
+};
+
+/* ------------------------------------------------------------- projects */
+
+export const PROJECTS: Project[] = [
+  {
+    id: 'prj_hiring',
+    name: 'Hiring',
+    description: 'Everything that touches a candidate record, from inbound application to offer.',
+    tag: 'People',
+    members: [
+      { memberId: 'mem_0', role: 'owner', title: 'Head of people ops' },
+      { memberId: 'mem_2', role: 'developer', title: 'Automation engineer' },
+      { memberId: 'mem_4', role: 'auditor', title: 'Compliance' },
+    ],
+    ownerId: 'mem_0',
+    workflows: ['recruiting-screen'],
+    createdBy: 'd.okoye',
+    createdAt: iso(120 * DAY),
+    updatedBy: 'p.raman',
+    updatedAt: iso(9 * DAY),
+  },
+  {
+    id: 'prj_finance',
+    name: 'Finance operations',
+    description: 'Ledger-adjacent automation. Every promotion into production needs a second pair of eyes.',
+    tag: 'Finance',
+    members: [
+      { memberId: 'mem_1', role: 'admin', title: 'Tech lead' },
+      { memberId: 'mem_3', role: 'developer', title: 'Developer' },
+      { memberId: 'mem_5', role: 'auditor', title: 'External auditor' },
+    ],
+    ownerId: 'mem_1',
+    workflows: ['invoice-triage', 'kyc-refresh'],
+    createdBy: 'm.giron',
+    createdAt: iso(96 * DAY),
+    updatedBy: 'm.giron',
+    updatedAt: iso(2 * DAY),
+  },
+  {
+    id: 'prj_platform',
+    name: 'Platform',
+    description: 'Shared workflows the other projects depend on, plus the nightly evaluation suite.',
+    tag: 'Platform',
+    members: [
+      { memberId: 'mem_1', role: 'owner', title: 'Architect' },
+      { memberId: 'mem_2', role: 'developer', title: 'Developer' },
+      { memberId: 'mem_3', role: 'developer', title: 'Developer' },
+    ],
+    ownerId: 'mem_1',
+    workflows: ['support-escalation', 'contract-review', 'model-eval-nightly'],
+    createdBy: 'm.giron',
+    createdAt: iso(210 * DAY),
+    updatedBy: 't.lindqvist',
+    updatedAt: iso(16 * HOUR),
+  },
+];
+
+/* --------------------------------------------------------------- alerts */
+
+export const ALERT_RULES: AlertRule[] = [
+  {
+    id: 'alr_diverge',
+    name: 'Any chain divergence',
+    metric: 'chain.diverged',
+    threshold: 0,
+    windowMinutes: 60,
+    workflows: [],
+    environments: [],
+    channel: 'slack',
+    target: '#trazium-alerts',
+    enabled: true,
+    createdBy: 'd.okoye',
+    createdAt: iso(88 * DAY),
+    lastFiredAt: iso(3 * HOUR),
+    firedCount: 4,
+  },
+  {
+    id: 'alr_fail',
+    name: 'Production failures above 3/hour',
+    metric: 'run.failed',
+    threshold: 3,
+    windowMinutes: 60,
+    workflows: [],
+    environments: ['prod'],
+    channel: 'email',
+    target: 'ops@northwind.example',
+    enabled: true,
+    createdBy: 'm.giron',
+    createdAt: iso(61 * DAY),
+    lastFiredAt: iso(19 * HOUR),
+    firedCount: 12,
+  },
+  {
+    id: 'alr_wait',
+    name: 'Approval waiting over 4 hours',
+    metric: 'approval.waiting',
+    threshold: 240,
+    windowMinutes: 240,
+    workflows: ['contract-review'],
+    environments: [],
+    channel: 'slack',
+    target: '#legal-ops',
+    enabled: true,
+    createdBy: 'p.raman',
+    createdAt: iso(24 * DAY),
+    lastFiredAt: null,
+    firedCount: 0,
+  },
+  {
+    id: 'alr_spend',
+    name: 'Model spend above $200/day',
+    metric: 'spend.usd',
+    threshold: 200,
+    windowMinutes: 1440,
+    workflows: [],
+    environments: [],
+    channel: 'webhook',
+    target: 'https://hooks.northwind.example/trazium',
+    enabled: false,
+    createdBy: 'd.okoye',
+    createdAt: iso(9 * DAY),
+    lastFiredAt: iso(6 * DAY),
+    firedCount: 2,
+  },
+];
+
+export const ALERT_EVENTS: AlertEvent[] = [
+  {
+    id: 'ale_1',
+    ruleId: 'alr_diverge',
+    ruleName: 'Any chain divergence',
+    severity: 'critical',
+    message: 'chain.walk failed: a stored event hash no longer matches its recomputed value.',
+    observed: 1,
+    threshold: 0,
+    runId: RUNS.find((r) => r.chainOk === false)?.id ?? null,
+    firedAt: iso(3 * HOUR),
+    acknowledgedBy: null,
+  },
+  {
+    id: 'ale_2',
+    ruleId: 'alr_fail',
+    ruleName: 'Production failures above 3/hour',
+    severity: 'warning',
+    message: 'Production recorded 5 failed runs in the last hour.',
+    observed: 5,
+    threshold: 3,
+    runId: null,
+    firedAt: iso(19 * HOUR),
+    acknowledgedBy: null,
+  },
+  {
+    id: 'ale_3',
+    ruleId: 'alr_spend',
+    ruleName: 'Model spend above $200/day',
+    severity: 'info',
+    message: 'Model spend reached $214.80 over the trailing day.',
+    observed: 214.8,
+    threshold: 200,
+    runId: null,
+    firedAt: iso(6 * DAY),
+    acknowledgedBy: 'm.giron',
+  },
+];
+
+/* ------------------------------------------------------------ schedules */
+
+export const SCHEDULES: Schedule[] = [
+  {
+    id: 'sch_invoice',
+    workflow: 'invoice-triage',
+    workflowName: 'Invoice triage',
+    env: 'prod',
+    cron: '*/15 * * * *',
+    timezone: 'Europe/Madrid',
+    enabled: true,
+    lastRunAt: iso(11 * MIN),
+    nextRunAt: iso(-4 * MIN),
+    createdBy: 'm.giron',
+  },
+  {
+    id: 'sch_kyc',
+    workflow: 'kyc-refresh',
+    workflowName: 'KYC refresh',
+    env: 'prod',
+    cron: '0 2 * * *',
+    timezone: 'UTC',
+    enabled: true,
+    lastRunAt: iso(12 * HOUR),
+    nextRunAt: iso(-12 * HOUR),
+    createdBy: 'd.okoye',
+  },
+  {
+    id: 'sch_eval',
+    workflow: 'model-eval-nightly',
+    workflowName: 'Nightly model eval',
+    env: 'dev',
+    cron: '0 3 * * 1-5',
+    timezone: 'UTC',
+    enabled: false,
+    lastRunAt: iso(3 * DAY),
+    nextRunAt: iso(-13 * HOUR),
+    createdBy: 'p.raman',
+  },
+];
+
+/* ---------------------------------------------------------- permissions */
+
+/* Read down a column to see what a role may do; read across a row to see who
+   may do one thing. Owner is deliberately not implicit — it is listed, so the
+   screen never has to special-case it. */
+export const PERMISSIONS: PermissionMatrix = {
+  'workflow.read': ['owner', 'admin', 'developer', 'auditor'],
+  'workflow.write': ['owner', 'admin', 'developer'],
+  'definition.push': ['owner', 'admin', 'developer'],
+  'env.promote': ['owner', 'admin', 'developer'],
+  'env.promote_protected': ['owner', 'admin'],
+  'secret.write': ['owner', 'admin'],
+  'run.cancel': ['owner', 'admin', 'developer'],
+  'approval.decide': ['owner', 'admin', 'developer'],
+  'member.manage': ['owner', 'admin'],
+  'token.manage': ['owner', 'admin'],
+  'project.manage': ['owner', 'admin'],
+};
+
+/* ----------------------------------------------------------- draft store
+
+   One working copy per workflow. The starter definition seeds the workflow it
+   was written for; every other slug opens on a blank graph with its trigger
+   already placed, because an empty canvas gives an operator nothing to aim at. */
+
+const DRAFTS = new Map<string, WorkflowDefinition>([
+  [STARTER_DEFINITION.name, STARTER_DEFINITION],
+  ['recruiting-screen', STARTER_DEFINITION],
+]);
+
+const TRIGGER_KIND: Record<TriggerKind, NodeKind> = {
+  webhook: 'trigger.webhook',
+  cron: 'trigger.cron',
+  manual: 'trigger.manual',
+};
+
+export function blankDefinition(name: string, trigger: TriggerKind): WorkflowDefinition {
+  return {
+    version: 1,
+    name,
+    nodes: [{ id: 'start', kind: TRIGGER_KIND[trigger], x: 80, y: 160, config: {} }],
+    edges: [],
+  };
+}
+
+export function draftFor(slug: string): WorkflowDefinition {
+  const existing = DRAFTS.get(slug);
+  if (existing) return existing;
+  const wf = WORKFLOWS.find((w) => w.slug === slug);
+  const fresh = blankDefinition(wf?.name ?? slug, wf?.trigger ?? 'manual');
+  DRAFTS.set(slug, fresh);
+  return fresh;
+}
+
+export function setDraft(slug: string, def: WorkflowDefinition): void {
+  DRAFTS.set(slug, def);
+}
+
+/* ----------------------------------------------------------------- viewer */
+
+export const VIEWER: Viewer = {
+  id: MEMBERS[1].id,
+  memberNumber: 'TRZ-0042',
+  name: MEMBERS[1].name,
+  email: MEMBERS[1].email,
+  role: MEMBERS[1].role,
+  orgId: ORGS[0].id,
+  orgName: ORGS[0].name,
+  /* No avatar on file. The monogram is not a placeholder for a missing image —
+     it is what most accounts will show, so it is the designed state. */
+  avatarUrl: null,
+  timezone: 'Europe/Madrid',
+  locale: 'en',
+  joinedAt: iso(210 * DAY),
+  lastActive: iso(4 * MIN),
 };

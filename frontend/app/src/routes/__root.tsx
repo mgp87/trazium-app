@@ -1,5 +1,6 @@
 import {
   HeadContent,
+  Link,
   Outlet,
   Scripts,
   createRootRouteWithContext,
@@ -10,8 +11,10 @@ import { TanStackDevtools } from '@tanstack/react-devtools'
 import WorkOSProvider from '../integrations/workos/provider'
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { AppShell } from '#/components/app-shell'
+import { Empty } from '#/components/ui'
+import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import { listOrgs } from '#/lib/api/client'
+import { getViewer, listAlertEvents, listOrgs, listProjects } from '#/lib/api/client'
 
 import appCss from '../styles.css?url'
 
@@ -30,7 +33,14 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 
   /* The shell's own data comes through the seam like everything else, so no
      component below it reaches for a fixture. */
-  loader: async () => ({ org: (await listOrgs())[0] }),
+  loader: async () => ({
+    org: (await listOrgs())[0],
+    /* The bell shows the firings themselves, not just a count: the whole point
+       of a notification list is deciding whether to stop what you are doing. */
+    alerts: await listAlertEvents(),
+    viewer: await getViewer(),
+    projects: await listProjects(),
+  }),
 
   head: () => ({
     meta: [
@@ -56,12 +66,35 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 
   shellComponent: RootDocument,
   component: RootLayout,
+  /* A bad id in a pasted link used to blank the application. It now says what
+     was not found and offers the way back, inside the shell. */
+  errorComponent: ({ error }) => <Failure message={error.message} />,
+  notFoundComponent: () => <Failure message={m.error_not_found()} />,
 })
 
-function RootLayout() {
-  const { org } = Route.useLoaderData()
+function Failure({ message }: { message: string }) {
   return (
-    <AppShell org={org}>
+    <div className="px-5 md:px-8 py-8">
+      <Empty title={m.error_title()} hint={message} action={<BackHome />} />
+    </div>
+  )
+}
+
+function BackHome() {
+  return (
+    <Link
+      to="/"
+      className="app-label border border-copper text-copper px-4 py-2.5 hover:bg-copper hover:text-ink-deep transition-colors"
+    >
+      {m.nav_overview()}
+    </Link>
+  )
+}
+
+function RootLayout() {
+  const { org, alerts, viewer, projects } = Route.useLoaderData()
+  return (
+    <AppShell org={org} alerts={alerts} viewer={viewer} projects={projects}>
       <Outlet />
     </AppShell>
   )

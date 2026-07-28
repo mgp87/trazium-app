@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Download, Trash2 } from 'lucide-react'
 import { Btn, Field, Input, Select } from '#/components/ui'
+import { downloadYaml } from '#/lib/export'
+import { toYaml } from '#/lib/canon'
 import { SPEC } from './node-kinds'
 import type { DefNode, FieldSpec } from '#/lib/api/types'
 import { m } from '#/paraglide/messages'
@@ -12,6 +14,7 @@ export function Inspector({
   node,
   knownSecrets,
   takenIds,
+  connected,
   onChange,
   onRename,
   onDelete,
@@ -21,6 +24,8 @@ export function Inspector({
   knownSecrets: string[]
   /** Every other node's id, so a rename can be rejected before it commits. */
   takenIds: string[]
+  /** Nodes wired downstream of this one — the only things it can call. */
+  connected: { id: string; label: string }[]
   onChange: (config: Record<string, unknown>) => void
   onRename: (id: string) => void
   onDelete: () => void
@@ -59,14 +64,32 @@ export function Inspector({
             field.languageKey ? String(node.config[field.languageKey] ?? '') : undefined
           }
           knownSecrets={knownSecrets}
+          connected={connected}
           onChange={(v) => set(field.key, v)}
         />
       ))}
 
-      <Btn variant="danger" size="sm" onClick={onDelete} className="justify-self-start">
-        <Trash2 className="size-3.5" />
-        {m.editor_delete_node()}
-      </Btn>
+      <div className="flex flex-wrap gap-2">
+        {/* One node is a definition of one node: the same emitter, so what
+            leaves here can be pasted back into a file that still parses. */}
+        <Btn
+          variant="ghost"
+          size="sm"
+          onClick={() =>
+            downloadYaml(
+              `${node.id}.node.yaml`,
+              toYaml({ version: 1, name: node.id, nodes: [node], edges: [] }),
+            )
+          }
+        >
+          <Download className="size-3.5" />
+          {m.editor_export_node()}
+        </Btn>
+        <Btn variant="danger" size="sm" onClick={onDelete}>
+          <Trash2 className="size-3.5" />
+          {m.editor_delete_node()}
+        </Btn>
+      </div>
     </div>
   )
 }
@@ -128,17 +151,69 @@ function FieldControl({
   value,
   language,
   knownSecrets,
+  connected,
   onChange,
 }: {
   field: FieldSpec
   value: unknown
   language?: string
   knownSecrets: string[]
+  connected: { id: string; label: string }[]
   onChange: (v: unknown) => void
 }) {
   const mono = 'font-mono text-[0.8125rem]'
 
   switch (field.type) {
+    /* Tools are wired, not typed. Offering the connected nodes means the graph
+       and the config cannot disagree, and it makes the answer to "what can this
+       agent do" something you can see on the canvas. */
+    case 'nodes': {
+      const picked = Array.isArray(value) ? (value as string[]) : []
+      const stale = picked.filter((id) => !connected.some((c) => c.id === id))
+      return (
+        <Field label={field.label} hint={field.help ?? m.field_help_nodes()}>
+          {connected.length === 0 ? (
+            <p className="app-micro text-bone-faint max-w-[42ch]">{m.editor_no_connected()}</p>
+          ) : (
+            <ul className="border border-rule divide-y divide-rule">
+              {connected.map((target) => (
+                <li key={target.id}>
+                  <label className="flex items-center gap-3 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(target.id)}
+                      onChange={(e) =>
+                        onChange(
+                          e.target.checked
+                            ? [...picked, target.id]
+                            : picked.filter((id) => id !== target.id),
+                        )
+                      }
+                      className="size-4 accent-copper shrink-0"
+                    />
+                    <span className="min-w-0">
+                      <span className={cn('block truncate text-bone', mono)}>{target.id}</span>
+                      <span className="app-micro text-bone-faint block truncate">
+                        {target.label}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* A name left over from a disconnected node is reported rather than
+              dropped: silently editing the definition on render would change
+              the hash without anybody asking. */}
+          {stale.length > 0 && (
+            <p className="app-micro text-vermillion mt-2 max-w-[42ch]">
+              {m.editor_stale_tools({ ids: stale.join(', ') })}
+            </p>
+          )}
+        </Field>
+      )
+    }
     case 'boolean':
       return (
         <label className="flex items-start gap-3 cursor-pointer">

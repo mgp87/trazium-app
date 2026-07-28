@@ -165,6 +165,24 @@ body {
   animation: stamp-in 340ms var(--ease-verify) both;
 }
 
+/* Anything that acts like a control says so under the cursor. One rule beats a
+   `cursor-pointer` class repeated on every button in the app. */
+button:not(:disabled),
+summary,
+[role='button']:not([aria-disabled='true']),
+[role='tab'],
+[role='option'],
+a:where([href]),
+label:has(input[type='checkbox']),
+label:has(input[type='radio']) {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
 /* xyflow needs its own stylesheet; these overrides drag it into the system. */
 .react-flow__attribution {
   display: none;

@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useDebouncedValue } from '@tanstack/react-pacer'
 import { Search } from 'lucide-react'
 import { listEnvironments, listRuns, listWorkflows } from '#/lib/api/client'
 import { RunsTable } from '#/components/runs-table'
@@ -58,6 +60,20 @@ function Runs() {
   const set = (patch: Search) =>
     navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true })
 
+  /* Typing drives a router navigation and a loader run, so the field is local
+     and the URL catches up once you pause. */
+  const [draftQuery, setDraftQuery] = useState(search.q ?? '')
+  const [debouncedQuery] = useDebouncedValue(draftQuery, { wait: 250 })
+
+  useEffect(() => {
+    if ((search.q ?? '') !== debouncedQuery) set({ q: debouncedQuery || undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedQuery])
+
+  useEffect(() => {
+    setDraftQuery(search.q ?? '')
+  }, [search.q])
+
   const filtered = Boolean(search.workflow || search.env || search.state || search.q)
 
   return (
@@ -73,8 +89,8 @@ function Runs() {
           <Search className="size-4 text-bone-faint shrink-0" />
           <input
             type="search"
-            value={search.q ?? ''}
-            onChange={(e) => set({ q: e.target.value || undefined })}
+            value={draftQuery}
+            onChange={(e) => setDraftQuery(e.target.value)}
             placeholder={m.runs_search()}
             aria-label={m.runs_search()}
             className="w-full bg-transparent text-bone py-2 placeholder:text-bone-faint focus:outline-none"

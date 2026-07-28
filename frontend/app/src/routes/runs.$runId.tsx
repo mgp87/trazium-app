@@ -8,6 +8,7 @@ import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 import type { RunEvent } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
+import { Code } from '#/components/code'
 
 export const Route = createFileRoute('/runs/$runId')({
   loader: async ({ params }) => ({
@@ -351,9 +352,7 @@ function PayloadPanel({ event }: { event: RunEvent | null }) {
         <dt className="app-label text-bone-faint">at</dt>
         <dd className="app-data text-bone-dim truncate">{absolute(event.createdAt, locale)}</dd>
       </dl>
-      <pre className="app-data text-bone-dim p-4 overflow-x-auto whitespace-pre">
-        {JSON.stringify(event.payload ?? {}, null, 2)}
-      </pre>
+      <Code code={JSON.stringify(event.payload ?? {}, null, 2)} lang="json" />
       <p className="app-micro text-bone-faint px-4 py-3 border-t border-rule">
         {m.run_payload_stored()}
       </p>

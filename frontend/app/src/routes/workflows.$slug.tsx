@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useHotkeys } from '@tanstack/react-hotkeys'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import {
   Background,
@@ -26,6 +27,7 @@ import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
 import { Inspector } from '#/components/flow/inspector'
 import { defaultConfig } from '#/components/flow/node-kinds'
 import { Btn, Stamp } from '#/components/ui'
+import { Code } from '#/components/code'
 import { EnvironmentPipeline } from '#/components/environment-pipeline'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -65,16 +67,20 @@ function Editor() {
 
   /* Adding a node is the editor's most frequent action, so it gets the
      command-palette shortcut people already have in their fingers. */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setPickerOpen((open) => !open)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useHotkeys(
+    [
+      { hotkey: 'Mod+K', callback: () => setPickerOpen((open) => !open) },
+      // Escape backs out one level: the palette first, then the selection.
+      {
+        hotkey: 'Escape',
+        callback: () => (pickerOpen ? setPickerOpen(false) : setSelectedId(null)),
+      },
+      { hotkey: 'Mod+1', callback: () => setPane('inspector') },
+      { hotkey: 'Mod+2', callback: () => setPane('yaml') },
+      { hotkey: 'Mod+3', callback: () => setPane('pipeline') },
+    ],
+    { preventDefault: true },
+  )
 
   const edit = useCallback((next: WorkflowDefinition) => {
     setDef(next)
@@ -393,9 +399,7 @@ function Editor() {
                 <p className="app-micro text-bone-faint px-4 py-3 border-b border-rule">
                   {m.editor_hash_live()}
                 </p>
-                <pre className="app-data text-bone-dim p-4 whitespace-pre overflow-x-auto">
-                  {yaml}
-                </pre>
+                <Code code={yaml} lang="yaml" />
               </div>
             ) : (
               <EnvironmentPipeline

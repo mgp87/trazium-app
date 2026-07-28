@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useDebouncedValue } from '@tanstack/react-pacer'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { Search, X } from 'lucide-react'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -31,8 +33,11 @@ export function NodePicker({
     if (autoFocus) inputRef.current?.focus()
   }, [autoFocus])
 
-  const results = useMemo(() => searchKinds(query), [query])
-  const searching = query.trim().length > 0
+  /* The input stays immediate; the ranking runs behind it. Re-scoring 57 kinds
+     on every keystroke is work nobody sees the result of. */
+  const [debouncedQuery] = useDebouncedValue(query, { wait: 90 })
+  const results = useMemo(() => searchKinds(debouncedQuery), [debouncedQuery])
+  const searching = debouncedQuery.trim().length > 0
 
   // Flat order drives the keyboard cursor in both grouped and ranked modes.
   const flat: KindSpec[] = useMemo(
@@ -43,13 +48,25 @@ export function NodePicker({
     [searching, results],
   )
 
-  useEffect(() => setCursor(0), [query])
+  useEffect(() => setCursor(0), [debouncedQuery])
+
+  const virtualizer = useVirtualizer({
+    count: results.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 58,
+    overscan: 8,
+  })
 
   useEffect(() => {
+    if (searching) {
+      virtualizer.scrollToIndex(cursor, { align: 'auto' })
+      return
+    }
     listRef.current
       ?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)
       ?.scrollIntoView({ block: 'nearest' })
-  }, [cursor])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cursor, searching])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -114,18 +131,35 @@ export function NodePicker({
             </p>
           </div>
         ) : searching ? (
-          <ul role="none">
-            {results.map((spec) => (
-              <Row
-                key={spec.kind}
-                spec={spec}
-                index={indexOf(spec)}
-                active={indexOf(spec) === cursor}
-                onPick={onPick}
-                onHover={setCursor}
-                id={optionId(indexOf(spec))}
-              />
-            ))}
+          /* Ranked results are a flat list that can be the whole catalogue, so
+             only the visible rows are mounted. */
+          <ul role="none" style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const spec = results[item.index]
+              return (
+                <div
+                  key={spec.kind}
+                  ref={virtualizer.measureElement}
+                  data-index={item.index}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${item.start}px)`,
+                  }}
+                >
+                  <Row
+                    spec={spec}
+                    index={indexOf(spec)}
+                    active={indexOf(spec) === cursor}
+                    onPick={onPick}
+                    onHover={setCursor}
+                    id={optionId(indexOf(spec))}
+                  />
+                </div>
+              )
+            })}
           </ul>
         ) : (
           FAMILIES.map((family) => {

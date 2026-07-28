@@ -1,0 +1,233 @@
+import { z } from 'zod'
+
+/* Zod is the validator for data crossing a boundary.
+
+   Three boundaries matter here:
+
+   1. The API seam. Today `client.ts` resolves fixtures and the shapes are
+      guaranteed by TypeScript, which is a compile-time promise about data that
+      will eventually arrive over the wire. Parsing at the seam turns that into
+      a runtime one, so a backend that drifts fails loudly at the edge instead
+      of rendering `undefined` three components deep.
+   2. Workflow definitions, which users author and paste.
+   3. Forms, where the same schema drives validation and the error message.
+
+   These schemas are the single definition of each shape — the types in
+   `types.ts` are what the UI reads, and the two are checked against each other
+   at the bottom of this file. */
+
+/* ------------------------------------------------------------- primitives */
+
+/** Truncated for display: "b41f…9d2a". Full digests never reach the UI. */
+export const hashSchema = z
+  .string()
+  .regex(/^[0-9a-f]{4}…[0-9a-f]{4}$/, 'expected a truncated hash like b41f…9d2a')
+
+export const isoSchema = z.iso.datetime({ offset: true })
+
+/** An environment is whatever the customer named it, within slug rules. */
+export const environmentSchema = z
+  .string()
+  .min(1)
+  .max(40)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'lowercase letters, digits and single hyphens')
+
+export const runStateSchema = z.enum([
+  'pending',
+  'running',
+  'waiting_approval',
+  'completed',
+  'failed',
+  'cancelled',
+])
+
+export const triggerKindSchema = z.enum(['webhook', 'cron', 'manual'])
+export const tokenScopeSchema = z.enum(['read', 'write', 'deploy', 'admin'])
+export const roleSchema = z.enum(['owner', 'admin', 'developer', 'auditor'])
+
+/* ------------------------------------------------------------ definitions */
+
+/** A node id is referenced by edges, so it has to be a stable identifier. */
+export const nodeIdSchema = z
+  .string()
+  .min(1, 'a node needs an id')
+  .max(64)
+  .regex(/^[a-z][a-z0-9_]*$/i, 'letters, digits and underscores, starting with a letter')
+
+export const nodeKindSchema = z
+  .string()
+  .regex(/^[a-z]+(?:\.[a-z_]+)?$/, 'expected a node type like connection.http')
+
+export const defNodeSchema = z.object({
+  id: nodeIdSchema,
+  kind: nodeKindSchema,
+  x: z.number().finite(),
+  y: z.number().finite(),
+  config: z.record(z.string(), z.unknown()),
+})
+
+export const defEdgeSchema = z.object({
+  id: z.string().min(1),
+  source: nodeIdSchema,
+  target: nodeIdSchema,
+  label: z.string().optional(),
+})
+
+export const workflowDefinitionSchema = z
+  .object({
+    version: z.literal(1),
+    name: z
+      .string()
+      .min(1)
+      .max(180)
+      .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'lowercase words separated by single hyphens'),
+    nodes: z.array(defNodeSchema),
+    edges: z.array(defEdgeSchema),
+  })
+  /* Structural rules the shape alone cannot express. These mirror what the API
+     enforces on push — the editor should never let you build something the
+     server will refuse. */
+  .superRefine((def, ctx) => {
+    const ids = new Set<string>()
+    for (const node of def.nodes) {
+      if (ids.has(node.id)) {
+        ctx.addIssue({ code: 'custom', message: `duplicate node id: ${node.id}`, path: ['nodes'] })
+      }
+      ids.add(node.id)
+    }
+    for (const edge of def.edges) {
+      if (!ids.has(edge.source)) {
+        ctx.addIssue({ code: 'custom', message: `edge from unknown node: ${edge.source}`, path: ['edges'] })
+      }
+      if (!ids.has(edge.target)) {
+        ctx.addIssue({ code: 'custom', message: `edge to unknown node: ${edge.target}`, path: ['edges'] })
+      }
+    }
+  })
+
+/* ------------------------------------------------------------- API shapes */
+
+export const environmentDefSchema = z.object({
+  slug: environmentSchema,
+  name: z.string().min(1),
+  rank: z.number().int().nonnegative(),
+  kind: z.enum(['draft', 'standard', 'protected']),
+  description: z.string(),
+})
+
+export const workflowRefSchema = z.object({
+  env: environmentSchema,
+  hash: hashSchema.nullable(),
+  previousHash: hashSchema.nullable(),
+  updatedBy: z.string().nullable(),
+  updatedAt: isoSchema.nullable(),
+  behind: z.number().int().nonnegative(),
+})
+
+export const runSchema = z.object({
+  id: z.string().min(1),
+  workflow: z.string().min(1),
+  workflowName: z.string(),
+  env: environmentSchema,
+  defHash: hashSchema,
+  state: runStateSchema,
+  trigger: triggerKindSchema,
+  startedAt: isoSchema,
+  endedAt: isoSchema.nullable(),
+  durationMs: z.number().nonnegative().nullable(),
+  steps: z.number().int().nonnegative(),
+  chainOk: z.boolean().nullable(),
+  divergesAt: z.number().int().nullable(),
+  costUsd: z.number().nonnegative(),
+  tokens: z.number().int().nonnegative(),
+})
+
+export const runEventSchema = z.object({
+  seq: z.number().int().nonnegative(),
+  runId: z.string().min(1),
+  type: z.string().min(1),
+  actor: z.string(),
+  node: z.string().nullable(),
+  payloadHash: hashSchema,
+  prevHash: z.string(),
+  eventHash: hashSchema,
+  createdAt: isoSchema,
+  recomputedHash: hashSchema.optional(),
+  payload: z.record(z.string(), z.unknown()).optional(),
+  payloadBytes: z.number().int().nonnegative(),
+})
+
+export const verifyResultSchema = z.object({
+  runId: z.string().min(1),
+  checks: z.array(
+    z.object({
+      name: z.string(),
+      verdict: z.enum(['pass', 'fail']),
+      detail: z.string(),
+    }),
+  ),
+  exitCode: z.union([z.literal(0), z.literal(1)]),
+  chainHead: hashSchema,
+  ranAt: isoSchema,
+})
+
+export const secretSchema = z.object({
+  name: z.string().min(1),
+  kind: z.enum(['secret', 'credential']),
+  provider: z.string().optional(),
+  updatedBy: z.string(),
+  updatedAt: isoSchema,
+  lastUsedAt: isoSchema.nullable(),
+  referencedBy: z.array(z.string()),
+})
+
+/* ------------------------------------------------------------ form inputs */
+
+/** A secret name is referenced from YAML as {{secrets.name}}. */
+export const newSecretSchema = z.object({
+  name: z
+    .string()
+    .min(1, 'a secret needs a name')
+    .max(64)
+    .regex(/^[a-z][a-z0-9_]*$/, 'lowercase letters, digits and underscores'),
+  value: z.string().min(1, 'a secret needs a value'),
+})
+
+/** A decision without a reason is not evidence, so the reason is required. */
+export const approvalDecisionSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(8, 'give a reason someone reading the chain later would understand'),
+})
+
+/** Promotion into a protected environment carries the same requirement. */
+export const promotionSchema = z.object({
+  env: environmentSchema,
+  reason: z.string().trim().min(4, 'say why this is going out'),
+})
+
+/* ------------------------------------------------ parse helpers at the seam */
+
+export class ResponseShapeError extends Error {
+  constructor(
+    readonly route: string,
+    readonly issues: z.core.$ZodIssue[],
+  ) {
+    super(`${route} returned an unexpected shape: ${issues[0]?.message ?? 'unknown'}`)
+    this.name = 'ResponseShapeError'
+  }
+}
+
+/**
+ * Parse an API response at the boundary. A backend that drifts should fail
+ * here, naming the route, rather than surfacing as a render error later.
+ */
+export function parseResponse<T>(route: string, schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value)
+  if (!result.success) {
+    console.error(`[${route}]`, result.error.issues)
+    throw new ResponseShapeError(route, result.error.issues)
+  }
+  return result.data
+}

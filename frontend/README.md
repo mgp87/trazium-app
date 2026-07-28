@@ -95,6 +95,30 @@ wrangler secret put WORKOS_API_HOSTNAME
 > comment and silently truncates the value, which AuthKit then rejects at boot
 > with a confusing error.
 
+### Libraries, and where they are actually used
+
+| Package | Used for |
+| --- | --- |
+| Zod | Schemas at the API seam, workflow-definition validation, and form rules. `src/lib/schema.ts`, checked by `schema.test.ts` |
+| Table | The runs table: sorting, column metadata, `aria-sort` |
+| Virtual | The node picker's ranked results |
+| Pacer | Debouncing the node search and the runs filter, which drives a router navigation |
+| Hotkeys | `Mod+K` for the palette, `Escape`, `Mod+1/2/3` for editor panes |
+| Form | The approval decision, validated by the Zod schema that also documents the rule |
+| Highlight | The YAML pane and event payloads, tokens mapped onto the design palette |
+| Query, Router, Start, Store, DB | Router and Start are load-bearing; Query backs the SSR integration |
+
+Deliberately **not** wired up yet, so nothing pretends to work:
+
+- **`@tanstack/ai`** — the assistant that builds workflows and reads logs is a
+  real planned surface, but there is no backend to proxy a model call through,
+  and putting a provider key in the browser is not a thing to ship. This is its
+  home the moment `/v1` can serve it.
+- **`@tanstack/markdown`** — nothing in the app renders markdown yet. It arrives
+  with the assistant and with explainability reports.
+- **Store / DB collections** — editor state lives in one component, so a store
+  would be ceremony; DB collections want a real backend to sync against.
+
 ### No backend yet
 
 `backend/` is a Cargo scaffold, so every screen runs on

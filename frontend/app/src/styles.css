@@ -241,3 +241,51 @@ body {
 .overflow-x-auto {
   -webkit-overflow-scrolling: touch;
 }
+
+/* ------------------------------------------------------ syntax highlighting */
+
+/* The highlighter emits th-* token classes; the palette is the system's.
+   Keys are copper because they are the thing you scan a definition for; values
+   sit at body weight; punctuation and comments recede. */
+.th-code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums slashed-zero;
+  color: var(--color-bone-dim);
+  background: transparent;
+  margin: 0;
+  padding: 1rem;
+  white-space: pre;
+}
+
+.th-token.th-property,
+.th-token.th-attr-name,
+.th-token.th-tag {
+  color: var(--color-copper);
+}
+
+.th-token.th-string,
+.th-token.th-number,
+.th-token.th-boolean {
+  color: var(--color-bone);
+}
+
+.th-token.th-keyword,
+.th-token.th-operator {
+  color: var(--color-copper-bright);
+}
+
+.th-token.th-comment {
+  color: var(--color-bone-faint);
+  font-style: italic;
+}
+
+.th-token.th-punctuation {
+  color: var(--color-bone-faint);
+}
+
+.th-token.th-function,
+.th-token.th-builtin {
+  color: var(--color-verdigris);
+}

@@ -7,7 +7,17 @@
    The UI calls the same endpoints the CLI does — there is no privileged
    internal route, so nothing may be added here that /v1 would not expose. */
 
+import { z } from 'zod';
 import * as fx from './fixtures';
+import {
+  environmentDefSchema,
+  parseResponse,
+  runEventSchema,
+  runSchema,
+  secretSchema,
+  verifyResultSchema,
+  workflowRefSchema,
+} from '../schema';
 import type {
   ApiToken,
   EnvironmentDef,
@@ -31,6 +41,15 @@ const LATENCY_MS = 0;
 async function resolve<T>(value: T): Promise<T> {
   if (LATENCY_MS > 0) await new Promise((r) => setTimeout(r, LATENCY_MS));
   return value;
+}
+
+/* Parse at the boundary. Today the input is a fixture and TypeScript already
+   guarantees the shape, so this is a no-op safety net; the moment these become
+   real HTTP responses it is the thing that turns a drifted backend into a loud
+   failure at the edge instead of `undefined` three components deep. */
+async function checked<T>(route: string, schema: z.ZodType<T>, value: unknown): Promise<T> {
+  if (LATENCY_MS > 0) await new Promise((r) => setTimeout(r, LATENCY_MS));
+  return parseResponse(route, schema, value);
 }
 
 export class NotFoundError extends Error {
@@ -59,11 +78,12 @@ export const getOverview = (): Promise<OverviewStats> => resolve(fx.overview());
 export const getActivity = () => resolve(fx.activity());
 
 /** GET /v1/environments — the organisation's ordered pipeline. */
-export const listEnvironments = (): Promise<EnvironmentDef[]> => resolve(fx.ENVIRONMENTS);
+export const listEnvironments = (): Promise<EnvironmentDef[]> =>
+  checked('GET /v1/environments', z.array(environmentDefSchema), fx.ENVIRONMENTS);
 
 /** GET /v1/workflows/:slug/refs — every stage, including the empty ones. */
 export const listRefs = (slug: string): Promise<WorkflowRef[]> =>
-  resolve(fx.refsFor(slug));
+  checked(`GET /v1/workflows/${slug}/refs`, z.array(workflowRefSchema), fx.refsFor(slug));
 
 /** GET /v1/workflows */
 export const listWorkflows = (): Promise<Workflow[]> => resolve(fx.WORKFLOWS);
@@ -97,31 +117,40 @@ export async function listRuns(query: RunQuery = {}): Promise<Run[]> {
     }
     return true;
   }).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  return resolve(rows);
+  return checked('GET /v1/runs', z.array(runSchema), rows);
 }
 
 /** GET /v1/runs/:id */
 export async function getRun(id: string): Promise<Run> {
   const run = fx.RUNS.find((r) => r.id === id);
   if (!run) throw new NotFoundError(`run ${id}`);
-  return resolve(run);
+  return checked(`GET /v1/runs/${id}`, runSchema, run);
 }
 
 /** GET /v1/runs/:id/events */
 export async function listEvents(id: string): Promise<RunEvent[]> {
-  return resolve(fx.eventsFor(await getRun(id)));
+  return checked(
+    `GET /v1/runs/${id}/events`,
+    z.array(runEventSchema) as unknown as z.ZodType<RunEvent[]>,
+    fx.eventsFor(await getRun(id)),
+  );
 }
 
 /** POST /v1/runs/:id/verify */
 export async function verifyRun(id: string): Promise<VerifyResult> {
-  return resolve(fx.verifyFor(await getRun(id)));
+  return checked(
+    `POST /v1/runs/${id}/verify`,
+    verifyResultSchema as unknown as z.ZodType<VerifyResult>,
+    fx.verifyFor(await getRun(id)),
+  );
 }
 
 /** GET /v1/approvals */
 export const listApprovals = (): Promise<Approval[]> => resolve(fx.APPROVALS);
 
 /** GET /v1/secrets — metadata only; a value is never returned. */
-export const listSecrets = (): Promise<Secret[]> => resolve(fx.SECRETS);
+export const listSecrets = (): Promise<Secret[]> =>
+  checked('GET /v1/secrets', z.array(secretSchema) as unknown as z.ZodType<Secret[]>, fx.SECRETS);
 
 /** The starter definition the editor opens with. GET /v1/definitions/:hash */
 export const getDefinitionDraft = () => resolve(fx.STARTER_DEFINITION);

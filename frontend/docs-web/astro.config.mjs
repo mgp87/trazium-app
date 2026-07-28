@@ -74,12 +74,45 @@ export default defineConfig({
 				{
 					label: 'Start here',
 					translations: { es: 'Empezar' },
-					items: ['start/what-is-trazium', 'start/quickstart'],
+					items: ['start/what-is-trazium', 'start/installation', 'start/quickstart'],
 				},
 				{
 					label: 'Concepts',
 					translations: { es: 'Conceptos' },
-					items: ['concepts/chain', 'concepts/definitions', 'concepts/oversight'],
+					items: [
+						'concepts/chain',
+						'concepts/definitions',
+						'concepts/runs',
+						'concepts/oversight',
+						'concepts/secrets',
+						'concepts/tenancy',
+						'concepts/evidence',
+					],
+				},
+				{
+					label: 'Build workflows',
+					translations: { es: 'Construir flujos' },
+					items: [
+						'build/workflow-file',
+						'build/expressions',
+						'build/nodes',
+						'build/environments',
+					],
+				},
+				{
+					label: 'Govern',
+					translations: { es: 'Gobernar' },
+					items: ['govern/eu-ai-act'],
+				},
+				{
+					label: 'Operate',
+					translations: { es: 'Operar' },
+					items: ['operate/limits', 'operate/security'],
+				},
+				{
+					label: 'Guides',
+					translations: { es: 'Guías' },
+					items: ['guides/ci-cd'],
 				},
 				{
 					label: 'CLI',
@@ -87,7 +120,7 @@ export default defineConfig({
 				},
 				{
 					label: 'API',
-					items: ['api/overview', 'api/reference'],
+					items: ['api/overview', 'api/reference', 'api/events', 'api/webhooks'],
 				},
 				{
 					label: 'Application',
@@ -97,6 +130,11 @@ export default defineConfig({
 				{
 					label: 'MCP',
 					items: ['mcp/server'],
+				},
+				{
+					label: 'Reference',
+					translations: { es: 'Referencia' },
+					items: ['reference/glossary'],
 				},
 			],
 		}),

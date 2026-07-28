@@ -1,0 +1,63 @@
+---
+title: Entornos y promoción
+description: Los refs como punteros, qué registra una promoción y cómo hacer rollback.
+---
+
+## Un entorno es un puntero
+
+`prod`, `staging` y `dev` son **refs**: punteros con nombre a un hash de
+definición. No son copias, y no son ramas.
+
+```bash
+$ trazium promote recruiting-screen --env prod
+  ref prod  8c04…71fe → b41f…9d2a
+  event ref.updated  actor user:you
+```
+
+Mover un puntero emite `ref.updated` con quién lo movió, cuándo y desde dónde.
+Ese evento está en la misma cadena que todo lo demás.
+
+## Hacer rollback
+
+Muévelo otra vez:
+
+```bash
+trazium promote recruiting-screen --env prod --hash 8c04…71fe
+```
+
+No hay una ruta de rollback aparte ni un registro de rollback aparte. Un
+rollback es una promoción cuyo destino resulta ser más antiguo, y se registra
+igual, lo que significa que «quién nos hizo rollback, y cuándo» tiene respuesta.
+
+## Inspeccionar
+
+```bash
+trazium refs                          # punteros actuales por entorno
+trazium refs history --env prod       # cada movimiento, con actor y motivo
+```
+
+## Una promoción se puede rechazar
+
+- La definición referencia un secreto que no existe en el destino.
+- La definición no pasa la validación.
+- El ref se movió por debajo desde que lo leíste, lo que devuelve `409`.
+
+## Una forma recomendable
+
+Tres entornos es una costumbre, no un requisito. Lo que importa es que el mismo
+hash de definición viaje entre ellos: promocionas el artefacto que probaste, no
+una reconstrucción suya.
+
+```
+dev       → aquello en lo que estás trabajando
+staging   → el hash que estás a punto de desplegar
+prod      → el hash que desplegaste
+```
+
+Como el hash es la identidad, «¿es staging lo mismo que prod?» es una
+comparación de cadenas en lugar de un diff.
+
+:::note[Planificado]
+Comparar dos hashes de definición dentro de la aplicación, para ver qué cambió
+realmente antes de mover un puntero.
+:::

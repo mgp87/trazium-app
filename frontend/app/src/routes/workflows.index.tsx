@@ -1,20 +1,31 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { listWorkflows } from '#/lib/api/client'
-import { Empty, Hash, PageHeader, Table, Td, Th } from '#/components/ui'
+import { listEnvironments, listRefs, listWorkflows } from '#/lib/api/client'
+import { PipelineStrip } from '#/components/environment-pipeline'
+import { Empty, PageHeader, Table, Td, Th } from '#/components/ui'
 import { count, relative } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { Environment } from '#/lib/api/types'
-
-const ENVS: Environment[] = ['prod', 'staging', 'dev']
 
 export const Route = createFileRoute('/workflows/')({
-  loader: async () => ({ workflows: await listWorkflows() }),
+  loader: async () => {
+    const workflows = await listWorkflows()
+    return {
+      workflows,
+      environments: await listEnvironments(),
+      // One pipeline per workflow, so the list can show how far each has gone
+      // without a column per environment.
+      refsBySlug: Object.fromEntries(
+        await Promise.all(
+          workflows.map(async (w) => [w.slug, await listRefs(w.slug)] as const),
+        ),
+      ),
+    }
+  },
   component: Workflows,
 })
 
 function Workflows() {
-  const { workflows } = Route.useLoaderData()
+  const { workflows, environments, refsBySlug } = Route.useLoaderData()
   const locale = getLocale()
 
   if (workflows.length === 0) {
@@ -35,9 +46,7 @@ function Workflows() {
           <tr>
             <Th>{m.common_workflow()}</Th>
             <Th>{m.wf_trigger()}</Th>
-            {ENVS.map((env) => (
-              <Th key={env}>{env}</Th>
-            ))}
+            <Th>{m.env_pipeline()}</Th>
             <Th className="text-right">{m.wf_runs24h()}</Th>
             <Th className="text-right">{m.wf_lastrun()}</Th>
             <Th className="text-right">{m.common_updated()}</Th>
@@ -59,15 +68,12 @@ function Workflows() {
                 </Link>
               </Td>
               <Td className="text-bone-dim">{wf.trigger}</Td>
-              {ENVS.map((env) => (
-                <Td key={env}>
-                  {wf.refs[env] ? (
-                    <Hash value={wf.refs[env] as string} copyable={false} />
-                  ) : (
-                    <span className="text-bone-faint app-micro">{m.wf_not_deployed()}</span>
-                  )}
-                </Td>
-              ))}
+              <Td>
+                <PipelineStrip
+                  environments={environments}
+                  refs={refsBySlug[wf.slug] ?? []}
+                />
+              </Td>
               <Td className="text-right">
                 <span className="text-bone-dim">{count(wf.runs24h, locale)}</span>
                 {wf.failures24h > 0 && (

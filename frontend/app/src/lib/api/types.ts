@@ -7,7 +7,35 @@ export type Uuid = string;
 export type Hash = string;
 export type Iso = string;
 
-export type Environment = 'prod' | 'staging' | 'dev';
+/* An environment is whatever the customer named it. Seven is as valid as three,
+   so this is a slug rather than a closed union — the ordered list of what
+   exists lives in EnvironmentDef, configured per organisation. */
+export type Environment = string;
+
+export interface EnvironmentDef {
+  slug: Environment;
+  name: string;
+  /** Promotion order. Lower promotes into higher; draft is always 0. */
+  rank: number;
+  /**
+   * `draft` is the working copy in the editor — it holds no ref and is never
+   * promoted into. `protected` environments require a confirmation step.
+   */
+  kind: 'draft' | 'standard' | 'protected';
+  description: string;
+}
+
+/** What one environment currently points at, for one workflow. */
+export interface WorkflowRef {
+  env: Environment;
+  /** Null when nothing has ever been promoted here. */
+  hash: Hash | null;
+  previousHash: Hash | null;
+  updatedBy: string | null;
+  updatedAt: Iso | null;
+  /** How many promotions this environment is behind the newest definition. */
+  behind: number;
+}
 
 export type RunState =
   | 'pending'

@@ -29,7 +29,35 @@ A cargo workspace plus one pnpm app. CI runs `cargo build/test/clippy/fmt` and `
 | **BLAKE3** | Fast, modern hash for the chain. **SHA-256** computed alongside for export manifests because auditor tooling expects it. |
 | **argon2** | API token hashing. |
 | **AES-256-GCM** | Envelope encryption for BYOK credentials and workspace secrets: master key from env/file → per-tenant data key → per-secret ciphertext. |
-| **rquickjs** | Embedded JS for transform nodes with hard CPU, memory and wall-clock limits and no network or filesystem. Chosen over a WASM runtime because customer-authored transforms are written in JS, and the interpreter's interrupt handler gives a clean CPU bound. |
+| **rquickjs** | Embedded JS for code nodes with hard CPU, memory and wall-clock limits and no network or filesystem. The interpreter's interrupt handler is what gives a clean CPU bound rather than a hung worker. |
+| **wasmtime + CPython/WASI** | The Python runtime for code nodes. Fuel metering and epoch interruption give the same hard CPU bound the JS interpreter gets, and the WASI sandbox denies network and filesystem by construction rather than by policy. |
+
+### Two languages, one sandbox contract
+
+Customers write transforms in the language their team already uses, so code
+nodes support **both JavaScript and Python**. That is two interpreters, which is
+a real cost, so it is paid once and behind one boundary:
+
+```rust
+trait Sandbox {
+    fn eval(&self, source: &str, input: Value, limits: Limits) -> Result<Value, SandboxError>;
+}
+```
+
+Both implementations satisfy the same contract — identical limit semantics
+(CPU, memory, wall clock), identical `SandboxError` variants, identical denylist
+redaction of resolved secrets, and identical events emitted. A code node's
+`language` key selects the implementation and changes nothing else, which is
+what keeps the event log uniform across the two.
+
+Neither runtime gets network or filesystem access. Anything a transform needs
+from outside comes in as its input and leaves as its output, so every external
+call remains a node with its own recorded request and response.
+
+Python is the heavier of the two — a CPython build on WASI is measured in
+megabytes and takes longer to instantiate than a QuickJS context. It is
+instantiated lazily and pooled per worker; a workflow with no Python node never
+pays for it.
 
 ## Data
 
@@ -50,7 +78,7 @@ If event-log aggregation in Postgres starts to hurt, that is the signal to add a
 | Choice | Why |
 |---|---|
 | **TanStack Start** | SSR React with typed routing and server functions; one deployable app rather than a separate SPA plus BFF. |
-| **better-auth** | Email+password and Google, organisation-centric with invitations. Session maps to `app.tenant_id`. Cheaper than running our own session layer, and self-hostable. |
+| **WorkOS AuthKit** | Email+password and Google, organisation-centric with invitations, and OIDC single sign-on without building a second integration for it later. Session maps to `app.tenant_id`. Cheaper than running our own session layer; the trade against a self-hostable option is that self-hosted deployments need their own identity path. |
 | **@xyflow/react** | The visual workflow editor (post-launch). Custom nodes styled by the design system; saving goes through the same definition endpoints as the CLI. |
 
 The UI is not privileged: it holds no write path the API does not expose. Ink-and-copper theme, ledger-style tables — the visual language is meant to read as a record, not a dashboard.
@@ -81,5 +109,5 @@ The UI is not privileged: it holds no write path the API does not expose. Ink-an
 | An ORM | RLS, partitioning and the append-only grant are clearer as SQL. |
 | Temporal / durable-execution frameworks | The event log already *is* the durability story; an external orchestrator would duplicate it and own state we need to hash. |
 | A vector database | Nothing in the launch scope retrieves by embedding. Add when a feature needs it. |
-| WASM sandbox | rquickjs matches the language customers write transforms in; revisit if untrusted non-JS code becomes a requirement. |
+| A single interpreter for both languages | Considered and rejected. Running JS on the Python runtime or the reverse means a transpilation layer in the trust boundary, and the whole point of the sandbox is that it is small enough to reason about. Two interpreters behind one `Sandbox` trait is the cheaper honesty. |
 | SAML | OIDC covers Entra/Google/Okta. SAML via WorkOS only if a signed deal requires it. |

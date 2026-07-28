@@ -17,7 +17,7 @@ These are the decisions that are not retrofittable (`CORE` in the backlog). Ever
 ```
                     ┌──────────────┐
    browser ───────► │  app/        │  TanStack Start (SSR + UI)
-                    │  better-auth │
+                    │  AuthKit     │
                     └──────┬───────┘
                            │  HTTP /v1 (Bearer token, scoped)
    trazium CLI ────────────┤

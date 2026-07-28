@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
-import { listRuns, listWorkflows } from '#/lib/api/client'
+import { listEnvironments, listRuns, listWorkflows } from '#/lib/api/client'
 import { RunsTable } from '#/components/runs-table'
 import { Btn, Empty, PageHeader, Select } from '#/components/ui'
 import { count } from '#/lib/format'
@@ -44,12 +44,13 @@ export const Route = createFileRoute('/runs/')({
       search: deps.q,
     }),
     workflows: await listWorkflows(),
+    environments: await listEnvironments(),
   }),
   component: Runs,
 })
 
 function Runs() {
-  const { runs, workflows } = Route.useLoaderData()
+  const { runs, workflows, environments } = Route.useLoaderData()
   const search = Route.useSearch()
   const navigate = useNavigate({ from: Route.fullPath })
   const locale = getLocale()
@@ -98,10 +99,14 @@ function Runs() {
           onChange={(e) => set({ env: e.target.value === 'all' ? undefined : e.target.value })}
           aria-label={m.common_environment()}
         >
-          <option value="all">{m.common_environment()} · {m.common_all()}</option>
-          <option value="prod">prod</option>
-          <option value="staging">staging</option>
-          <option value="dev">dev</option>
+          <option value="all">{m.env_all()}</option>
+          {environments
+            .filter((e) => e.kind !== 'draft')
+            .map((e) => (
+              <option key={e.slug} value={e.slug}>
+                {e.name}
+              </option>
+            ))}
         </Select>
 
         <Select

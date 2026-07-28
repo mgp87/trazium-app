@@ -13,13 +13,20 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { AlertTriangle, ArrowLeft, Check, Plus, UploadCloud } from 'lucide-react'
-import { getWorkflow, getDefinitionDraft, listSecrets } from '#/lib/api/client'
+import {
+  getWorkflow,
+  getDefinitionDraft,
+  listSecrets,
+  listEnvironments,
+  listRefs,
+} from '#/lib/api/client'
 import { hashDefinition, toYaml, validate } from '#/lib/canon'
 import { nodeTypes, type DefNodeData } from '#/components/flow/nodes'
 import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
 import { Inspector } from '#/components/flow/inspector'
 import { defaultConfig } from '#/components/flow/node-kinds'
 import { Btn, Stamp } from '#/components/ui'
+import { EnvironmentPipeline } from '#/components/environment-pipeline'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
@@ -29,6 +36,8 @@ export const Route = createFileRoute('/workflows/$slug')({
     workflow: await getWorkflow(params.slug),
     draft: await getDefinitionDraft(),
     secrets: (await listSecrets()).map((s) => s.name),
+    environments: await listEnvironments(),
+    refs: await listRefs(params.slug),
   }),
   component: Editor,
 })
@@ -46,10 +55,10 @@ const PROBLEM_TEXT = {
 }
 
 function Editor() {
-  const { workflow, draft, secrets } = Route.useLoaderData()
+  const { workflow, draft, secrets, environments, refs } = Route.useLoaderData()
   const [def, setDef] = useState<WorkflowDefinition>(draft)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [pane, setPane] = useState<'inspector' | 'yaml'>('inspector')
+  const [pane, setPane] = useState<'inspector' | 'yaml' | 'pipeline'>('inspector')
   const [dirty, setDirty] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const canvas = useRef<HTMLDivElement>(null)
@@ -323,6 +332,7 @@ function Editor() {
               [
                 ['inspector', m.editor_inspector()],
                 ['yaml', m.editor_yaml()],
+                ['pipeline', m.env_pipeline()],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -378,7 +388,7 @@ function Editor() {
                   onDelete={deleteNode}
                 />
               </>
-            ) : (
+            ) : pane === 'yaml' ? (
               <div>
                 <p className="app-micro text-bone-faint px-4 py-3 border-b border-rule">
                   {m.editor_hash_live()}
@@ -387,6 +397,13 @@ function Editor() {
                   {yaml}
                 </pre>
               </div>
+            ) : (
+              <EnvironmentPipeline
+                environments={environments}
+                refs={refs}
+                draftHash={hash}
+                dirty={dirty}
+              />
             )}
           </div>
         </aside>

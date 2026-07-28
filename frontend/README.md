@@ -153,5 +153,5 @@ sold as shipping — keep that split in step as milestones land.
   Python option in the code node has no runtime yet. Everything beyond the
   documented set is marked **Planned** on the public pages; keep that in step as
   the backend lands.
-- `docs/tech_stack.md` still names better-auth. The application is built on
-  WorkOS AuthKit — the doc needs correcting.
+- `docs/backlog.md` still names better-auth in the M5 entry; the decision is
+  WorkOS AuthKit and `docs/tech_stack.md` reflects it.

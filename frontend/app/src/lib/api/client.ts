@@ -10,6 +10,8 @@
 import * as fx from './fixtures';
 import type {
   ApiToken,
+  EnvironmentDef,
+  WorkflowRef,
   Approval,
   Definition,
   Member,
@@ -55,6 +57,13 @@ export const getOverview = (): Promise<OverviewStats> => resolve(fx.overview());
 
 /** GET /v1/overview/activity */
 export const getActivity = () => resolve(fx.activity());
+
+/** GET /v1/environments — the organisation's ordered pipeline. */
+export const listEnvironments = (): Promise<EnvironmentDef[]> => resolve(fx.ENVIRONMENTS);
+
+/** GET /v1/workflows/:slug/refs — every stage, including the empty ones. */
+export const listRefs = (slug: string): Promise<WorkflowRef[]> =>
+  resolve(fx.refsFor(slug));
 
 /** GET /v1/workflows */
 export const listWorkflows = (): Promise<Workflow[]> => resolve(fx.WORKFLOWS);

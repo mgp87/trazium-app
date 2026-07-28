@@ -8,6 +8,8 @@
 
 import type {
   ApiToken,
+  EnvironmentDef,
+  WorkflowRef,
   Approval,
   Definition,
   Environment,
@@ -130,6 +132,23 @@ export const TOKENS: ApiToken[] = [
   },
 ];
 
+/* ---------------------------------------------------------- environments */
+
+/* Deliberately seven, and deliberately not the obvious three: everything that
+   renders these has to survive a customer whose pipeline is longer than ours. */
+export const ENVIRONMENTS: EnvironmentDef[] = [
+  { slug: 'draft', name: 'Draft', rank: 0, kind: 'draft', description: 'The working copy in the editor. Holds no pointer.' },
+  { slug: 'dev', name: 'Development', rank: 1, kind: 'standard', description: 'Whatever is being worked on.' },
+  { slug: 'qa', name: 'QA', rank: 2, kind: 'standard', description: 'Automated suites run here.' },
+  { slug: 'staging', name: 'Staging', rank: 3, kind: 'standard', description: 'Production-shaped data, production-shaped limits.' },
+  { slug: 'uat', name: 'UAT', rank: 4, kind: 'standard', description: 'Where the business signs off.' },
+  { slug: 'preprod', name: 'Pre-production', rank: 5, kind: 'protected', description: 'Final rehearsal. Promotion requires confirmation.' },
+  { slug: 'prod', name: 'Production', rank: 6, kind: 'protected', description: 'Live. Promotion requires confirmation.' },
+];
+
+/** Promotable environments, in order. Draft is the source, never a target. */
+export const PIPELINE = ENVIRONMENTS.filter((e) => e.kind !== 'draft');
+
 /* ------------------------------------------------------------- workflows */
 
 type WfSeed = {
@@ -148,7 +167,7 @@ const WF_SEEDS: WfSeed[] = [
     name: 'Recruiting screen',
     description: 'Scores an inbound application against the role brief, then parks for a recruiter decision.',
     trigger: 'webhook',
-    envs: ['prod', 'staging'],
+    envs: ['dev', 'qa', 'staging', 'uat', 'preprod', 'prod'],
     runs: 148,
     fails: 3,
   },
@@ -157,7 +176,7 @@ const WF_SEEDS: WfSeed[] = [
     name: 'Invoice triage',
     description: 'Extracts totals and counterparties from supplier PDFs and files them into the ledger sheet.',
     trigger: 'cron',
-    envs: ['prod'],
+    envs: ['dev', 'qa', 'staging', 'prod'],
     runs: 96,
     fails: 1,
   },
@@ -166,7 +185,7 @@ const WF_SEEDS: WfSeed[] = [
     name: 'Support escalation',
     description: 'Classifies inbound tickets and escalates anything matching the regulated-customer policy.',
     trigger: 'webhook',
-    envs: ['prod', 'staging', 'dev'],
+    envs: ['dev', 'qa', 'staging', 'uat', 'preprod', 'prod'],
     runs: 212,
     fails: 7,
   },
@@ -175,7 +194,7 @@ const WF_SEEDS: WfSeed[] = [
     name: 'Contract review',
     description: 'Agent loop over a clause library; every recommendation requires counsel approval before it lands.',
     trigger: 'manual',
-    envs: ['staging'],
+    envs: ['dev', 'qa', 'staging'],
     runs: 24,
     fails: 0,
   },
@@ -184,7 +203,7 @@ const WF_SEEDS: WfSeed[] = [
     name: 'KYC refresh',
     description: 'Periodic re-verification of counterparty records against the sanctions feed.',
     trigger: 'cron',
-    envs: ['prod'],
+    envs: ['dev', 'qa', 'staging', 'uat', 'prod'],
     runs: 61,
     fails: 2,
   },
@@ -231,6 +250,46 @@ export const DEFINITIONS: Definition[] = WF_SEEDS.flatMap((w) => {
     nodeCount: int(r, 4, 9),
   }));
 });
+
+/** The full pipeline for one workflow: every stage, whether or not it holds a
+    pointer, so the UI can show the gaps rather than hiding them. */
+export function refsFor(workflowSlug: string): WorkflowRef[] {
+  const seed = WF_SEEDS.find((w) => w.slug === workflowSlug);
+  const r = rng(`refs${workflowSlug}`);
+  const deployed = new Set(seed?.envs ?? []);
+
+  /* The newest definition sits at the lowest deployed rank; everything above
+     it is that many promotions behind. */
+  const ranks = PIPELINE.filter((e) => deployed.has(e.slug)).map((e) => e.rank);
+  const newestRank = ranks.length ? Math.min(...ranks) : Number.POSITIVE_INFINITY;
+
+  return PIPELINE.map((env) => {
+    if (!deployed.has(env.slug)) {
+      return {
+        env: env.slug,
+        hash: null,
+        previousHash: null,
+        updatedBy: null,
+        updatedAt: null,
+        behind: 0,
+      };
+    }
+    const behind = Math.max(
+      0,
+      PIPELINE.filter(
+        (e) => deployed.has(e.slug) && e.rank >= newestRank && e.rank < env.rank,
+      ).length,
+    );
+    return {
+      env: env.slug,
+      hash: fakeHash(`${workflowSlug}:${env.slug}`),
+      previousHash: behind > 0 ? fakeHash(`${workflowSlug}:${env.slug}:prev`) : null,
+      updatedBy: pick(r, ['m.giron', 'p.raman', 'd.okoye', 't.lindqvist']),
+      updatedAt: iso(int(r, 1, 30) * DAY),
+      behind,
+    };
+  });
+}
 
 /* ------------------------------------------------------------------ runs */
 

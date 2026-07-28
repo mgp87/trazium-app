@@ -1,0 +1,245 @@
+---
+import { t, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+}
+const { lang } = Astro.props;
+const c = t(lang);
+const siteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
+---
+
+<div class="record erase" id="erase" data-locale={lang}>
+	<div class="record-meta"><span>{c.erasure.title}</span></div>
+
+	<div class="record-body">
+		<p class="prose erase-lede">{c.erasure.lede}</p>
+
+		<form class="erase-form" novalidate>
+			<label class="field">
+				<span class="label field-label">{c.erasure.email}</span>
+				<input type="email" name="email" required autocomplete="email" placeholder={c.erasure.emailPh} />
+			</label>
+
+			<fieldset class="scope">
+				<legend class="label field-label">{c.erasure.scopeLabel}</legend>
+				<label class="radio">
+					<input type="radio" name="scope" value="marketing" checked />
+					<span>{c.erasure.scopeMarketing}</span>
+				</label>
+				<label class="radio">
+					<input type="radio" name="scope" value="account" />
+					<span>{c.erasure.scopeAccount}</span>
+				</label>
+			</fieldset>
+
+			<label class="field">
+				<span class="label field-label">{c.erasure.detail}</span>
+				<textarea name="detail" rows="2" placeholder={c.erasure.detailPh}></textarea>
+			</label>
+
+			<label class="consent">
+				<input type="checkbox" name="confirm" required />
+				<span class="data">{c.erasure.confirm}</span>
+			</label>
+
+			{siteKey && <div class="cf-turnstile" data-sitekey={siteKey} data-theme="dark"></div>}
+
+			<p class="data erase-error" role="alert" hidden></p>
+
+			<button type="submit" class="btn btn-primary erase-submit">{c.erasure.submit}</button>
+			<p class="data erase-note">{c.erasure.note}</p>
+		</form>
+
+		<div class="erase-success" hidden>
+			<p class="label success-title">✓ {c.erasure.successTitle}</p>
+			<p class="prose">{c.erasure.successBody}</p>
+		</div>
+	</div>
+</div>
+
+<script
+	define:vars={{
+		msgs: {
+			submitting: c.erasure.submitting,
+			submit: c.erasure.submit,
+			email: c.erasure.errEmail,
+			confirm: c.erasure.errConfirm,
+			generic: c.erasure.errGeneric,
+		},
+	}}
+>
+	const card = document.querySelector('.erase');
+	if (card) {
+		const form = card.querySelector('form');
+		const button = card.querySelector('.erase-submit');
+		const error = card.querySelector('.erase-error');
+		const success = card.querySelector('.erase-success');
+		const locale = card.dataset.locale === 'es' ? 'es' : 'en';
+
+		const fail = (message) => {
+			error.textContent = message;
+			error.hidden = false;
+			button.disabled = false;
+			button.textContent = msgs.submit;
+		};
+
+		form.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			error.hidden = true;
+
+			const data = new FormData(form);
+			const email = String(data.get('email') ?? '').trim();
+			const confirm = data.get('confirm') === 'on';
+
+			if (!/^[^\s@]+@[^\s@,]+\.[^\s@,]{2,}$/.test(email)) return fail(msgs.email);
+			if (!confirm) return fail(msgs.confirm);
+
+			button.disabled = true;
+			button.textContent = msgs.submitting;
+
+			try {
+				const response = await fetch('/api/erasure', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						email,
+						scope: String(data.get('scope') ?? 'marketing'),
+						detail: String(data.get('detail') ?? ''),
+						confirm,
+						locale,
+						turnstile: String(data.get('cf-turnstile-response') ?? ''),
+					}),
+				});
+				const result = await response.json();
+				if (!response.ok || !result.ok) {
+					return fail(result.error === 'email' ? msgs.email : msgs.generic);
+				}
+				form.hidden = true;
+				success.hidden = false;
+			} catch {
+				fail(msgs.generic);
+			}
+		});
+	}
+</script>
+
+<style>
+	.erase {
+		margin-top: clamp(32px, 5vw, 56px);
+		max-width: 34rem;
+	}
+
+	.erase-lede {
+		color: var(--bone-dim);
+	}
+
+	.erase-form {
+		margin-top: 22px;
+		display: grid;
+		gap: 18px;
+	}
+
+	.field {
+		display: block;
+	}
+
+	.field-label {
+		color: var(--bone-faint);
+		display: block;
+	}
+
+	.field input,
+	.field textarea {
+		margin-top: 8px;
+		width: 100%;
+		background: transparent;
+		color: var(--bone);
+		border: 0;
+		border-bottom: 1px solid var(--rule);
+		padding: 10px 0;
+		font-family: var(--font-sans);
+		font-size: 1rem;
+		resize: vertical;
+		transition: border-color 180ms var(--ease-verify);
+	}
+
+	.field input::placeholder,
+	.field textarea::placeholder {
+		color: var(--bone-faint);
+	}
+
+	.field input:focus-visible,
+	.field textarea:focus-visible {
+		outline: 2px solid var(--copper);
+		outline-offset: 2px;
+		border-bottom-color: var(--copper);
+	}
+
+	.scope {
+		border: 0;
+		padding: 0;
+		margin: 0;
+	}
+
+	.radio {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		margin-top: 10px;
+		color: var(--bone-dim);
+		cursor: pointer;
+	}
+
+	.radio input {
+		margin-top: 3px;
+		width: 16px;
+		height: 16px;
+		accent-color: var(--copper);
+		flex: none;
+	}
+
+	.consent {
+		display: flex;
+		align-items: flex-start;
+		gap: 12px;
+		cursor: pointer;
+		color: var(--bone-dim);
+	}
+
+	.consent input {
+		margin-top: 3px;
+		width: 18px;
+		height: 18px;
+		accent-color: var(--copper);
+		flex: none;
+	}
+
+	.erase-error {
+		color: var(--vermillion);
+		border-left: 1px solid var(--vermillion);
+		padding-left: 14px;
+	}
+
+	.erase-submit {
+		justify-self: start;
+		cursor: pointer;
+	}
+
+	.erase-note {
+		color: var(--bone-faint);
+		max-width: 56ch;
+	}
+
+	.success-title {
+		color: var(--verdigris);
+		margin-bottom: 12px;
+	}
+
+	@media (max-width: 560px) {
+		.erase-submit {
+			justify-self: stretch;
+			text-align: center;
+		}
+	}
+</style>

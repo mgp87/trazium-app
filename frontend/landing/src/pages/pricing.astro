@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+import PricingPage from '../components/PricingPage.astro';
+import { TIERS } from '../data/pricing';
+import { t } from '../i18n';
+
+const lang = 'en' as const;
+const c = t(lang);
+
+const jsonLd = [
+	{
+		'@type': 'AggregateOffer',
+		priceCurrency: 'EUR',
+		lowPrice: String(TIERS[0].monthly),
+		offerCount: String(TIERS.length),
+		url: 'https://trazium.ai/pricing',
+	},
+	{
+		'@type': 'FAQPage',
+		mainEntity: c.pricing.faqs.map((f) => ({
+			'@type': 'Question',
+			name: f.q,
+			acceptedAnswer: { '@type': 'Answer', text: f.a },
+		})),
+	},
+];
+---
+
+<Base
+	lang={lang}
+	title={`${c.pricing.title} — Trazium`}
+	description={c.pricing.lede}
+	canonicalPath="/pricing"
+	jsonLd={jsonLd}
+	altPath="/es/pricing"
+>
+	<PricingPage lang={lang} />
+</Base>

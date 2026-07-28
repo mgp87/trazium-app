@@ -1,0 +1,232 @@
+---
+import { t, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+}
+const { lang } = Astro.props;
+const c = t(lang);
+const siteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY;
+---
+
+<div class="record form-card" data-locale={lang}>
+	<div class="record-meta">
+		<span>{c.checklist.formTitle}</span>
+	</div>
+
+	<div class="record-body">
+		<p class="data form-sub">{c.checklist.formSubtitle}</p>
+
+		<form class="form" novalidate>
+			<label class="field">
+				<span class="label field-label">{c.checklist.email}</span>
+				<input
+					type="email"
+					name="email"
+					required
+					autocomplete="email"
+					inputmode="email"
+					placeholder={c.checklist.emailPh}
+				/>
+			</label>
+
+			<label class="field">
+				<span class="label field-label">{c.checklist.role}</span>
+				<input type="text" name="role" autocomplete="organization" placeholder={c.checklist.rolePh} />
+			</label>
+
+			<label class="consent">
+				<input type="checkbox" name="consent" required />
+				<span class="data">{c.checklist.consent}</span>
+			</label>
+
+			{siteKey && <div class="cf-turnstile" data-sitekey={siteKey} data-theme="dark"></div>}
+
+			<p class="data form-error" role="alert" hidden></p>
+
+			<button type="submit" class="btn btn-primary form-submit">{c.checklist.submit}</button>
+
+			<p class="data form-privacy">{c.checklist.privacy}</p>
+		</form>
+
+		<div class="form-success" hidden>
+			<p class="label success-title">✓ {c.checklist.successTitle}</p>
+			<p class="prose success-body">{c.checklist.successBody}</p>
+			<a class="btn btn-ghost success-open" href="#" target="_blank" rel="noopener">
+				{c.checklist.open} →
+			</a>
+		</div>
+	</div>
+</div>
+
+{siteKey && <script is:inline async src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>}
+
+<script
+	define:vars={{
+		msgs: {
+			submitting: c.checklist.submitting,
+			submit: c.checklist.submit,
+			email: c.checklist.errEmail,
+			consent: c.checklist.errConsent,
+			generic: c.checklist.errGeneric,
+		},
+	}}
+>
+	const card = document.querySelector('.form-card');
+	if (card) {
+		const form = card.querySelector('form');
+		const button = card.querySelector('.form-submit');
+		const error = card.querySelector('.form-error');
+		const success = card.querySelector('.form-success');
+		const openLink = card.querySelector('.success-open');
+		const locale = card.dataset.locale === 'es' ? 'es' : 'en';
+
+		const fail = (message) => {
+			error.textContent = message;
+			error.hidden = false;
+			button.disabled = false;
+			button.textContent = msgs.submit;
+		};
+
+		form.addEventListener('submit', async (event) => {
+			event.preventDefault();
+			error.hidden = true;
+
+			const data = new FormData(form);
+			const email = String(data.get('email') ?? '').trim();
+			const consent = data.get('consent') === 'on';
+
+			if (!/^[^\s@]+@[^\s@,]+\.[^\s@,]{2,}$/.test(email)) return fail(msgs.email);
+			if (!consent) return fail(msgs.consent);
+
+			button.disabled = true;
+			button.textContent = msgs.submitting;
+
+			try {
+				const response = await fetch('/api/checklist', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({
+						email,
+						role: String(data.get('role') ?? ''),
+						consent,
+						locale,
+						turnstile: String(data.get('cf-turnstile-response') ?? ''),
+					}),
+				});
+				const result = await response.json();
+				if (!response.ok || !result.ok) {
+					return fail(result.error === 'email' ? msgs.email : result.error === 'consent' ? msgs.consent : msgs.generic);
+				}
+
+				// Open before swapping the view: this is still inside the user gesture.
+				window.open(result.url, '_blank', 'noopener');
+				openLink.href = result.url;
+				form.hidden = true;
+				success.hidden = false;
+			} catch {
+				fail(msgs.generic);
+			}
+		});
+	}
+</script>
+
+<style>
+	.form-card {
+		max-width: 34rem;
+	}
+
+	.form-sub {
+		color: var(--bone-dim);
+		max-width: 52ch;
+	}
+
+	.form {
+		margin-top: 24px;
+		display: grid;
+		gap: 20px;
+	}
+
+	.field {
+		display: block;
+	}
+
+	.field-label {
+		color: var(--bone-faint);
+		display: block;
+	}
+
+	.field input {
+		margin-top: 8px;
+		width: 100%;
+		background: transparent;
+		color: var(--bone);
+		border: 0;
+		border-bottom: 1px solid var(--rule);
+		padding: 10px 0;
+		font-family: var(--font-sans);
+		font-size: 1rem; /* 16px keeps iOS from zooming the viewport on focus */
+		transition: border-color 180ms var(--ease-verify);
+	}
+
+	.field input::placeholder {
+		color: var(--bone-faint);
+	}
+
+	.field input:focus-visible {
+		outline: 2px solid var(--copper);
+		outline-offset: 2px;
+		border-bottom-color: var(--copper);
+	}
+
+	.consent {
+		display: flex;
+		align-items: flex-start;
+		gap: 12px;
+		cursor: pointer;
+		color: var(--bone-dim);
+	}
+
+	.consent input {
+		margin-top: 3px;
+		width: 18px;
+		height: 18px;
+		accent-color: var(--copper);
+		flex: none;
+	}
+
+	.form-error {
+		color: var(--vermillion);
+		border-left: 1px solid var(--vermillion);
+		padding-left: 14px;
+	}
+
+	.form-submit {
+		justify-self: start;
+		cursor: pointer;
+	}
+
+	@media (max-width: 560px) {
+		.form-submit {
+			justify-self: stretch;
+			text-align: center;
+		}
+	}
+
+	.form-privacy {
+		color: var(--bone-faint);
+		max-width: 56ch;
+	}
+
+	.success-title {
+		color: var(--verdigris);
+	}
+
+	.success-body {
+		margin-top: 14px;
+	}
+
+	.success-open {
+		margin-top: 22px;
+	}
+</style>

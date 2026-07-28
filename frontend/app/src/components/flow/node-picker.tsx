@@ -1,0 +1,283 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Search, X } from 'lucide-react'
+import { cn } from '#/lib/utils'
+import { m } from '#/paraglide/messages'
+import type { NodeKind } from '#/lib/api/types'
+import { FAMILIES, FAMILY_LABEL, FAMILY_TEXT, KINDS, searchKinds, type KindSpec } from './node-kinds'
+
+/* One picker, two placements: docked in the editor rail and, on ⌘K or a
+   dangling connection, raised into a focused overlay. Finding a node is the
+   thing this editor does most, so it is search-first and fully keyboard-driven
+   — the grouped list is what you get before you have typed anything. */
+export function NodePicker({
+  onPick,
+  autoFocus = false,
+  onDismiss,
+  className,
+}: {
+  onPick: (kind: NodeKind) => void
+  autoFocus?: boolean
+  onDismiss?: () => void
+  className?: string
+}) {
+  const [query, setQuery] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listId = useId()
+  const optionId = (index: number) => `${listId}-opt-${index}`
+
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus()
+  }, [autoFocus])
+
+  const results = useMemo(() => searchKinds(query), [query])
+  const searching = query.trim().length > 0
+
+  // Flat order drives the keyboard cursor in both grouped and ranked modes.
+  const flat: KindSpec[] = useMemo(
+    () =>
+      searching
+        ? results
+        : FAMILIES.flatMap((f) => KINDS.filter((k) => k.family === f)),
+    [searching, results],
+  )
+
+  useEffect(() => setCursor(0), [query])
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-index="${cursor}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [cursor])
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setCursor((c) => Math.min(c + 1, flat.length - 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setCursor((c) => Math.max(c - 1, 0))
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      const spec = flat[cursor]
+      if (spec) onPick(spec.kind)
+    } else if (e.key === 'Escape') {
+      onDismiss?.()
+    }
+  }
+
+  const indexOf = (spec: KindSpec) => flat.indexOf(spec)
+
+  return (
+    <div className={cn('flex flex-col min-h-0', className)} onKeyDown={onKeyDown}>
+      <div className="shrink-0 border-b border-rule">
+        <div className="flex items-center gap-2 px-4 py-3">
+          <Search className="size-4 text-bone-faint shrink-0" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={m.editor_search()}
+            aria-label={m.editor_search()}
+            spellCheck={false}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={flat[cursor] ? optionId(cursor) : undefined}
+            className="w-full bg-transparent text-bone placeholder:text-bone-faint focus:outline-none"
+          />
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label={m.common_close()}
+              className="text-bone-faint hover:text-copper transition-colors"
+            >
+              <X className="size-4" />
+            </button>
+          )}
+        </div>
+        <p className="app-micro text-bone-faint px-4 pb-2.5">{m.editor_search_hint()}</p>
+        <p className="sr-only" role="status" aria-live="polite">
+          {m.editor_result_count({ count: String(flat.length) })}
+        </p>
+      </div>
+
+      <div ref={listRef} id={listId} role="listbox" className="flex-1 overflow-y-auto min-h-0">
+        {flat.length === 0 ? (
+          <div className="px-4 py-10 text-center">
+            <p className="text-bone">{m.editor_no_results()}</p>
+            <p className="app-micro text-bone-faint mt-2 max-w-[38ch] mx-auto">
+              {m.editor_no_results_hint()}
+            </p>
+          </div>
+        ) : searching ? (
+          <ul role="none">
+            {results.map((spec) => (
+              <Row
+                key={spec.kind}
+                spec={spec}
+                index={indexOf(spec)}
+                active={indexOf(spec) === cursor}
+                onPick={onPick}
+                onHover={setCursor}
+                id={optionId(indexOf(spec))}
+              />
+            ))}
+          </ul>
+        ) : (
+          FAMILIES.map((family) => {
+            const items = KINDS.filter((k) => k.family === family)
+            if (items.length === 0) return null
+            return (
+              <div key={family} className="border-b border-rule last:border-b-0">
+                <p className={cn('app-label px-4 pt-3 pb-1.5', FAMILY_TEXT[family])}>
+                  {FAMILY_LABEL[family]()}
+                </p>
+                <ul role="none" className="pb-2">
+                  {items.map((spec) => (
+                    <Row
+                      key={spec.kind}
+                      spec={spec}
+                      index={indexOf(spec)}
+                      active={indexOf(spec) === cursor}
+                      onPick={onPick}
+                      onHover={setCursor}
+                      id={optionId(indexOf(spec))}
+                    />
+                  ))}
+                </ul>
+              </div>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Row({
+  spec,
+  index,
+  active,
+  onPick,
+  onHover,
+  id,
+}: {
+  spec: KindSpec
+  index: number
+  active: boolean
+  onPick: (k: NodeKind) => void
+  onHover: (i: number) => void
+  id: string
+}) {
+  const Icon = spec.icon
+  return (
+    <li role="none">
+      <button
+        type="button"
+        id={id}
+        role="option"
+        aria-selected={active}
+        /* Out of the tab order: the input owns focus and drives the cursor
+           through aria-activedescendant. 57 tabbable rows would otherwise walk
+           straight past the dialog into the page behind it. */
+        tabIndex={-1}
+        data-index={index}
+        onClick={() => onPick(spec.kind)}
+        onMouseEnter={() => onHover(index)}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/trazium', spec.kind)
+          e.dataTransfer.effectAllowed = 'copy'
+        }}
+        className={cn(
+          'w-full text-left px-4 py-2.5 flex items-start gap-3 transition-colors',
+          'cursor-grab active:cursor-grabbing',
+          active ? 'bg-copper/10 text-bone' : 'text-bone-dim hover:bg-rule/40',
+        )}
+      >
+        <Icon
+          className={cn('size-4 shrink-0 mt-0.5', active ? 'text-copper' : FAMILY_TEXT[spec.family])}
+          strokeWidth={1.7}
+        />
+        <span className="min-w-0">
+          <span className="block truncate">{spec.label()}</span>
+          <span className="app-micro text-bone-faint block leading-snug">{spec.blurb()}</span>
+        </span>
+      </button>
+    </li>
+  )
+}
+
+/** ⌘K overlay. Focus is trapped while it is open and restored when it closes. */
+export function NodePickerDialog({
+  open,
+  onPick,
+  onClose,
+}: {
+  open: boolean
+  onPick: (kind: NodeKind) => void
+  onClose: () => void
+}) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  const restoreTo = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    restoreTo.current = document.activeElement as HTMLElement | null
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return
+      const panel = panelRef.current
+      if (!panel) return
+      const focusable = panel.querySelectorAll<HTMLElement>(
+        'input, button:not([tabindex="-1"]), [href], select, textarea',
+      )
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      restoreTo.current?.focus()
+    }
+  }, [open])
+
+  if (!open) return null
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-ink-deep/80"
+      role="dialog"
+      aria-modal="true"
+      aria-label={m.editor_quick_add()}
+      onClick={onClose}
+    >
+      <div
+        ref={panelRef}
+        className="w-full max-w-lg max-h-[70dvh] bg-ink-raised border border-copper-deep flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <NodePicker
+          autoFocus
+          onDismiss={onClose}
+          onPick={(k) => {
+            onPick(k)
+            onClose()
+          }}
+        />
+      </div>
+    </div>
+  )
+}

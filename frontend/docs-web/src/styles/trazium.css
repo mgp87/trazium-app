@@ -1,0 +1,214 @@
+/* Trazium — ink-and-copper ledger system, mapped onto Starlight's tokens.
+   See /DESIGN.md at the repo root. Zero radius, zero shadow; rules and tonal
+   half-steps do all the separating. */
+
+:root {
+	--trz-ink: oklch(0.2 0.075 262);
+	--trz-ink-raised: oklch(0.23 0.072 262);
+	--trz-ink-deep: oklch(0.17 0.075 262);
+	--trz-rule: oklch(0.3 0.05 262);
+	--trz-copper: oklch(0.72 0.11 55);
+	--trz-copper-deep: oklch(0.5 0.1 52);
+	--trz-copper-bright: oklch(0.82 0.09 58);
+	--trz-verdigris: oklch(0.72 0.09 165);
+	--trz-vermillion: oklch(0.68 0.17 27);
+	--trz-bone: oklch(0.95 0.005 100);
+	--trz-bone-dim: oklch(0.74 0.03 255);
+	--trz-bone-faint: oklch(0.64 0.03 255);
+
+	--trz-sans: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--trz-mono: 'Spline Sans Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+	--sl-font: var(--trz-sans);
+	--sl-font-mono: var(--trz-mono);
+	--sl-content-width: 50rem;
+	--sl-nav-height: 3.75rem;
+	--sl-text-code: 0.8125rem;
+}
+
+/* Dark is canonical. */
+:root,
+:root[data-theme='dark'] {
+	--sl-color-accent-low: oklch(0.32 0.06 52);
+	--sl-color-accent: var(--trz-copper-deep);
+	--sl-color-accent-high: var(--trz-copper);
+	--sl-color-white: var(--trz-bone);
+	--sl-color-gray-1: var(--trz-bone);
+	--sl-color-gray-2: var(--trz-bone-dim);
+	--sl-color-gray-3: var(--trz-bone-faint);
+	--sl-color-gray-4: var(--trz-rule);
+	--sl-color-gray-5: oklch(0.26 0.06 262);
+	--sl-color-gray-6: var(--trz-ink-raised);
+	--sl-color-black: var(--trz-ink);
+	--sl-color-bg: var(--trz-ink);
+	--sl-color-bg-nav: var(--trz-ink-deep);
+	--sl-color-bg-sidebar: var(--trz-ink-deep);
+	--sl-color-bg-inline-code: var(--trz-ink-raised);
+	--sl-color-hairline: var(--trz-rule);
+	--sl-color-hairline-light: var(--trz-rule);
+	--sl-color-hairline-shade: var(--trz-rule);
+	--sl-color-text-accent: var(--trz-copper);
+	--sl-color-text-invert: var(--trz-ink-deep);
+	color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-low: oklch(0.93 0.02 70);
+	--sl-color-accent: oklch(0.53 0.11 50);
+	--sl-color-accent-high: oklch(0.42 0.1 50);
+	--sl-color-white: oklch(0.22 0.03 258);
+	--sl-color-gray-1: oklch(0.22 0.03 258);
+	--sl-color-gray-2: oklch(0.36 0.02 258);
+	--sl-color-gray-3: oklch(0.48 0.02 258);
+	--sl-color-gray-4: oklch(0.9 0.008 90);
+	--sl-color-gray-5: oklch(0.95 0.005 90);
+	--sl-color-gray-6: oklch(0.97 0.005 90);
+	--sl-color-black: oklch(0.98 0.005 90);
+	--sl-color-bg: oklch(0.98 0.005 90);
+	--sl-color-bg-nav: oklch(1 0 0);
+	--sl-color-bg-sidebar: oklch(1 0 0);
+	--sl-color-hairline: oklch(0.9 0.008 90);
+	--sl-color-text-accent: oklch(0.53 0.11 50);
+	--sl-color-text-invert: oklch(0.99 0.01 60);
+	color-scheme: light;
+}
+
+/* ------------------------------------------------------- the form language */
+
+/* The Zero Radius Rule holds here too. */
+:root {
+	--sl-border-radius: 0;
+}
+
+.card,
+.starlight-aside,
+site-search dialog,
+site-search button,
+.sl-markdown-content pre,
+.sl-markdown-content :not(pre) > code,
+.right-sidebar,
+kbd,
+button,
+input,
+select {
+	border-radius: 0 !important;
+}
+
+.sl-markdown-content pre {
+	border: 1px solid var(--sl-color-hairline);
+}
+
+.sl-markdown-content :not(pre) > code {
+	border: 1px solid var(--sl-color-hairline);
+	color: var(--trz-copper-bright);
+	padding: 0.15em 0.4em;
+	font-variant-numeric: tabular-nums slashed-zero;
+}
+
+[data-theme='light'] .sl-markdown-content :not(pre) > code {
+	color: oklch(0.42 0.1 50);
+}
+
+/* Headings sit closer to what follows than to what precedes them. */
+.sl-markdown-content :is(h2, h3, h4) {
+	margin-top: 2.4em;
+	margin-bottom: 0.7em;
+	letter-spacing: -0.015em;
+}
+
+.sl-markdown-content h2 {
+	padding-bottom: 0.4em;
+	border-bottom: 1px solid var(--sl-color-hairline);
+}
+
+/* Tables read as a register. */
+.sl-markdown-content table {
+	border-collapse: collapse;
+	font-variant-numeric: tabular-nums slashed-zero;
+}
+
+.sl-markdown-content :is(th, td) {
+	border: 0;
+	border-bottom: 1px solid var(--sl-color-hairline);
+	padding: 0.6rem 0.9rem;
+	text-align: left;
+	vertical-align: top;
+}
+
+.sl-markdown-content th {
+	font-family: var(--trz-mono);
+	font-size: 0.6875rem;
+	font-weight: 500;
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+	color: var(--sl-color-gray-3);
+	border-bottom-color: var(--trz-copper-deep);
+	white-space: nowrap;
+}
+
+/* Asides are ruled, never tinted blobs. */
+.starlight-aside {
+	border: 0;
+	border-left: 1px solid var(--trz-copper-deep);
+	background: transparent;
+	padding-left: 1.1rem;
+}
+
+.starlight-aside--caution,
+.starlight-aside--danger {
+	border-left-color: var(--trz-vermillion);
+}
+
+.starlight-aside--tip {
+	border-left-color: var(--trz-verdigris);
+}
+
+.starlight-aside__title {
+	font-family: var(--trz-mono);
+	font-size: 0.6875rem;
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+}
+
+/* Site title and nav. */
+.site-title {
+	font-weight: 800;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	font-size: 0.9375rem;
+	font-variation-settings: 'wdth' 118;
+}
+
+header.header {
+	border-bottom: 1px solid var(--sl-color-hairline);
+}
+
+/* Sidebar entries: the active one is marked with a copper fill, not a pill. */
+.sidebar-content a[aria-current='page'] {
+	background: transparent;
+	color: var(--trz-copper);
+	position: relative;
+}
+
+.sidebar-content a[aria-current='page']::before {
+	content: '';
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: -1rem;
+	width: 2px;
+	background: var(--trz-copper);
+}
+
+.sidebar-content summary,
+.sidebar-content .large {
+	font-family: var(--trz-mono);
+	font-size: 0.6875rem;
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+	color: var(--sl-color-gray-3);
+}
+
+/* No shadows anywhere. */
+* {
+	box-shadow: none !important;
+}

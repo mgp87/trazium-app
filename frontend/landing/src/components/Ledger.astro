@@ -1,0 +1,75 @@
+---
+import type { LedgerRow } from '../data/run';
+import { t, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+	rows: LedgerRow[];
+	/** Show the recomputed hash under a divergent row's stored hash. */
+	showRecomputed?: boolean;
+}
+const { lang, rows, showRecomputed = true } = Astro.props;
+const c = t(lang);
+---
+
+<table class="ledger">
+	<caption class="visually-hidden">{c.ledger.caption}</caption>
+	<thead>
+		<tr>
+			<th scope="col" class="col-seq">{c.ledger.seq}</th>
+			<th scope="col">{c.ledger.event}</th>
+			<th scope="col" class="col-actor">{c.ledger.actor}</th>
+			<th scope="col" class="col-prev">{c.ledger.prev}</th>
+			<th scope="col" class="col-hash">{c.ledger.hash}</th>
+			<th scope="col">{c.ledger.verdict}</th>
+		</tr>
+	</thead>
+	<tbody>
+		{
+			rows.map((row) => (
+				<tr data-state={row.state}>
+					<th scope="row" class="col-seq">
+						{row.seq}
+					</th>
+					<td>{row.type}</td>
+					<td class="col-actor">{row.actor}</td>
+					<td class="col-prev">{row.prev}</td>
+					<td class="col-hash">
+						{row.hash}
+						{showRecomputed && row.recomputed && (
+							<span class="hash-recomputed">
+								↳ {c.ledger.recomputed} {row.recomputed}
+							</span>
+						)}
+					</td>
+					<td>
+						{row.state === 'diverged' ? (
+							<span class="verdict-bad">✖ {c.ledger.mismatch}</span>
+						) : (
+							<span class="verdict-ok">✓ {c.ledger.ok}</span>
+						)}
+					</td>
+				</tr>
+			))
+		}
+	</tbody>
+</table>
+
+<style>
+	.ledger th[scope='row'] {
+		font-weight: 400;
+		border-bottom: 1px solid var(--rule);
+		padding: 11px clamp(8px, 1.4vw, 18px);
+		text-align: left;
+		text-transform: none;
+		letter-spacing: 0;
+		font-size: 0.8125rem;
+		white-space: nowrap;
+		vertical-align: top;
+	}
+
+	.ledger tr[data-state='diverged'] th[scope='row'] {
+		background: var(--vermillion-wash);
+		border-bottom-color: var(--vermillion);
+	}
+</style>

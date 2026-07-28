@@ -1,0 +1,135 @@
+---
+interface Props {
+	/** The check name, exactly as verify prints it. */
+	name: string;
+	verdict: 'pass' | 'fail';
+	statement: string;
+	body: string;
+	note: string;
+	stamp: string;
+	/** Density and arrangement — consecutive stanzas must not repeat one. */
+	layout?: 'full' | 'split' | 'split-reverse' | 'narrow';
+	index: number;
+}
+const { name, verdict, statement, body, note, stamp, layout = 'full', index } = Astro.props;
+---
+
+<section class="stanza" data-verdict={verdict} data-layout={layout} aria-labelledby={`check-${index}`}>
+	<div class="shell">
+		<div class="stanza-head">
+			<p class="label stanza-name">
+				<span class="stanza-index">{String(index).padStart(2, '0')}</span>
+				{name}
+			</p>
+			<h2 class="headline stanza-statement" id={`check-${index}`}>{statement}</h2>
+			<span class={`stamp stanza-stamp ${verdict === 'fail' ? 'stamp-bad' : 'stamp-ok'}`}>
+				{verdict === 'fail' ? '✖' : '✓'}&nbsp;{stamp}
+			</span>
+		</div>
+
+		<div class="stanza-cols">
+			<div class="stanza-prose">
+				<p class="prose">{body}</p>
+				<p class="stanza-note data">{note}</p>
+			</div>
+			<div class="stanza-artifact">
+				<slot />
+			</div>
+		</div>
+	</div>
+</section>
+
+<style>
+	.stanza-head {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: start;
+		gap: 14px clamp(24px, 4vw, 64px);
+		margin-bottom: clamp(28px, 4vw, 48px);
+	}
+
+	.stanza-name {
+		grid-column: 1 / -1;
+		color: var(--copper);
+		display: flex;
+		gap: 14px;
+		align-items: baseline;
+	}
+
+	.stanza[data-verdict='fail'] .stanza-name {
+		color: var(--vermillion);
+	}
+
+	.stanza-index {
+		color: var(--bone-faint);
+	}
+
+	.stanza-statement {
+		max-width: 22ch;
+	}
+
+	.stanza-stamp {
+		justify-self: end;
+		align-self: center;
+	}
+
+	.stanza-cols {
+		display: grid;
+		gap: clamp(28px, 4vw, 56px);
+	}
+
+	.stanza-prose > .prose + .stanza-note {
+		margin-top: 22px;
+	}
+
+	.stanza-note {
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 18px;
+		max-width: 62ch;
+	}
+
+	.stanza[data-verdict='fail'] .stanza-note {
+		border-left-color: var(--vermillion);
+		color: var(--vermillion);
+		opacity: 0.86;
+	}
+
+	/* Density is set per stanza; a run of identical arrangements is the card
+	   grid wearing a new name. */
+	.stanza[data-layout='split'] .stanza-cols {
+		grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+		align-items: start;
+	}
+
+	.stanza[data-layout='split-reverse'] .stanza-cols {
+		grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+		align-items: start;
+	}
+
+	.stanza[data-layout='split-reverse'] .stanza-prose {
+		order: 2;
+	}
+
+	.stanza[data-layout='narrow'] .stanza-cols {
+		max-width: 78ch;
+	}
+
+	@media (max-width: 900px) {
+		.stanza[data-layout] .stanza-cols {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.stanza[data-layout='split-reverse'] .stanza-prose {
+			order: 0;
+		}
+		.stanza-head {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.stanza-stamp {
+			justify-self: start;
+		}
+		.stanza-statement {
+			max-width: 100%;
+		}
+	}
+</style>

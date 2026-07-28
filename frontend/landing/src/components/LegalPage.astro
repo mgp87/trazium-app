@@ -1,0 +1,155 @@
+---
+interface Props {
+	title: string;
+	updated: string;
+	lede: string;
+	/** Shown once at the top: this text has not been through counsel. */
+	reviewNotice: string;
+}
+const { title, updated, lede, reviewNotice } = Astro.props;
+---
+
+<section class="shell page">
+	<p class="label updated">{updated}</p>
+	<h1 class="display page-title">{title}</h1>
+	<p class="prose lede">{lede}</p>
+
+	<p class="data notice">{reviewNotice}</p>
+
+	<div class="legal">
+		<slot />
+	</div>
+
+	<slot name="after" />
+</section>
+
+<style>
+	.page {
+		padding-block: clamp(32px, 7vw, 88px) 0;
+	}
+
+	.updated {
+		color: var(--bone-faint);
+		padding-bottom: 16px;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.page-title {
+		margin-top: clamp(24px, 5vw, 44px);
+		max-width: 18ch;
+	}
+
+	.lede {
+		margin-top: clamp(20px, 3vw, 32px);
+		max-width: 60ch;
+		color: var(--bone);
+	}
+
+	.notice {
+		margin-top: 26px;
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 16px;
+		max-width: 68ch;
+	}
+
+	.legal {
+		margin-top: clamp(36px, 6vw, 64px);
+		padding-top: clamp(24px, 4vw, 40px);
+		border-top: 1px solid var(--copper-deep);
+	}
+
+	.legal :global(h2) {
+		font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+		font-weight: 700;
+		font-variation-settings: 'wdth' 110;
+		line-height: 1.08;
+		letter-spacing: -0.02em;
+		color: var(--bone);
+		max-width: 24ch;
+		margin-block: 2.4em 0.8em;
+		text-wrap: balance;
+	}
+
+	.legal :global(h2:first-child) {
+		margin-top: 0;
+	}
+
+	.legal :global(h3) {
+		font-size: 1.0625rem;
+		font-weight: 600;
+		color: var(--bone);
+		margin-block: 2em 0.6em;
+	}
+
+	.legal :global(p),
+	.legal :global(li) {
+		color: var(--bone-dim);
+		max-width: var(--measure);
+	}
+
+	.legal :global(p) {
+		margin-block: 0 1.3em;
+	}
+
+	.legal :global(ul) {
+		list-style: none;
+		padding: 0;
+		margin-block: 0 1.3em;
+	}
+
+	.legal :global(li) {
+		padding-left: 22px;
+		position: relative;
+		margin-bottom: 0.6em;
+	}
+
+	.legal :global(li::before) {
+		content: '—';
+		position: absolute;
+		left: 0;
+		color: var(--copper);
+	}
+
+	.legal :global(a) {
+		color: var(--copper);
+		text-decoration: none;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.legal :global(a:hover) {
+		border-bottom-color: var(--copper);
+	}
+
+	.legal :global(table) {
+		width: 100%;
+		border-collapse: collapse;
+		margin-block: 0 1.6em;
+		font-size: 0.9375rem;
+	}
+
+	.legal :global(th) {
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 500;
+		letter-spacing: 0.13em;
+		text-transform: uppercase;
+		color: var(--bone-faint);
+		text-align: left;
+		padding: 0 14px 10px 0;
+		border-bottom: 1px solid var(--copper-deep);
+		white-space: nowrap;
+	}
+
+	.legal :global(td) {
+		padding: 12px 14px 12px 0;
+		border-bottom: 1px solid var(--rule);
+		color: var(--bone-dim);
+		vertical-align: top;
+	}
+
+	/* Tables must scroll inside themselves, never widen the page. */
+	.legal :global(.table-scroll) {
+		overflow-x: auto;
+	}
+</style>

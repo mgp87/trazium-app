@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+
+# The lead magnet itself is delivered, not indexed.
+Disallow: /downloads/
+Disallow: /api/
+
+# Static pages. Blog posts live in the database, so they get their own.
+Sitemap: https://trazium.ai/sitemap-index.xml
+Sitemap: https://trazium.ai/sitemap-blog.xml

@@ -1,0 +1,48 @@
+---
+interface Props {
+	/** Monospace metadata line at the head of the record block. */
+	label: string;
+	/** Second metadata cell, right-aligned. */
+	meta?: string;
+	tone?: 'default' | 'fail';
+}
+const { label, meta, tone = 'default' } = Astro.props;
+---
+
+<div class="record artifact" data-tone={tone}>
+	<div class="record-meta">
+		<span>{label}</span>
+		{meta && <span class="artifact-meta">{meta}</span>}
+	</div>
+	<div class="artifact-body">
+		<slot />
+	</div>
+</div>
+
+<style>
+	.artifact {
+		min-width: 0;
+	}
+
+	.artifact[data-tone='fail'] {
+		border-color: var(--vermillion);
+	}
+
+	.artifact[data-tone='fail'] .record-meta {
+		border-bottom-color: var(--vermillion);
+		color: var(--vermillion);
+	}
+
+	.record-meta {
+		justify-content: space-between;
+	}
+
+	.artifact-meta {
+		color: var(--bone-faint);
+	}
+
+	.artifact-body {
+		padding: clamp(14px, 2vw, 22px);
+		overflow-x: auto;
+	}
+</style>

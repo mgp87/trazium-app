@@ -1,0 +1,199 @@
+---
+import Mark from './Mark.astro';
+import { t, href, other, LOGIN_URL, DOCS_URL, CONTACT_URL, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+	/** Path of this page in the other locale. */
+	altPath: string;
+	current?: 'home' | 'blog';
+}
+const { lang, altPath, current } = Astro.props;
+const c = t(lang);
+const alt = other(lang);
+
+const links = [
+	{ label: c.features.navLabel, url: href(lang, '/features'), key: 'features' },
+	{ label: c.pricing.navLabel, url: href(lang, '/pricing'), key: 'pricing' },
+	{ label: c.aiact.navLabel, url: href(lang, '/eu-ai-act-checklist'), key: 'aiact' },
+	{ label: c.nav.docs, url: DOCS_URL, key: 'docs' },
+	{ label: c.nav.blog, url: href(lang, '/blog'), key: 'blog' },
+	{ label: c.nav.contact, url: CONTACT_URL, key: 'contact' },
+];
+---
+
+<header class="nav">
+	<div class="shell nav-inner">
+		<a class="wordmark" href={href(lang, '/')}>
+			<Mark class="wordmark-glyph" />
+			<span>Trazium</span>
+		</a>
+
+		<nav class="nav-links" aria-label={c.nav.menu}>
+			{
+				links.map((l) => (
+					<a class="navlink" href={l.url} aria-current={current === l.key ? 'page' : undefined}>
+						{l.label}
+					</a>
+				))
+			}
+			<a class="navlink navlink-lang" href={altPath} lang={alt} hreflang={alt}>
+				{c.otherLocaleName}
+			</a>
+		</nav>
+
+		<a class="btn btn-primary nav-cta" href={LOGIN_URL}>{c.nav.login}</a>
+
+		<details class="nav-disclosure">
+			<summary class="label">{c.nav.menu}</summary>
+			<div class="nav-sheet">
+				{
+					links.map((l) => (
+						<a class="navlink" href={l.url}>
+							{l.label}
+						</a>
+					))
+				}
+				<a class="navlink" href={altPath} lang={alt} hreflang={alt}>{c.otherLocaleName}</a>
+			</div>
+		</details>
+	</div>
+</header>
+
+<style>
+	.nav {
+		position: sticky;
+		top: 0;
+		z-index: 10;
+		background: color-mix(in srgb, var(--ink) 92%, transparent);
+		border-bottom: 1px solid var(--rule);
+	}
+
+	@supports not (backdrop-filter: blur(2px)) {
+		.nav {
+			background: var(--ink);
+		}
+	}
+
+	.nav-inner {
+		display: flex;
+		align-items: center;
+		gap: clamp(16px, 3vw, 34px);
+		min-height: 62px;
+	}
+
+	.wordmark {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		text-decoration: none;
+		color: var(--bone);
+		font-weight: 800;
+		font-size: 0.9375rem;
+		font-variation-settings: 'wdth' 118;
+		letter-spacing: 0.18em;
+		text-transform: uppercase;
+		margin-inline-end: auto;
+		transition: color 180ms var(--ease-verify);
+	}
+
+	.wordmark-glyph {
+		color: var(--copper);
+		flex: none;
+	}
+
+	.wordmark:hover {
+		color: var(--copper-bright);
+	}
+
+	.nav-links {
+		display: flex;
+		align-items: center;
+		gap: clamp(16px, 2.4vw, 30px);
+	}
+
+	.navlink {
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 500;
+		letter-spacing: 0.13em;
+		text-transform: uppercase;
+		color: var(--bone-dim);
+		text-decoration: none;
+		padding-bottom: 3px;
+		border-bottom: 1px solid transparent;
+		transition:
+			color 180ms var(--ease-verify),
+			border-color 180ms var(--ease-verify);
+	}
+
+	.navlink:hover,
+	.navlink[aria-current='page'] {
+		color: var(--copper);
+		border-bottom-color: var(--copper);
+	}
+
+	.navlink-lang {
+		color: var(--bone-faint);
+	}
+
+	.nav-cta {
+		padding: 13px 22px;
+		min-height: 44px;
+		display: inline-flex;
+		align-items: center;
+		flex: none;
+	}
+
+	.nav-disclosure {
+		display: none;
+	}
+
+	.nav-disclosure summary {
+		list-style: none;
+		cursor: pointer;
+		color: var(--bone-dim);
+		/* The only route to navigation on a phone, so it gets a real target. */
+		padding: 15px 0;
+		min-height: 44px;
+		display: flex;
+		align-items: center;
+	}
+
+	.nav-disclosure summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.nav-disclosure[open] summary {
+		color: var(--copper);
+	}
+
+	.nav-sheet {
+		position: absolute;
+		inset-inline: 0;
+		background: var(--ink-raised);
+		border-block: 1px solid var(--rule);
+		padding: 6px var(--gutter) 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.nav-sheet .navlink {
+		padding: 14px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.nav-sheet .navlink:last-child {
+		border-bottom: 0;
+	}
+
+	@media (max-width: 900px) {
+		.nav-links {
+			display: none;
+		}
+		.nav-disclosure {
+			display: block;
+		}
+	}
+</style>

@@ -1,0 +1,170 @@
+---
+import Base from '../layouts/Base.astro';
+import LegalPage from '../components/LegalPage.astro';
+import ErasureForm from '../components/ErasureForm.astro';
+
+const lang = 'en' as const;
+const title = 'Privacy and cookies';
+const lede =
+	'What Trazium collects, why, how long it is kept, and how to make us delete it.';
+---
+
+<Base
+	lang={lang}
+	title={`${title} — Trazium`}
+	description={lede}
+	canonicalPath="/privacy"
+	altPath="/es/privacy"
+>
+	<LegalPage
+		title={title}
+		updated="Last updated 28 July 2026"
+		lede={lede}
+		reviewNotice="Draft pending legal review. Do not publish this text as a binding policy until counsel has approved it and the controller details below are completed."
+	>
+		<h2>Who we are</h2>
+		<p>
+			Trazium (“we”) is the data controller for the personal data described here.
+			Contact us at <a href="mailto:hello@trazium.ai">hello@trazium.ai</a> for any
+			question about this policy or to exercise a right listed below.
+		</p>
+		<p>
+			<strong>[To complete before publication: registered company name, company
+			number, registered address, and the data protection contact or DPO.]</strong>
+		</p>
+
+		<h2>What we collect, and why</h2>
+		<div class="table-scroll">
+			<table>
+				<thead>
+					<tr><th>Data</th><th>Why</th><th>Legal basis</th><th>Kept</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td>Email address, and optionally role and company, from the EU AI Act
+						checklist form</td>
+						<td>To send you the checklist and, if you asked for them, product
+						updates</td>
+						<td>Consent</td>
+						<td>Until you withdraw consent</td>
+					</tr>
+					<tr>
+						<td>Account details: name, work email, organisation</td>
+						<td>To operate your Trazium account and identify who took an action</td>
+						<td>Performance of a contract</td>
+						<td>Life of the account, then 12 months</td>
+					</tr>
+					<tr>
+						<td>Actor identity inside the event log: who approved, cancelled or
+						deployed, and the reason they gave</td>
+						<td>This is the product. Human oversight is only evidence if it names a
+						person</td>
+						<td>Performance of a contract; legal obligation of the customer</td>
+						<td>Your plan's retention window</td>
+					</tr>
+					<tr>
+						<td>Correspondence you send us</td>
+						<td>To answer you</td>
+						<td>Legitimate interest</td>
+						<td>24 months</td>
+					</tr>
+					<tr>
+						<td>Security and abuse signals, including IP address at sign-up</td>
+						<td>Rate limiting and abuse prevention</td>
+						<td>Legitimate interest</td>
+						<td>90 days</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+
+		<h2>Workflow content is yours</h2>
+		<p>
+			Data that flows through your workflows — the payloads, prompts, model
+			responses and documents your runs touch — is processed by us on your
+			instructions, as a processor. You decide what enters a workflow and how long
+			it is retained. We do not use it to train models, and we do not resell
+			inference: model calls are made with your own provider keys, directly to the
+			provider you chose.
+		</p>
+		<p>
+			Secrets and credentials are held under envelope encryption and resolved in
+			memory immediately before a node runs. The event log records the reference,
+			never the value.
+		</p>
+
+		<h2>Cookies</h2>
+		<p>
+			This marketing site sets no analytics, advertising or profiling cookies, so
+			there is no consent banner to click through. Two things do set storage:
+		</p>
+		<ul>
+			<li>
+				<strong>Cloudflare Turnstile</strong>, on the checklist form only, to tell
+				a person from a bot. It is a strictly necessary security measure and runs
+				only on that page.
+			</li>
+			<li>
+				<strong>A session cookie in the application</strong> at trazium.app, set
+				after you sign in. It is strictly necessary to keep you signed in.
+			</li>
+		</ul>
+		<p>
+			Neither is used to track you across sites. If we ever add analytics, this
+			section changes first and consent is asked for before anything is set.
+		</p>
+
+		<h2>Who else processes your data</h2>
+		<ul>
+			<li><strong>Cloudflare</strong> — hosting, CDN and bot protection (EU/global)</li>
+			<li><strong>Neon</strong> — managed Postgres for site content (EU region)</li>
+			<li><strong>Resend</strong> — transactional email</li>
+			<li><strong>WorkOS</strong> — authentication for the application</li>
+			<li><strong>Stripe</strong> — payments, for paid plans</li>
+			<li><strong>Sentry</strong> — error monitoring, with payload scrubbing</li>
+		</ul>
+		<p>
+			Each is bound by a data processing agreement. Where a transfer leaves the
+			EEA it relies on Standard Contractual Clauses.
+		</p>
+
+		<h2>Your rights</h2>
+		<p>
+			You can ask us to give you a copy of your data, correct it, delete it,
+			restrict how we use it, or object to processing based on legitimate
+			interest. Where processing rests on consent, you can withdraw it at any
+			time, and doing so does not affect what happened before.
+		</p>
+		<p>
+			Write to <a href="mailto:hello@trazium.ai">hello@trazium.ai</a> and we will
+			respond within one month. If you are not satisfied, you can complain to your
+			national supervisory authority; in Spain that is the
+			<a href="https://www.aepd.es/">Agencia Española de Protección de Datos</a>.
+		</p>
+
+		<h2>One honest limit</h2>
+		<p>
+			The event log is append-only by design: the application role holds no
+			<code>UPDATE</code> and no <code>DELETE</code>. Where a deletion request
+			touches an actor identity inside a customer's chain, we act on the
+			customer's instruction as their processor, and erasure is performed by
+			expiring the retention window rather than by rewriting history — because a
+			record that can be rewritten was never evidence. If you need a shorter
+			window, set one.
+		</p>
+
+		<h2>Changes</h2>
+		<p>
+			If this policy changes materially we will say so here and, where the change
+			affects consent, ask again rather than assume.
+		</p>
+
+		<h2>Ask us to erase your data</h2>
+		<p>
+			You do not need to compose an email. Use the form below and we will
+			acknowledge it in writing, so you hold a record of when you asked.
+		</p>
+
+		<ErasureForm slot="after" lang={lang} />
+	</LegalPage>
+</Base>

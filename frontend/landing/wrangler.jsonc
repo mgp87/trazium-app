@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trazium-landing",
+  "compatibility_date": "2026-07-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The Astro Cloudflare adapter merges this file and emits the deployable
+  // config at dist/server/wrangler.json, with main=entry.mjs and the client
+  // build bound as assets. Deploy with:
+  //   bun run build && wrangler deploy -c dist/server/wrangler.json
+  "assets": {
+    "directory": "./dist/client"
+  },
+
+  // The adapter enables Astro sessions on KV. Create the namespace once
+  // (`wrangler kv namespace create SESSION`) and paste its id here.
+  "kv_namespaces": [
+    { "binding": "SESSION", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }
+  ],
+
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    { "pattern": "trazium.ai", "custom_domain": true },
+    { "pattern": "www.trazium.ai", "custom_domain": true }
+  ]
+  // Secrets are set with `wrangler secret put`, never committed:
+  //   DATABASE_URL          — Neon connection string for the blog
+  //   RESEND_API_KEY        — lead-magnet delivery
+  //   TURNSTILE_SECRET_KEY  — anti-bot verification on the checklist form
+}

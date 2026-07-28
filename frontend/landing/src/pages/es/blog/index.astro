@@ -1,0 +1,23 @@
+---
+import Base from '../../../layouts/Base.astro';
+import BlogIndex from '../../../components/BlogIndex.astro';
+import { t } from '../../../i18n';
+
+/* Read from the database per request so filters work and new posts appear
+   without a rebuild. */
+export const prerender = false;
+
+const lang = 'es' as const;
+const c = t(lang);
+---
+
+<Base
+	lang={lang}
+	title={c.meta.blogTitle}
+	description={c.meta.blogDescription}
+	canonicalPath="/es/blog"
+	altPath="/blog"
+	current="blog"
+>
+	<BlogIndex lang={lang} />
+</Base>

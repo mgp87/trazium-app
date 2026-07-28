@@ -1,0 +1,4 @@
+# trazium.app is the application. It is not a public surface and must not be
+# indexed. Public content lives on trazium.ai (marketing) and trazium.dev (docs).
+User-agent: *
+Disallow: /

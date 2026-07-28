@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://trazium.dev/sitemap-index.xml

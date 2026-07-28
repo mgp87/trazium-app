@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+import FeaturesPage from '../components/FeaturesPage.astro';
+import { t } from '../i18n';
+
+const lang = 'en' as const;
+const c = t(lang);
+---
+
+<Base
+	lang={lang}
+	title={`${c.features.title} — Trazium`}
+	description={c.features.lede}
+	canonicalPath="/features"
+	altPath="/es/features"
+>
+	<FeaturesPage lang={lang} />
+</Base>

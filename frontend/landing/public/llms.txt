@@ -1,0 +1,64 @@
+# Trazium
+
+> GitOps for governed AI workflows. Every execution is an immutable, hash-chained
+> event log: which version ran, what went in, what the model decided, who
+> approved it — verifiable without trusting the vendor.
+
+Trazium is a workflow engine whose output is evidence. It exists because AI
+workflows in production are black boxes: when one fails, or an auditor asks why
+a system rejected a candidate, there is usually no reproducible answer.
+
+## The mechanism, precisely
+
+- **Append-only hash chain.** `event_hash = blake3(canon(event) || prev_hash)`.
+  Run state is a fold over the event log, not a mutable row. The application
+  database role holds no `UPDATE` and no `DELETE` on the events table, and that
+  grant is tested in CI rather than assumed.
+- **Content-addressed definitions.** A workflow or policy *is* the hash of its
+  canonical form. Canonicalisation sorts keys, normalises numbers and applies
+  NFC, so two YAML files differing only in formatting produce one definition.
+- **Environments are pointers.** `prod` is a `ref` to a definition hash. Moving
+  it is itself an event carrying the actor. Rolling back is moving it again.
+- **`verify`** walks a run, recomputes every hash, and returns `ok` or the first
+  divergence with its sequence number, using CI-friendly exit codes.
+- **Human oversight as evidence.** Per-step approval, human-on-the-loop,
+  human-in-command and a hierarchical kill switch — the EU AI Act Article 14
+  taxonomy — recorded as events with actor and reason.
+- **BYOK.** Model calls always use the customer's own provider keys. Trazium
+  never resells inference.
+
+## What Trazium does not claim
+
+- It does not make anyone compliant with the EU AI Act. It produces the record a
+  compliance case is built on.
+- It promises no uptime figure outside a signed service level agreement.
+- It has no importers for n8n, Flowise or Make; migration is done by hand.
+- The Rust core is in development. Anything described as "planned" is
+  specified but not yet shippable.
+
+## Licensing
+
+The core is proprietary. The standalone verifier is published separately under
+Apache-2.0, under 500 lines, with no dependency on the core — so evidence can be
+checked without running or trusting Trazium.
+
+## Key pages
+
+- [Home](https://trazium.ai/): the mechanism demonstrated on a synthetic chain
+- [Features](https://trazium.ai/features): every capability, described
+- [Pricing](https://trazium.ai/pricing): tiers, limits and deployment modes
+- [EU AI Act evidence checklist](https://trazium.ai/eu-ai-act-checklist): a
+  21-point field guide mapping Articles 9, 12, 14, 15, 26, 50 and 72–73 to
+  testable engineering properties
+- [Blog](https://trazium.ai/blog): working notes on hash chains, canonical form
+  and the evidence path
+- [Documentation](https://trazium.dev/): API, CLI, application and MCP reference
+- [Application](https://trazium.app/login)
+
+## Languages
+
+Every page exists in English (unprefixed) and Spanish (`/es/`).
+
+## Contact
+
+hello@trazium.ai

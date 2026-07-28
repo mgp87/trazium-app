@@ -1,12 +1,16 @@
 import { createRouter as createTanStackRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 
-import type { ReactNode } from 'react'
-import { QueryClient } from '@tanstack/react-query'
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-import TanstackQueryProvider, {
-  getContext,
-} from './integrations/tanstack-query/root-provider'
+import { deLocalizeUrl, localizeUrl } from './paraglide/runtime'
+import { getContext } from './integrations/tanstack-query/root-provider'
+
+function stripTrailingSlash(url: URL): URL {
+  if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
+    url.pathname = url.pathname.slice(0, -1)
+  }
+  return url
+}
 
 export function getRouter() {
   const context = getContext()
@@ -17,6 +21,16 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: 'intent',
     defaultPreloadStaleTime: 0,
+    /* Paraglide's URL strategy puts the locale in the path (/es/runs), but the
+       route tree only knows the unprefixed paths. Strip the locale on the way
+       in, put it back on every href we emit. English stays unprefixed. */
+    trailingSlash: 'never',
+    rewrite: {
+      input: ({ url }) => deLocalizeUrl(url),
+      // localizeUrl('/') yields '/es/' while '/es' has no trailing slash, and
+      // that asymmetry makes the router bounce /es → /es/ → /es forever.
+      output: ({ url }) => stripTrailingSlash(localizeUrl(url)),
+    },
   })
 
   setupRouterSsrQueryIntegration({ router, queryClient: context.queryClient })

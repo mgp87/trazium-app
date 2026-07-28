@@ -24,6 +24,11 @@ master.key
 *.sqlite
 *.db
 
+# Local tooling
+.claude/
+.impeccable/
+.wrangler/
+
 # Editors & OS
 .DS_Store
 .idea/

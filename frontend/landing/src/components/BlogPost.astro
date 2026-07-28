@@ -1,0 +1,236 @@
+---
+import type { Post } from '../lib/blog';
+import { t, href, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+	post: Post;
+}
+const { lang, post } = Astro.props;
+const c = t(lang);
+
+const fmt = new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-GB', {
+	year: 'numeric',
+	month: 'long',
+	day: '2-digit',
+});
+---
+
+<article class="entry">
+	<div class="shell">
+		<p class="label entry-meta">
+			<span><span class="faint">{c.blog.date}</span> {fmt.format(new Date(post.publishedAt))}</span>
+			<span><span class="faint">{c.blog.by}</span> {post.authorName}</span>
+			<span>{post.readingMinutes} {c.blog.minRead}</span>
+		</p>
+
+		<h1 class="display entry-title">{post.title}</h1>
+		<p class="prose entry-summary">{post.description}</p>
+
+		{
+			post.tags.length > 0 && (
+				<ul class="entry-tags">
+					{post.tags.map((tag) => (
+						<li>
+							<a class="data entry-tag" href={`${href(lang, '/blog')}?tag=${tag.slug}`}>
+								{tag.name}
+							</a>
+						</li>
+					))}
+				</ul>
+			)
+		}
+	</div>
+
+	<div class="shell entry-body">
+		<Fragment set:html={post.contentHtml} />
+	</div>
+
+	{
+		post.takeawayHtml && (
+			<div class="shell">
+				<div class="takeaway">
+					<Fragment set:html={post.takeawayHtml} />
+				</div>
+			</div>
+		)
+	}
+
+	<div class="shell">
+		<a class="btn btn-ghost entry-back" href={href(lang, '/blog')}>← {c.blog.back}</a>
+	</div>
+</article>
+
+<style>
+	.entry {
+		padding-block: clamp(32px, 6vw, 80px) 0;
+	}
+
+	.entry-meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px clamp(16px, 3vw, 40px);
+		color: var(--bone-dim);
+		padding-bottom: 18px;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.entry-title {
+		margin-top: clamp(24px, 4vw, 44px);
+		max-width: 18ch;
+	}
+
+	.entry-summary {
+		margin-top: clamp(18px, 3vw, 30px);
+		max-width: 60ch;
+		color: var(--bone);
+	}
+
+	.entry-tags {
+		list-style: none;
+		padding: 0;
+		margin-top: 22px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.entry-tag {
+		display: inline-block;
+		color: var(--bone-dim);
+		text-decoration: none;
+		border: 1px solid var(--rule);
+		padding: 5px 10px;
+		transition:
+			color 180ms var(--ease-verify),
+			border-color 180ms var(--ease-verify);
+	}
+
+	.entry-tag:hover {
+		color: var(--copper);
+		border-color: var(--copper);
+	}
+
+	.entry-body {
+		margin-top: clamp(36px, 6vw, 72px);
+		padding-top: clamp(28px, 4vw, 48px);
+		border-top: 1px solid var(--rule);
+	}
+
+	.takeaway {
+		margin-top: clamp(32px, 5vw, 56px);
+		border-left: 1px solid var(--copper);
+		padding-left: clamp(16px, 3vw, 26px);
+		color: var(--bone);
+	}
+
+	.entry-back {
+		display: inline-block;
+		margin-top: clamp(40px, 6vw, 80px);
+	}
+
+	/* Server-rendered HTML from the database. */
+	.entry-body :global(p),
+	.entry-body :global(ul),
+	.entry-body :global(ol) {
+		max-width: var(--measure);
+		color: var(--bone-dim);
+	}
+
+	.entry-body :global(p) {
+		margin-block: 0 1.35em;
+	}
+
+	.entry-body :global(h2) {
+		font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+		font-weight: 700;
+		font-variation-settings: 'wdth' 110;
+		line-height: 1.08;
+		letter-spacing: -0.02em;
+		color: var(--bone);
+		max-width: 22ch;
+		margin-block: 2.4em 0.85em;
+		text-wrap: balance;
+	}
+
+	.entry-body :global(h2:first-child) {
+		margin-top: 0;
+	}
+
+	.entry-body :global(h3) {
+		font-size: 1.0625rem;
+		font-weight: 600;
+		line-height: 1.3;
+		color: var(--bone);
+		margin-block: 2em 0.7em;
+	}
+
+	.entry-body :global(strong) {
+		color: var(--bone);
+		font-weight: 600;
+	}
+
+	.entry-body :global(em) {
+		color: var(--bone);
+		font-style: italic;
+	}
+
+	.entry-body :global(ul),
+	.entry-body :global(ol) {
+		padding-left: 0;
+		list-style: none;
+		margin-block: 0 1.35em;
+	}
+
+	.entry-body :global(li) {
+		padding-left: 26px;
+		position: relative;
+		margin-bottom: 0.7em;
+	}
+
+	.entry-body :global(li::before) {
+		content: '—';
+		position: absolute;
+		left: 0;
+		color: var(--copper);
+	}
+
+	.entry-body :global(a) {
+		color: var(--copper);
+		text-decoration: none;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.entry-body :global(a:hover) {
+		border-bottom-color: var(--copper);
+	}
+
+	.entry-body :global(code) {
+		font-family: var(--font-mono);
+		font-size: 0.875em;
+		color: var(--copper-bright);
+		font-variant-numeric: tabular-nums slashed-zero;
+	}
+
+	.entry-body :global(pre) {
+		background: var(--ink-raised);
+		border: 1px solid var(--rule);
+		padding: clamp(14px, 2vw, 22px);
+		overflow-x: auto;
+		margin-block: 0 1.6em;
+		max-width: 82ch;
+	}
+
+	.entry-body :global(pre code) {
+		font-size: 0.8125rem;
+		line-height: 1.6;
+		color: var(--bone-dim);
+	}
+
+	.entry-body :global(blockquote) {
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 18px;
+		margin-block: 0 1.6em;
+		color: var(--bone-dim);
+	}
+</style>

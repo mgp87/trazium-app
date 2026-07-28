@@ -1,0 +1,585 @@
+/* Demonstration data. There is no backend yet (backend/ is a Cargo scaffold),
+   so every screen runs on this module.
+
+   Everything here is deterministic on purpose: the app server-renders, and
+   random fixtures would produce a different tree on the server than on the
+   client and blow up hydration. No Math.random, no Date.now — one fixed epoch
+   and a seeded PRNG keyed by a stable string. */
+
+import type {
+  ApiToken,
+  Approval,
+  Definition,
+  Environment,
+  Member,
+  Org,
+  OverviewStats,
+  Run,
+  RunEvent,
+  RunState,
+  Secret,
+  TenantLimits,
+  TriggerKind,
+  VerifyResult,
+  Workflow,
+  WorkflowDefinition,
+} from './types';
+
+/** The "now" every relative timestamp is measured from. */
+export const EPOCH = Date.parse('2026-07-28T14:00:00.000Z');
+
+const iso = (msAgo: number) => new Date(EPOCH - msAgo).toISOString();
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/* --------------------------------------------------------------- entropy */
+
+/** xmur3 string hash → 32-bit seed. */
+function seedFrom(str: string): number {
+  let h = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return (h ^= h >>> 16) >>> 0;
+}
+
+/** mulberry32 — small, fast, good enough for fixtures. */
+function rng(seed: string) {
+  let a = seedFrom(seed);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const HEX = '0123456789abcdef';
+
+/** A truncated digest in the shape the UI shows: "b41f…9d2a". */
+export function fakeHash(seed: string): string {
+  const r = rng(seed);
+  const chunk = () =>
+    Array.from({ length: 4 }, () => HEX[Math.floor(r() * 16)]).join('');
+  return `${chunk()}…${chunk()}`;
+}
+
+const pick = <T,>(r: () => number, xs: readonly T[]): T =>
+  xs[Math.floor(r() * xs.length)];
+
+const int = (r: () => number, lo: number, hi: number) =>
+  lo + Math.floor(r() * (hi - lo + 1));
+
+/* ------------------------------------------------------------------- org */
+
+export const ORGS: Org[] = [
+  { id: 'org_9fk2', name: 'Northwind Talent', slug: 'northwind', plan: 'Early access' },
+  { id: 'org_3ba7', name: 'Meridian Data', slug: 'meridian', plan: 'Early access' },
+];
+
+const PEOPLE = [
+  { name: 'Daniela Okoye', email: 'd.okoye@northwind.example', role: 'owner' as const },
+  { name: 'Miguel Girón', email: 'm.giron@northwind.example', role: 'admin' as const },
+  { name: 'Priya Raman', email: 'p.raman@northwind.example', role: 'developer' as const },
+  { name: 'Tomas Lindqvist', email: 't.lindqvist@northwind.example', role: 'developer' as const },
+  { name: 'Aisha Bakr', email: 'a.bakr@northwind.example', role: 'auditor' as const },
+  { name: 'Ruth Vermeer', email: 'r.vermeer@ext-audit.example', role: 'auditor' as const },
+];
+
+export const MEMBERS: Member[] = PEOPLE.map((p, i) => ({
+  id: `mem_${i}`,
+  name: p.name,
+  email: p.email,
+  role: p.role,
+  lastActive: iso(int(rng(`active${i}`), 3, 400) * MIN),
+  status: i === 5 ? 'invited' : 'active',
+}));
+
+export const TOKENS: ApiToken[] = [
+  {
+    id: 'tok_ci',
+    name: 'github-actions / main',
+    prefix: 'trz_live_9f3a',
+    scopes: ['read', 'write', 'deploy'],
+    createdBy: 'm.giron',
+    createdAt: iso(64 * DAY),
+    lastUsedAt: iso(41 * MIN),
+    expiresAt: null,
+  },
+  {
+    id: 'tok_local',
+    name: 'priya / laptop',
+    prefix: 'trz_live_c204',
+    scopes: ['read', 'write'],
+    createdBy: 'p.raman',
+    createdAt: iso(12 * DAY),
+    lastUsedAt: iso(6 * HOUR),
+    expiresAt: iso(-78 * DAY),
+  },
+  {
+    id: 'tok_audit',
+    name: 'external audit / read-only',
+    prefix: 'trz_live_5ad9',
+    scopes: ['read'],
+    createdBy: 'd.okoye',
+    createdAt: iso(3 * DAY),
+    lastUsedAt: null,
+    expiresAt: iso(-27 * DAY),
+  },
+];
+
+/* ------------------------------------------------------------- workflows */
+
+type WfSeed = {
+  slug: string;
+  name: string;
+  description: string;
+  trigger: TriggerKind;
+  envs: Environment[];
+  runs: number;
+  fails: number;
+};
+
+const WF_SEEDS: WfSeed[] = [
+  {
+    slug: 'recruiting-screen',
+    name: 'Recruiting screen',
+    description: 'Scores an inbound application against the role brief, then parks for a recruiter decision.',
+    trigger: 'webhook',
+    envs: ['prod', 'staging'],
+    runs: 148,
+    fails: 3,
+  },
+  {
+    slug: 'invoice-triage',
+    name: 'Invoice triage',
+    description: 'Extracts totals and counterparties from supplier PDFs and files them into the ledger sheet.',
+    trigger: 'cron',
+    envs: ['prod'],
+    runs: 96,
+    fails: 1,
+  },
+  {
+    slug: 'support-escalation',
+    name: 'Support escalation',
+    description: 'Classifies inbound tickets and escalates anything matching the regulated-customer policy.',
+    trigger: 'webhook',
+    envs: ['prod', 'staging', 'dev'],
+    runs: 212,
+    fails: 7,
+  },
+  {
+    slug: 'contract-review',
+    name: 'Contract review',
+    description: 'Agent loop over a clause library; every recommendation requires counsel approval before it lands.',
+    trigger: 'manual',
+    envs: ['staging'],
+    runs: 24,
+    fails: 0,
+  },
+  {
+    slug: 'kyc-refresh',
+    name: 'KYC refresh',
+    description: 'Periodic re-verification of counterparty records against the sanctions feed.',
+    trigger: 'cron',
+    envs: ['prod'],
+    runs: 61,
+    fails: 2,
+  },
+  {
+    slug: 'model-eval-nightly',
+    name: 'Nightly model eval',
+    description: 'Replays a fixed evaluation set against the pinned model and records the deltas.',
+    trigger: 'cron',
+    envs: ['dev'],
+    runs: 7,
+    fails: 0,
+  },
+];
+
+export const WORKFLOWS: Workflow[] = WF_SEEDS.map((w) => {
+  const r = rng(`wf${w.slug}`);
+  const refs: Partial<Record<Environment, string>> = {};
+  for (const env of w.envs) refs[env] = fakeHash(`${w.slug}:${env}`);
+  return {
+    slug: w.slug,
+    name: w.name,
+    description: w.description,
+    trigger: w.trigger,
+    refs,
+    runs24h: Math.round(w.runs / 7),
+    failures24h: w.fails > 2 ? 1 : 0,
+    lastRunAt: iso(int(r, 4, 600) * MIN),
+    updatedBy: pick(r, ['m.giron', 'p.raman', 'd.okoye', 't.lindqvist']),
+    updatedAt: iso(int(r, 1, 40) * DAY),
+    _totalRuns: w.runs,
+    _totalFails: w.fails,
+  } as Workflow & { _totalRuns: number; _totalFails: number };
+});
+
+export const DEFINITIONS: Definition[] = WF_SEEDS.flatMap((w) => {
+  const r = rng(`def${w.slug}`);
+  return Array.from({ length: 3 }, (_, v) => ({
+    hash: v === 0 ? fakeHash(`${w.slug}:prod`) : fakeHash(`${w.slug}:v${v}`),
+    kind: 'workflow' as const,
+    name: w.name,
+    createdBy: pick(r, ['m.giron', 'p.raman', 'd.okoye']),
+    createdAt: iso((v * 9 + int(r, 1, 6)) * DAY),
+    refs: v === 0 ? (w.envs.slice(0, 1) as Environment[]) : [],
+    nodeCount: int(r, 4, 9),
+  }));
+});
+
+/* ------------------------------------------------------------------ runs */
+
+const STATE_WEIGHTS: [RunState, number][] = [
+  ['completed', 0.7],
+  ['failed', 0.09],
+  ['waiting_approval', 0.08],
+  ['running', 0.07],
+  ['cancelled', 0.04],
+  ['pending', 0.02],
+];
+
+function stateFor(r: () => number): RunState {
+  const x = r();
+  let acc = 0;
+  for (const [s, w] of STATE_WEIGHTS) {
+    acc += w;
+    if (x < acc) return s;
+  }
+  return 'completed';
+}
+
+const ULID = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+function runId(seed: string): string {
+  const r = rng(seed);
+  return Array.from({ length: 16 }, () => ULID[Math.floor(r() * 32)]).join('');
+}
+
+/** Runs whose chain has been tampered with — the whole point of the product. */
+const DIVERGENT = new Set([4, 37]);
+
+export const RUNS: Run[] = Array.from({ length: 64 }, (_, i) => {
+  const r = rng(`run${i}`);
+  const wf = WF_SEEDS[Math.floor(r() * WF_SEEDS.length)];
+  const state = i === 0 ? 'running' : DIVERGENT.has(i) ? 'completed' : stateFor(r);
+  const startedMsAgo = int(r, 5, 60 * 24 * 6) * MIN;
+  const durationMs =
+    state === 'running' || state === 'pending' || state === 'waiting_approval'
+      ? null
+      : int(r, 900, 240_000);
+  const verified = r() < 0.55 || DIVERGENT.has(i);
+  const id = runId(`run${i}`);
+  return {
+    id,
+    workflow: wf.slug,
+    workflowName: wf.name,
+    env: pick(r, wf.envs),
+    defHash: fakeHash(`${wf.slug}:${pick(r, wf.envs)}`),
+    state,
+    trigger: wf.trigger,
+    startedAt: iso(startedMsAgo),
+    endedAt: durationMs === null ? null : iso(startedMsAgo - durationMs),
+    durationMs,
+    steps: int(r, 4, 22),
+    chainOk: DIVERGENT.has(i) ? false : verified ? true : null,
+    divergesAt: DIVERGENT.has(i) ? 144 : null,
+    costUsd: Math.round(r() * 340) / 100,
+    tokens: int(r, 400, 48_000),
+  };
+});
+
+/* ---------------------------------------------------------------- events */
+
+/** Events are derived from the run, so a run id always yields the same chain. */
+export function eventsFor(run: Run): RunEvent[] {
+  const out: RunEvent[] = [];
+  const base = 139;
+  const startMs = Date.parse(run.startedAt);
+
+  const push = (
+    type: RunEvent['type'],
+    actor: string,
+    node: string | null,
+    offsetMs: number,
+    bytes: number,
+  ) => {
+    const seq = base + out.length;
+    const prev = out.length === 0 ? '—' : out[out.length - 1].eventHash;
+    const eventHash = fakeHash(`${run.id}:${seq}`);
+    out.push({
+      seq,
+      runId: run.id,
+      type,
+      actor,
+      node,
+      payloadHash: fakeHash(`${run.id}:p${seq}`),
+      prevHash: prev,
+      eventHash,
+      createdAt: new Date(startMs + offsetMs).toISOString(),
+      payloadBytes: bytes,
+      payload: samplePayload(type, run, seq),
+    });
+  };
+
+  push('run.started', `trigger:${run.trigger}`, null, 0, 214);
+  push('node.started', 'runtime', 'fetch_application', 120, 96);
+  push('http.request', 'node:fetch_application', 'fetch_application', 180, 512);
+  push('http.response', 'node:fetch_application', 'fetch_application', 940, 8_412);
+  push('llm.request', 'node:screen', 'screen', 1_100, 4_209);
+  push('llm.response', 'provider:anthropic', 'screen', 4_380, 2_884);
+  push('agent.decision', 'node:screen', 'screen', 4_420, 1_002);
+
+  if (run.state === 'waiting_approval') {
+    push('approval.requested', 'node:approve', 'approve', 4_600, 640);
+    return out;
+  }
+
+  if (run.state === 'cancelled') {
+    push('run.cancelled', 'user:m.giron', null, 5_000, 180);
+    return out;
+  }
+
+  push('approval.requested', 'node:approve', 'approve', 4_600, 640);
+  push('approval.granted', 'user:d.okoye', 'approve', 128_400, 712);
+  push('secret.resolved', 'runtime', 'notify_recruiter', 128_600, 88);
+  push('node.started', 'runtime', 'notify_recruiter', 128_700, 96);
+
+  if (run.state === 'failed') {
+    push('run.failed', 'runtime', 'notify_recruiter', 129_900, 402);
+  } else if (run.state !== 'running' && run.state !== 'pending') {
+    push('run.completed', 'runtime', null, 130_400, 264);
+  }
+
+  // The tamper: one stored hash no longer matches its recomputed value.
+  if (run.divergesAt !== null) {
+    const target = out.find((e) => e.type === 'approval.granted');
+    if (target) target.recomputedHash = fakeHash(`${run.id}:recomputed`);
+  }
+
+  return out;
+}
+
+function samplePayload(
+  type: RunEvent['type'],
+  run: Run,
+  seq: number,
+): Record<string, unknown> {
+  switch (type) {
+    case 'run.started':
+      return { run_id: run.id, workflow: run.workflow, env: run.env, def_hash: run.defHash };
+    case 'http.response':
+      return { status: 200, bytes: 8412, url: 'https://api.example/applications/8841' };
+    case 'llm.request':
+      return {
+        model: 'claude-sonnet-4-5',
+        max_tokens: 2048,
+        prompt_hash: fakeHash(`${run.id}:prompt`),
+        tools: ['clause_lookup'],
+      };
+    case 'llm.response':
+      return {
+        model_returned: 'claude-sonnet-4-5-20260514',
+        input_tokens: 3211,
+        output_tokens: 604,
+        latency_ms: 3280,
+        response_hash: fakeHash(`${run.id}:resp`),
+      };
+    case 'agent.decision':
+      return {
+        iteration: 2,
+        tool: 'score_candidate',
+        args_hash: fakeHash(`${run.id}:args`),
+        rationale: 'Role brief requires 3 years of regulated-sector delivery; CV evidences 11 months.',
+      };
+    case 'approval.granted':
+      return {
+        step: 'approve',
+        actor: 'user:d.okoye',
+        reason: 'Transcript reviewed; outcome consistent with the role brief.',
+      };
+    case 'secret.resolved':
+      return { reference: '{{secrets.slack_bot_token}}', resolved: '[redacted]' };
+    case 'run.failed':
+      return { reason: 'limit_exceeded', limit: 'max_step_payload_mb', value: 11.4 };
+    default:
+      return { seq };
+  }
+}
+
+export function verifyFor(run: Run): VerifyResult {
+  const failed = run.chainOk === false;
+  return {
+    runId: run.id,
+    chainHead: fakeHash(`${run.id}:head`),
+    ranAt: iso(2 * MIN),
+    exitCode: failed ? 1 : 0,
+    checks: [
+      {
+        name: 'chain.walk',
+        verdict: failed ? 'fail' : 'pass',
+        detail: failed
+          ? `Recomputed hash at seq ${run.divergesAt} does not match the stored value.`
+          : 'Every hash recomputes from the first event forward.',
+      },
+      { name: 'definition.resolve', verdict: 'pass', detail: `Definition ${run.defHash} resolved.` },
+      { name: 'oversight.attest', verdict: 'pass', detail: 'All human decisions carry an actor and a reason.' },
+      { name: 'secrets.redact', verdict: 'pass', detail: 'No secret value appears in any payload.' },
+      { name: 'export.manifest', verdict: 'pass', detail: 'Manifest digests agree with the payload store.' },
+    ],
+  };
+}
+
+/* ------------------------------------------------------------- approvals */
+
+const QUESTIONS = [
+  'Reject this candidate and send the templated response?',
+  'File this invoice against the disputed-supplier ledger?',
+  'Escalate this ticket to the regulated-customer queue?',
+  'Send the drafted clause amendment to counsel?',
+];
+
+export const APPROVALS: Approval[] = RUNS.filter((r) => r.state === 'waiting_approval').map(
+  (run, i) => {
+    const r = rng(`ap${run.id}`);
+    const waitingMs = int(r, 4, 2600) * MIN;
+    return {
+      runId: run.id,
+      seq: 147,
+      workflow: run.workflow,
+      workflowName: run.workflowName,
+      env: run.env,
+      node: 'approve',
+      question: QUESTIONS[i % QUESTIONS.length],
+      requestedAt: iso(waitingMs),
+      waitingMs,
+      summary:
+        'Agent scored 41/100 against the role brief. Cited 11 months regulated-sector delivery against a 3-year requirement.',
+    };
+  },
+);
+
+/* --------------------------------------------------------------- secrets */
+
+export const SECRETS: Secret[] = [
+  {
+    name: 'anthropic_api_key',
+    kind: 'credential',
+    provider: 'anthropic',
+    updatedBy: 'm.giron',
+    updatedAt: iso(51 * DAY),
+    lastUsedAt: iso(9 * MIN),
+    referencedBy: ['recruiting-screen', 'support-escalation', 'contract-review'],
+  },
+  {
+    name: 'openai_api_key',
+    kind: 'credential',
+    provider: 'openai',
+    updatedBy: 'm.giron',
+    updatedAt: iso(51 * DAY),
+    lastUsedAt: iso(3 * DAY),
+    referencedBy: ['model-eval-nightly'],
+  },
+  {
+    name: 'slack_bot_token',
+    kind: 'secret',
+    updatedBy: 'p.raman',
+    updatedAt: iso(22 * DAY),
+    lastUsedAt: iso(41 * MIN),
+    referencedBy: ['recruiting-screen', 'support-escalation'],
+  },
+  {
+    name: 'sheets_service_account',
+    kind: 'credential',
+    provider: 'google',
+    updatedBy: 'd.okoye',
+    updatedAt: iso(88 * DAY),
+    lastUsedAt: iso(11 * HOUR),
+    referencedBy: ['invoice-triage'],
+  },
+  {
+    name: 'sanctions_feed_key',
+    kind: 'secret',
+    updatedBy: 't.lindqvist',
+    updatedAt: iso(6 * DAY),
+    lastUsedAt: iso(19 * HOUR),
+    referencedBy: ['kyc-refresh'],
+  },
+  {
+    name: 'legacy_crm_token',
+    kind: 'secret',
+    updatedBy: 'p.raman',
+    updatedAt: iso(190 * DAY),
+    lastUsedAt: null,
+    referencedBy: [],
+  },
+];
+
+export const LIMITS: TenantLimits = {
+  concurrency: { used: 3, limit: 10 },
+  runsThisMonth: { used: 1_284, limit: 5_000 },
+  retentionDays: 90,
+  maxRunMinutes: 30,
+  maxStepPayloadMb: 10,
+  maxSteps: 500,
+};
+
+/* --------------------------------------------------------------- derived */
+
+export function overview(): OverviewStats {
+  const since = EPOCH - DAY;
+  const recent = RUNS.filter((r) => Date.parse(r.startedAt) >= since);
+  return {
+    runs24h: recent.length,
+    failures24h: recent.filter((r) => r.state === 'failed').length,
+    awaitingApproval: APPROVALS.length,
+    verified: RUNS.filter((r) => r.chainOk === true).length,
+    divergences: RUNS.filter((r) => r.chainOk === false).length,
+    spendUsd30d: Math.round(RUNS.reduce((a, r) => a + r.costUsd, 0) * 100) / 100,
+  };
+}
+
+/** Runs per hour over the last 24h, for the activity strip. */
+export function activity(): { hour: number; total: number; failed: number }[] {
+  return Array.from({ length: 24 }, (_, i) => {
+    const hi = EPOCH - i * HOUR;
+    const lo = hi - HOUR;
+    const inBucket = RUNS.filter((r) => {
+      const t = Date.parse(r.startedAt);
+      return t > lo && t <= hi;
+    });
+    return {
+      hour: 23 - i,
+      total: inBucket.length,
+      failed: inBucket.filter((r) => r.state === 'failed').length,
+    };
+  }).reverse();
+}
+
+/* ----------------------------------------------------- editor definition */
+
+export const STARTER_DEFINITION: WorkflowDefinition = {
+  version: 1,
+  name: 'recruiting-screen',
+  nodes: [
+    { id: 'inbound', kind: 'trigger.webhook', x: 0, y: 120, config: { path: '/hooks/applications', hmac: true } },
+    { id: 'fetch_application', kind: 'connection.http', x: 260, y: 120, config: { method: 'GET', url: 'https://api.example/applications/{{trigger.id}}', timeout_ms: 8000, retries: 2 } },
+    { id: 'screen', kind: 'model.agent', x: 520, y: 120, config: { model: 'claude-sonnet-4-5', max_iterations: 6, budget_usd: 0.5, tools: ['score_candidate', 'clause_lookup'] } },
+    { id: 'gate', kind: 'logic.branch', x: 780, y: 120, config: { expression: 'score < 50' } },
+    { id: 'approve', kind: 'approval', x: 1040, y: 24, config: { assignee: 'recruiting@northwind.example', question: 'Reject this candidate?' } },
+    { id: 'notify_recruiter', kind: 'connection.slack', x: 1300, y: 24, config: { token: '{{secrets.slack_bot_token}}', channel: '#hiring-ops' } },
+    { id: 'advance', kind: 'connection.email', x: 1040, y: 232, config: { to: '{{application.email}}', template: 'interview-invite' } },
+  ],
+  edges: [
+    { id: 'e1', source: 'inbound', target: 'fetch_application' },
+    { id: 'e2', source: 'fetch_application', target: 'screen' },
+    { id: 'e3', source: 'screen', target: 'gate' },
+    { id: 'e4', source: 'gate', target: 'approve', label: 'true' },
+    { id: 'e5', source: 'gate', target: 'advance', label: 'false' },
+    { id: 'e6', source: 'approve', target: 'notify_recruiter' },
+  ],
+};

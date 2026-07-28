@@ -1,0 +1,138 @@
+---
+import Base from '../../layouts/Base.astro';
+import LegalPage from '../../components/LegalPage.astro';
+
+const lang = 'es' as const;
+const title = 'Términos y condiciones';
+const lede =
+	'El acuerdo entre tú y Trazium: qué te debemos, qué nos debes y qué no está prometiendo ninguna de las dos partes.';
+---
+
+<Base
+	lang={lang}
+	title={`${title} — Trazium`}
+	description={lede}
+	canonicalPath="/es/terms"
+	altPath="/terms"
+>
+	<LegalPage
+		title={title}
+		updated="Última actualización: 28 de julio de 2026"
+		lede={lede}
+		reviewNotice="Borrador pendiente de revisión legal. No presentes este texto como contrato vinculante hasta que lo apruebe un abogado y se completen los datos de la entidad."
+	>
+		<h2>1. Entre quiénes es esto</h2>
+		<p>
+			Estos términos rigen tu uso de Trazium: la aplicación en trazium.app, la API
+			<code>/v1</code>, la interfaz de línea de comandos, el servidor MCP y la
+			documentación. Al crear una cuenta o usar cualquiera de ellos, los aceptas. Si
+			los aceptas en nombre de una organización, confirmas que estás autorizado a
+			obligarla.
+		</p>
+		<p>
+			<strong>[A completar antes de publicar: entidad contratante, CIF, domicilio
+			social, número de IVA y legislación aplicable.]</strong>
+		</p>
+
+		<h2>2. Tu cuenta</h2>
+		<ul>
+			<li>Eres responsable de lo que ocurra con tu cuenta y tus tokens de API.</li>
+			<li>El valor de un token se muestra una sola vez al crearlo; nosotros guardamos solo un hash argon2 y no podemos recuperarlo por ti.</li>
+			<li>Avísanos cuanto antes en <a href="mailto:hello@trazium.ai">hello@trazium.ai</a> si crees que una credencial ha quedado expuesta.</li>
+			<li>Debes ser mayor de 18 años y no tener prohibido recibir el servicio por la ley aplicable.</li>
+		</ul>
+
+		<h2>3. Tu contenido, y qué hacemos con él</h2>
+		<p>
+			Conservas todos los derechos sobre los flujos, definiciones, payloads y datos
+			que aportas. Nos concedes únicamente la licencia necesaria para prestarte el
+			servicio: almacenar, tratar y transmitir ese contenido para que tus flujos se
+			ejecuten y tu evidencia se conserve.
+		</p>
+		<p>
+			No usamos tu contenido para entrenar modelos. Las llamadas al modelo se hacen
+			con tus propias claves de proveedor, directamente contra el proveedor que
+			elegiste y bajo los términos de ese proveedor.
+		</p>
+
+		<h2>4. Uso aceptable</h2>
+		<p>No puedes usar Trazium para:</p>
+		<ul>
+			<li>incumplir la ley, ni ayudar a otro a incumplirla;</li>
+			<li>construir u operar un sistema prohibido por el artículo 5 del Reglamento Europeo de IA;</li>
+			<li>tratar datos personales para los que no tengas base jurídica;</li>
+			<li>atacar, saturar o sondear nuestra infraestructura, ni eludir los límites de tu plan;</li>
+			<li>falsificar, manipular o tergiversar la evidencia que produce el servicio, ni presentar una verificación fallida como superada.</li>
+		</ul>
+		<p>Podemos suspender una cuenta que esté causando daño, y te diremos por qué.</p>
+
+		<h2>5. Planes, facturación y límites</h2>
+		<ul>
+			<li>Las tarifas son las que figuran en la página de precios para tu plan, sin IVA.</li>
+			<li>Los planes mensuales se renuevan cada mes; los anuales, cada año. Cualquiera puede cancelarse antes de la siguiente renovación.</li>
+			<li>Los límites del plan —ejecuciones, retención, concurrencia, puestos, entornos— los impone el servicio. Una ejecución que rebase un límite termina con un evento que nombra el límite y el valor.</li>
+			<li>Los términos Enterprise, incluido el modo de despliegue y cualquier desarrollo a medida, se recogen en un pedido aparte. El desarrollo a medida se dimensiona y factura aparte de la licencia.</li>
+			<li>A los clientes de acceso temprano se les factura directamente; esas condiciones de factura se aplican junto a estas.</li>
+		</ul>
+
+		<h2>6. Retención y supresión</h2>
+		<p>
+			La evidencia se conserva durante la ventana de tu plan. Cuando vence, se
+			descarta la partición y esos eventos desaparecen. Exporta lo que necesites
+			conservar más allá: el paquete es tuyo y verifica sin nosotros.
+		</p>
+		<p>
+			Al terminar el contrato puedes exportar tus datos durante 30 días; después los
+			borramos, salvo lo que estemos legalmente obligados a conservar.
+		</p>
+
+		<h2>7. Disponibilidad</h2>
+		<p>
+			Trabajamos para mantener el servicio disponible y avisaremos del mantenimiento
+			planificado cuando podamos. Estos términos no prometen ninguna cifra de
+			disponibilidad; cualquier compromiso de nivel de servicio vive en un acuerdo
+			aparte y solo aplica si se ha firmado.
+		</p>
+
+		<h2>8. Lo que Trazium no es</h2>
+		<p>
+			Trazium produce registros. No te vuelve conforme con el Reglamento Europeo de
+			IA ni con ninguna otra norma, y nada de lo que emite es asesoramiento legal.
+			Decidir qué obligaciones aplican a tu sistema, y si tu evidencia las satisface,
+			sigue siendo tuyo.
+		</p>
+
+		<h2>9. Licencias</h2>
+		<p>
+			El core es propietario y se licencia, no se vende. No puedes copiarlo,
+			descompilarlo ni revenderlo salvo que la ley diga otra cosa. El verificador
+			independiente se publica aparte bajo Apache-2.0 y son esos términos los que lo
+			rigen, deliberadamente, para que tu evidencia pueda comprobarse sin confiar en
+			nosotros.
+		</p>
+
+		<h2>10. Garantías y responsabilidad</h2>
+		<p>
+			El servicio se presta «tal cual», sin garantías implícitas, en la medida en que
+			la ley lo permita. Ninguna de las partes responde por daños indirectos o
+			consecuenciales. Nuestra responsabilidad total en cualquier periodo de doce
+			meses se limita a las tarifas pagadas en ese periodo. Nada de esto limita la
+			responsabilidad que no puede limitarse legalmente, incluidas la muerte, los
+			daños personales o el dolo.
+		</p>
+
+		<h2>11. Cambios</h2>
+		<p>
+			Podemos actualizar estos términos. Para cambios sustanciales avisaremos por
+			correo con al menos 30 días de antelación, y seguir usando el servicio después
+			cuenta como aceptación. Si un cambio no te vale, cancela antes de que entre en
+			vigor y te devolveremos la parte no consumida de un periodo prepagado.
+		</p>
+
+		<h2>12. Legislación aplicable</h2>
+		<p>
+			<strong>[A completar antes de publicar: legislación aplicable y juzgados
+			competentes.]</strong>
+		</p>
+	</LegalPage>
+</Base>

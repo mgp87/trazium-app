@@ -1,0 +1,68 @@
+---
+import Base from '../layouts/Base.astro';
+import { t, href } from '../i18n';
+
+/* One 404 for both locales: the path that failed may not tell us the language,
+   so this leads with the English wording and offers both ways back. */
+const lang = 'en' as const;
+const c = t(lang);
+---
+
+<Base
+	lang={lang}
+	title="Not found — Trazium"
+	description="No record at this address."
+	canonicalPath="/404"
+	altPath="/404"
+	noindex
+>
+	<section class="shell nf">
+		<p class="label nf-code">404</p>
+		<h1 class="display nf-title">No record at this address.</h1>
+		<p class="prose nf-body">
+			The page you asked for is not here. It may have been moved, or the link
+			may have been mistyped.
+		</p>
+		<div class="nf-actions">
+			<a class="btn btn-primary" href={href(lang, '/')}>{c.nav.home}</a>
+			<a class="btn btn-ghost" href={href(lang, '/blog')}>{c.nav.blog}</a>
+			<a class="btn btn-ghost" href="/es/">Español</a>
+		</div>
+	</section>
+</Base>
+
+<style>
+	.nf {
+		padding-block: clamp(56px, 12vw, 140px) clamp(40px, 8vw, 100px);
+	}
+
+	.nf-code {
+		color: var(--copper);
+		padding-bottom: 16px;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.nf-title {
+		margin-top: clamp(28px, 5vw, 48px);
+		max-width: 16ch;
+	}
+
+	.nf-body {
+		margin-top: clamp(20px, 3vw, 32px);
+		max-width: 52ch;
+	}
+
+	.nf-actions {
+		margin-top: clamp(28px, 4vw, 44px);
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+	}
+
+	@media (max-width: 560px) {
+		.nf-actions .btn {
+			flex: 1 1 100%;
+			text-align: center;
+		}
+	}
+</style>

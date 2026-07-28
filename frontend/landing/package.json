@@ -12,6 +12,9 @@
     "astro": "astro"
   },
   "dependencies": {
+    "@astrojs/cloudflare": "^14.1.5",
+    "@astrojs/sitemap": "^3.7.3",
+    "@neondatabase/serverless": "^1.1.0",
     "astro": "^7.1.4"
   }
 }

@@ -1,0 +1,144 @@
+---
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import { t, type Locale } from '../i18n';
+import '../styles/global.css';
+
+interface Props {
+	lang: Locale;
+	title: string;
+	description: string;
+	/** Path of this same page in the other locale. */
+	altPath: string;
+	/** Path of this page in English, used to build the hreflang set. */
+	canonicalPath: string;
+	current?: 'home' | 'blog';
+	/** Extra schema.org nodes merged into this page's @graph. */
+	jsonLd?: Record<string, unknown>[];
+	/** Error pages and anything else that must stay out of the index. */
+	noindex?: boolean;
+}
+
+const {
+	lang,
+	title,
+	description,
+	altPath,
+	canonicalPath,
+	current,
+	jsonLd = [],
+	noindex = false,
+} = Astro.props;
+const c = t(lang);
+const site = Astro.site?.origin ?? 'https://trazium.ai';
+const enPath = lang === 'en' ? canonicalPath : altPath;
+const esPath = lang === 'es' ? canonicalPath : altPath;
+
+/* One @graph per page: the organisation and the site are always present, and
+   each page adds whatever else is true of it. Every claim here has to be
+   backed by something on the page — structured data that overstates is worse
+   than none, because it is what an assistant quotes. */
+const graph = [
+	{
+		'@type': 'Organization',
+		'@id': `${site}/#organization`,
+		name: 'Trazium',
+		url: `${site}/`,
+		logo: `${site}/web-app-manifest-512x512.png`,
+		email: 'hello@trazium.ai',
+		description: c.meta.description,
+		sameAs: ['https://trazium.dev', 'https://trazium.app'],
+	},
+	{
+		'@type': 'WebSite',
+		'@id': `${site}/#website`,
+		url: `${site}/`,
+		name: 'Trazium',
+		inLanguage: lang === 'es' ? 'es-ES' : 'en',
+		publisher: { '@id': `${site}/#organization` },
+	},
+	{
+		'@type': 'WebPage',
+		'@id': `${site}${canonicalPath}#webpage`,
+		url: `${site}${canonicalPath}`,
+		name: title,
+		description,
+		inLanguage: lang === 'es' ? 'es-ES' : 'en',
+		isPartOf: { '@id': `${site}/#website` },
+	},
+	...jsonLd,
+];
+const schema = { '@context': 'https://schema.org', '@graph': graph };
+---
+
+<!doctype html>
+<html lang={lang} dir={c.dir}>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<meta name="generator" content={Astro.generator} />
+
+		<link rel="icon" href="/favicon-96x96.png" type="image/png" sizes="96x96" />
+		<link rel="icon" href="/favicon.ico" sizes="any" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta property="og:image" content={`${site}/web-app-manifest-512x512.png`} />
+		{noindex && <meta name="robots" content="noindex, follow" />}
+		{!noindex && <link rel="canonical" href={`${site}${canonicalPath}`} />}
+		{!noindex && <link rel="alternate" hreflang="en" href={`${site}${enPath}`} />}
+		{!noindex && <link rel="alternate" hreflang="es" href={`${site}${esPath}`} />}
+		{!noindex && <link rel="alternate" hreflang="x-default" href={`${site}${enPath}`} />}
+
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:locale" content={lang === 'es' ? 'es_ES' : 'en_US'} />
+		<meta property="og:url" content={`${site}${canonicalPath}`} />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="theme-color" content="#0f1729" />
+		<script type="application/ld+json" set:html={JSON.stringify(schema)} />
+
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Spline+Sans+Mono:wght@300..700&display=swap"
+		/>
+	</head>
+
+	<body>
+		<a class="skip-link" href="#record">{c.nav.skip}</a>
+		<Nav lang={lang} altPath={altPath} current={current} />
+		<main id="record">
+			<slot />
+		</main>
+		<Footer lang={lang} altPath={altPath} />
+
+		<script>
+			/* The one authored moment: as each verification stanza enters, its
+			   copper rule draws across the head and the verdict stamps in.
+			   Content is fully visible before, during and after — only the rule
+			   and the stamp move. */
+			const stanzas = document.querySelectorAll<HTMLElement>('.stanza');
+			if (stanzas.length) {
+				const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+				if (reduce || !('IntersectionObserver' in window)) {
+					stanzas.forEach((s) => s.classList.add('is-resolved'));
+				} else {
+					const io = new IntersectionObserver(
+						(entries) => {
+							for (const entry of entries) {
+								if (!entry.isIntersecting) continue;
+								entry.target.classList.add('is-resolved');
+								io.unobserve(entry.target);
+							}
+						},
+						{ rootMargin: '0px 0px -22% 0px', threshold: 0.01 },
+					);
+					stanzas.forEach((s) => io.observe(s));
+				}
+			}
+		</script>
+	</body>
+</html>

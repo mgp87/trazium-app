@@ -1,0 +1,418 @@
+---
+import { TIERS, annualMonthly, annualTotal, money, num, unlimited } from '../data/pricing';
+import { t, LOGIN_URL, CONTACT_URL, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+}
+const { lang } = Astro.props;
+const c = t(lang);
+const loc = lang === 'es' ? 'es' : 'en';
+
+const cards = TIERS.map((tier) => ({
+	tier,
+	copy: c.pricing.tiers[tier.id],
+	monthlyLabel: tier.monthly === null ? null : money(tier.monthly, loc),
+	annualLabel: tier.monthly === null ? null : money(annualMonthly(tier.monthly), loc),
+	annualSum: tier.monthly === null ? null : money(annualTotal(tier.monthly), loc),
+}));
+---
+
+<section class="shell page">
+	<h1 class="display page-title">{c.pricing.title}</h1>
+	<p class="prose lede">{c.pricing.lede}</p>
+
+	<!-- Billing period. Prices are in the DOM for both periods; the toggle
+	     swaps which is shown, so there is no layout shift and no fetch. -->
+	<div class="switch" data-billing="monthly">
+		<div class="switch-track" role="group" aria-label={c.pricing.monthly}>
+			<button type="button" class="switch-btn is-on" data-period="monthly" aria-pressed="true">
+				{c.pricing.monthly}
+			</button>
+			<button type="button" class="switch-btn" data-period="yearly" aria-pressed="false">
+				{c.pricing.yearly}
+				<span class="switch-save">{c.pricing.save}</span>
+			</button>
+		</div>
+	</div>
+
+	<div class="tiers">
+		{
+			cards.map(({ tier, copy, monthlyLabel, annualLabel, annualSum }) => (
+				<article class="tier" data-featured={tier.featured ? '' : undefined}>
+					<h2 class="tier-name">{copy.name}</h2>
+					<p class="tier-blurb">{copy.blurb}</p>
+
+					<p class="tier-price">
+						{monthlyLabel === null ? (
+							<span class="tier-amount">{(copy as any).price}</span>
+						) : (
+							<>
+								<span class="tier-amount" data-monthly>
+									{monthlyLabel}
+								</span>
+								<span class="tier-amount" data-yearly hidden>
+									{annualLabel}
+								</span>
+								<span class="data tier-per">{c.pricing.perMonth}</span>
+							</>
+						)}
+					</p>
+
+					{monthlyLabel !== null && (
+						<p class="data tier-billed">
+							<span data-monthly>{c.pricing.billedMonthly}</span>
+							<span data-yearly hidden>
+								{annualSum} {c.pricing.annualTotal} · {c.pricing.billedAnnually}
+							</span>
+						</p>
+					)}
+
+					<a
+						class={`btn ${tier.featured ? 'btn-primary' : 'btn-ghost'} tier-cta`}
+						href={tier.id === 'enterprise' ? CONTACT_URL : LOGIN_URL}
+					>
+						{tier.id === 'enterprise' ? c.pricing.ctaEnterprise : c.pricing.cta}
+					</a>
+
+					<dl class="tier-limits">
+						<div><dt>{c.pricing.limits.runs}</dt><dd class="data">{num(tier.limits.runs, loc)}</dd></div>
+						<div>
+							<dt>{c.pricing.limits.retention}</dt>
+							<dd class="data">
+								{tier.limits.retentionDays === null
+									? '—'
+									: `${num(tier.limits.retentionDays, loc)} ${c.pricing.days}`}
+							</dd>
+						</div>
+						<div><dt>{c.pricing.limits.concurrency}</dt><dd class="data">{num(tier.limits.concurrency, loc)}</dd></div>
+						<div><dt>{c.pricing.limits.seats}</dt><dd class="data">{unlimited(tier.limits.seats, loc)}</dd></div>
+						<div><dt>{c.pricing.limits.environments}</dt><dd class="data">{unlimited(tier.limits.environments, loc)}</dd></div>
+					</dl>
+
+					<p class="label tier-included">{c.pricing.included}</p>
+					<ul class="tier-features">
+						{copy.features.map((f) => <li>{f}</li>)}
+					</ul>
+
+					{copy.planned.length > 0 && (
+						<>
+							<p class="label tier-included tier-planned-label">
+								{c.pricing.plannedIncluded}
+							</p>
+							<ul class="tier-features tier-planned">
+								{copy.planned.map((f) => <li>{f}</li>)}
+							</ul>
+						</>
+					)}
+
+					{tier.id === 'enterprise' && (
+						<>
+							<p class="label tier-included">{(copy as any).modesLabel}</p>
+							<ul class="tier-features tier-modes">
+								{(copy as any).modes.map((mode: string) => <li>{mode}</li>)}
+							</ul>
+							<p class="data tier-custom">{(copy as any).customNote}</p>
+						</>
+					)}
+				</article>
+			))
+		}
+	</div>
+
+	<p class="data pricing-note">{c.pricing.note}</p>
+
+	<h2 class="headline faq-title">{c.pricing.faqTitle}</h2>
+	<dl class="faqs">
+		{
+			c.pricing.faqs.map((f) => (
+				<div class="faq">
+					<dt class="faq-q">{f.q}</dt>
+					<dd class="faq-a prose">{f.a}</dd>
+				</div>
+			))
+		}
+	</dl>
+</section>
+
+<script>
+	const root = document.querySelector('.switch');
+	if (root) {
+		const buttons = root.querySelectorAll<HTMLButtonElement>('.switch-btn');
+		const setPeriod = (period: string) => {
+			for (const button of buttons) {
+				const on = button.dataset.period === period;
+				button.classList.toggle('is-on', on);
+				button.setAttribute('aria-pressed', String(on));
+			}
+			for (const el of document.querySelectorAll<HTMLElement>('[data-monthly]')) {
+				el.hidden = period !== 'monthly';
+			}
+			for (const el of document.querySelectorAll<HTMLElement>('[data-yearly]')) {
+				el.hidden = period !== 'yearly';
+			}
+		};
+		for (const button of buttons) {
+			button.addEventListener('click', () => setPeriod(button.dataset.period ?? 'monthly'));
+		}
+	}
+</script>
+
+<style>
+	.page {
+		padding-block: clamp(32px, 7vw, 88px) 0;
+	}
+
+	.page-title {
+		max-width: 18ch;
+	}
+
+	.lede {
+		margin-top: clamp(20px, 3vw, 34px);
+		max-width: 58ch;
+	}
+
+	/* ------------------------------------------------------------ switch */
+	.switch {
+		margin-top: clamp(28px, 4vw, 44px);
+		display: flex;
+	}
+
+	.switch-track {
+		display: inline-flex;
+		border: 1px solid var(--rule);
+	}
+
+	.switch-btn {
+		background: transparent;
+		border: 0;
+		color: var(--bone-dim);
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 500;
+		letter-spacing: 0.13em;
+		text-transform: uppercase;
+		padding: 12px 20px;
+		cursor: pointer;
+		display: inline-flex;
+		align-items: center;
+		gap: 10px;
+		transition:
+			background 180ms var(--ease-verify),
+			color 180ms var(--ease-verify);
+	}
+
+	.switch-btn.is-on {
+		background: var(--copper);
+		color: var(--ink-deep);
+		font-weight: 600;
+	}
+
+	.switch-save {
+		color: var(--verdigris);
+	}
+
+	.switch-btn.is-on .switch-save {
+		color: var(--ink-deep);
+	}
+
+	/* ------------------------------------------------------------- tiers */
+	.tiers {
+		margin-top: clamp(28px, 4vw, 44px);
+		display: grid;
+		gap: 20px;
+	}
+
+	.tier {
+		border: 1px solid var(--rule);
+		background: var(--ink-raised);
+		padding: clamp(20px, 3vw, 28px);
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.tier[data-featured] {
+		border-color: var(--copper);
+	}
+
+	.tier-flag {
+		color: var(--copper);
+		margin-bottom: 12px;
+	}
+
+	.tier-name {
+		font-size: 1.375rem;
+		font-weight: 600;
+		line-height: 1.2;
+		letter-spacing: -0.015em;
+		color: var(--bone);
+	}
+
+	.tier-blurb {
+		margin-top: 10px;
+		color: var(--bone-dim);
+		font-size: 0.9375rem;
+	}
+
+	.tier-price {
+		margin-top: 22px;
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
+	.tier-amount {
+		font-family: var(--font-mono);
+		font-size: 2rem;
+		line-height: 1;
+		color: var(--bone);
+		font-variant-numeric: tabular-nums slashed-zero;
+	}
+
+	.tier-per,
+	.tier-billed {
+		color: var(--bone-faint);
+	}
+
+	.tier-billed {
+		margin-top: 8px;
+		min-height: 1.5em;
+	}
+
+	.tier-cta {
+		margin-top: 22px;
+		text-align: center;
+	}
+
+	.tier-limits {
+		margin-top: 26px;
+		border-top: 1px solid var(--copper-deep);
+	}
+
+	.tier-limits > div {
+		display: flex;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.tier-limits dt {
+		color: var(--bone-faint);
+		font-size: 0.8125rem;
+	}
+
+	.tier-limits dd {
+		color: var(--bone);
+		margin: 0;
+	}
+
+	.tier-included {
+		margin-top: 24px;
+		color: var(--bone-faint);
+		padding-bottom: 10px;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.tier-features {
+		list-style: none;
+		padding: 0;
+		margin: 14px 0 0;
+		display: grid;
+		gap: 10px;
+		color: var(--bone-dim);
+		font-size: 0.9375rem;
+	}
+
+	.tier-features li {
+		padding-left: 20px;
+		position: relative;
+	}
+
+	.tier-features li::before {
+		content: '—';
+		position: absolute;
+		left: 0;
+		color: var(--copper);
+	}
+
+	.tier-modes li::before {
+		content: '·';
+	}
+
+	/* Marked, not hidden: a buyer comparing plans today needs to know which
+	   lines they can use today. */
+	.tier-planned-label {
+		color: var(--copper);
+	}
+
+	.tier-planned {
+		color: var(--bone-faint);
+	}
+
+	.tier-planned li::before {
+		content: '◦';
+	}
+
+	.tier-custom {
+		margin-top: 18px;
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 14px;
+	}
+
+	.pricing-note {
+		margin-top: clamp(28px, 4vw, 44px);
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 16px;
+		max-width: 68ch;
+	}
+
+	/* --------------------------------------------------------------- faq */
+	.faq-title {
+		margin-top: clamp(48px, 7vw, 88px);
+		padding-bottom: 16px;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.faqs {
+		margin: 0;
+	}
+
+	.faq {
+		padding: 22px 0;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.faq-q {
+		color: var(--bone);
+		font-weight: 600;
+	}
+
+	.faq-a {
+		margin: 10px 0 0;
+	}
+
+	@media (min-width: 760px) {
+		.tiers {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	@media (min-width: 1120px) {
+		.tiers {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+		.faq {
+			display: grid;
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+			gap: 32px;
+		}
+		.faq-a {
+			margin-top: 0;
+		}
+	}
+</style>

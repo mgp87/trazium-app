@@ -1,0 +1,36 @@
+---
+import Base from '../layouts/Base.astro';
+import ChecklistPage from '../components/ChecklistPage.astro';
+import { t } from '../i18n';
+
+const lang = 'en' as const;
+const c = t(lang);
+
+const jsonLd = [
+	{
+		'@type': 'DigitalDocument',
+		name: c.checklist.title,
+		description: c.checklist.lede,
+		inLanguage: 'en',
+		author: { '@type': 'Person', name: 'Miguel Girón' },
+		publisher: { '@id': 'https://trazium.ai/#organization' },
+		isAccessibleForFree: true,
+		about: {
+			'@type': 'Legislation',
+			name: 'Regulation (EU) 2024/1689 (Artificial Intelligence Act)',
+			legislationJurisdiction: 'European Union',
+		},
+	},
+];
+---
+
+<Base
+	lang={lang}
+	title={`${c.checklist.title} — Trazium`}
+	description={c.checklist.lede}
+	canonicalPath="/eu-ai-act-checklist"
+	jsonLd={jsonLd}
+	altPath="/es/eu-ai-act-checklist"
+>
+	<ChecklistPage lang={lang} />
+</Base>

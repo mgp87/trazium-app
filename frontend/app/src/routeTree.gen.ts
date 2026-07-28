@@ -10,12 +10,73 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApprovalsRouteImport } from './routes/approvals'
+import { Route as LimitsRouteImport } from './routes/limits'
+import { Route as MembersRouteImport } from './routes/members'
+import { Route as SecretsRouteImport } from './routes/secrets'
+import { Route as SignupRouteImport } from './routes/signup'
+import { Route as TokensRouteImport } from './routes/tokens'
+import { Route as RunsIndexRouteImport } from './routes/runs.index'
+import { Route as RunsRunIdRouteImport } from './routes/runs.$runId'
+import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
+import { Route as WorkflowsSlugRouteImport } from './routes/workflows.$slug'
 import { Route as ApiAuthCallbackRouteImport } from './routes/api/auth/callback'
 import { Route as ApiAuthSignInRouteImport } from './routes/api/auth/sign-in'
+import { Route as ApiAuthSignUpRouteImport } from './routes/api/auth/sign-up'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApprovalsRoute = ApprovalsRouteImport.update({
+  id: '/approvals',
+  path: '/approvals',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LimitsRoute = LimitsRouteImport.update({
+  id: '/limits',
+  path: '/limits',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MembersRoute = MembersRouteImport.update({
+  id: '/members',
+  path: '/members',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecretsRoute = SecretsRouteImport.update({
+  id: '/secrets',
+  path: '/secrets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TokensRoute = TokensRouteImport.update({
+  id: '/tokens',
+  path: '/tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RunsIndexRoute = RunsIndexRouteImport.update({
+  id: '/runs/',
+  path: '/runs/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RunsRunIdRoute = RunsRunIdRouteImport.update({
+  id: '/runs/$runId',
+  path: '/runs/$runId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkflowsIndexRoute = WorkflowsIndexRouteImport.update({
+  id: '/workflows/',
+  path: '/workflows/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WorkflowsSlugRoute = WorkflowsSlugRouteImport.update({
+  id: '/workflows/$slug',
+  path: '/workflows/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAuthCallbackRoute = ApiAuthCallbackRouteImport.update({
@@ -28,35 +89,127 @@ const ApiAuthSignInRoute = ApiAuthSignInRouteImport.update({
   path: '/api/auth/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthSignUpRoute = ApiAuthSignUpRouteImport.update({
+  id: '/api/auth/sign-up',
+  path: '/api/auth/sign-up',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/approvals': typeof ApprovalsRoute
+  '/limits': typeof LimitsRoute
+  '/members': typeof MembersRoute
+  '/secrets': typeof SecretsRoute
+  '/signup': typeof SignupRoute
+  '/tokens': typeof TokensRoute
+  '/runs/$runId': typeof RunsRunIdRoute
+  '/workflows/$slug': typeof WorkflowsSlugRoute
+  '/runs/': typeof RunsIndexRoute
+  '/workflows/': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
+  '/api/auth/sign-up': typeof ApiAuthSignUpRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/approvals': typeof ApprovalsRoute
+  '/limits': typeof LimitsRoute
+  '/members': typeof MembersRoute
+  '/secrets': typeof SecretsRoute
+  '/signup': typeof SignupRoute
+  '/tokens': typeof TokensRoute
+  '/runs/$runId': typeof RunsRunIdRoute
+  '/workflows/$slug': typeof WorkflowsSlugRoute
+  '/runs': typeof RunsIndexRoute
+  '/workflows': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
+  '/api/auth/sign-up': typeof ApiAuthSignUpRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/approvals': typeof ApprovalsRoute
+  '/limits': typeof LimitsRoute
+  '/members': typeof MembersRoute
+  '/secrets': typeof SecretsRoute
+  '/signup': typeof SignupRoute
+  '/tokens': typeof TokensRoute
+  '/runs/$runId': typeof RunsRunIdRoute
+  '/workflows/$slug': typeof WorkflowsSlugRoute
+  '/runs/': typeof RunsIndexRoute
+  '/workflows/': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
+  '/api/auth/sign-up': typeof ApiAuthSignUpRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/auth/callback' | '/api/auth/sign-in'
+  fullPaths:
+    | '/'
+    | '/approvals'
+    | '/limits'
+    | '/members'
+    | '/secrets'
+    | '/signup'
+    | '/tokens'
+    | '/runs/$runId'
+    | '/workflows/$slug'
+    | '/runs/'
+    | '/workflows/'
+    | '/api/auth/callback'
+    | '/api/auth/sign-in'
+    | '/api/auth/sign-up'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/auth/callback' | '/api/auth/sign-in'
-  id: '__root__' | '/' | '/api/auth/callback' | '/api/auth/sign-in'
+  to:
+    | '/'
+    | '/approvals'
+    | '/limits'
+    | '/members'
+    | '/secrets'
+    | '/signup'
+    | '/tokens'
+    | '/runs/$runId'
+    | '/workflows/$slug'
+    | '/runs'
+    | '/workflows'
+    | '/api/auth/callback'
+    | '/api/auth/sign-in'
+    | '/api/auth/sign-up'
+  id:
+    | '__root__'
+    | '/'
+    | '/approvals'
+    | '/limits'
+    | '/members'
+    | '/secrets'
+    | '/signup'
+    | '/tokens'
+    | '/runs/$runId'
+    | '/workflows/$slug'
+    | '/runs/'
+    | '/workflows/'
+    | '/api/auth/callback'
+    | '/api/auth/sign-in'
+    | '/api/auth/sign-up'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApprovalsRoute: typeof ApprovalsRoute
+  LimitsRoute: typeof LimitsRoute
+  MembersRoute: typeof MembersRoute
+  SecretsRoute: typeof SecretsRoute
+  SignupRoute: typeof SignupRoute
+  TokensRoute: typeof TokensRoute
+  RunsRunIdRoute: typeof RunsRunIdRoute
+  WorkflowsSlugRoute: typeof WorkflowsSlugRoute
+  RunsIndexRoute: typeof RunsIndexRoute
+  WorkflowsIndexRoute: typeof WorkflowsIndexRoute
   ApiAuthCallbackRoute: typeof ApiAuthCallbackRoute
   ApiAuthSignInRoute: typeof ApiAuthSignInRoute
+  ApiAuthSignUpRoute: typeof ApiAuthSignUpRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -66,6 +219,76 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approvals': {
+      id: '/approvals'
+      path: '/approvals'
+      fullPath: '/approvals'
+      preLoaderRoute: typeof ApprovalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/limits': {
+      id: '/limits'
+      path: '/limits'
+      fullPath: '/limits'
+      preLoaderRoute: typeof LimitsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/members': {
+      id: '/members'
+      path: '/members'
+      fullPath: '/members'
+      preLoaderRoute: typeof MembersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/secrets': {
+      id: '/secrets'
+      path: '/secrets'
+      fullPath: '/secrets'
+      preLoaderRoute: typeof SecretsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tokens': {
+      id: '/tokens'
+      path: '/tokens'
+      fullPath: '/tokens'
+      preLoaderRoute: typeof TokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runs/': {
+      id: '/runs/'
+      path: '/runs'
+      fullPath: '/runs/'
+      preLoaderRoute: typeof RunsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/runs/$runId': {
+      id: '/runs/$runId'
+      path: '/runs/$runId'
+      fullPath: '/runs/$runId'
+      preLoaderRoute: typeof RunsRunIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workflows/': {
+      id: '/workflows/'
+      path: '/workflows'
+      fullPath: '/workflows/'
+      preLoaderRoute: typeof WorkflowsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/workflows/$slug': {
+      id: '/workflows/$slug'
+      path: '/workflows/$slug'
+      fullPath: '/workflows/$slug'
+      preLoaderRoute: typeof WorkflowsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/callback': {
@@ -82,14 +305,42 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/sign-up': {
+      id: '/api/auth/sign-up'
+      path: '/api/auth/sign-up'
+      fullPath: '/api/auth/sign-up'
+      preLoaderRoute: typeof ApiAuthSignUpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApprovalsRoute: ApprovalsRoute,
+  LimitsRoute: LimitsRoute,
+  MembersRoute: MembersRoute,
+  SecretsRoute: SecretsRoute,
+  SignupRoute: SignupRoute,
+  TokensRoute: TokensRoute,
+  RunsRunIdRoute: RunsRunIdRoute,
+  WorkflowsSlugRoute: WorkflowsSlugRoute,
+  RunsIndexRoute: RunsIndexRoute,
+  WorkflowsIndexRoute: WorkflowsIndexRoute,
   ApiAuthCallbackRoute: ApiAuthCallbackRoute,
   ApiAuthSignInRoute: ApiAuthSignInRoute,
+  ApiAuthSignUpRoute: ApiAuthSignUpRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

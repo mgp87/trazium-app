@@ -1,0 +1,31 @@
+---
+import Base from '../../layouts/Base.astro';
+import Home from '../../components/Home.astro';
+import { t } from '../../i18n';
+
+const lang = 'es' as const;
+const c = t(lang);
+
+const jsonLd = [
+	{
+		'@type': 'SoftwareApplication',
+		name: 'Trazium',
+		applicationCategory: 'DeveloperApplication',
+		operatingSystem: 'Web, macOS, Linux',
+		url: 'https://trazium.app/',
+		description: c.meta.description,
+	},
+];
+---
+
+<Base
+	lang={lang}
+	title={c.meta.title}
+	description={c.meta.description}
+	canonicalPath="/es/"
+	altPath="/"
+	current="home"
+	jsonLd={jsonLd}
+>
+	<Home lang={lang} />
+</Base>

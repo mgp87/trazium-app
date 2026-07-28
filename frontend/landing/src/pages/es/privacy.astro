@@ -1,0 +1,173 @@
+---
+import Base from '../../layouts/Base.astro';
+import LegalPage from '../../components/LegalPage.astro';
+import ErasureForm from '../../components/ErasureForm.astro';
+
+const lang = 'es' as const;
+const title = 'Privacidad y cookies';
+const lede =
+	'Qué recoge Trazium, para qué, cuánto tiempo lo conserva y cómo hacer que lo borremos.';
+---
+
+<Base
+	lang={lang}
+	title={`${title} — Trazium`}
+	description={lede}
+	canonicalPath="/es/privacy"
+	altPath="/privacy"
+>
+	<LegalPage
+		title={title}
+		updated="Última actualización: 28 de julio de 2026"
+		lede={lede}
+		reviewNotice="Borrador pendiente de revisión legal. No publiques este texto como política vinculante hasta que lo apruebe un abogado y se completen los datos del responsable."
+	>
+		<h2>Quiénes somos</h2>
+		<p>
+			Trazium («nosotros») es el responsable del tratamiento de los datos personales
+			descritos aquí. Escríbenos a <a href="mailto:hello@trazium.ai">hello@trazium.ai</a>
+			para cualquier duda sobre esta política o para ejercer alguno de los derechos
+			que se listan más abajo.
+		</p>
+		<p>
+			<strong>[A completar antes de publicar: denominación social, CIF, domicilio
+			social y contacto de protección de datos o DPD.]</strong>
+		</p>
+
+		<h2>Qué recogemos, y para qué</h2>
+		<div class="table-scroll">
+			<table>
+				<thead>
+					<tr><th>Dato</th><th>Para qué</th><th>Base jurídica</th><th>Conservación</th></tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td>Correo electrónico y, opcionalmente, puesto y empresa, del formulario
+						de la checklist del Reglamento Europeo de IA</td>
+						<td>Para enviarte la checklist y, si lo pediste, novedades de producto</td>
+						<td>Consentimiento</td>
+						<td>Hasta que retires el consentimiento</td>
+					</tr>
+					<tr>
+						<td>Datos de cuenta: nombre, correo de trabajo, organización</td>
+						<td>Para operar tu cuenta e identificar quién realizó cada acción</td>
+						<td>Ejecución de un contrato</td>
+						<td>Vida de la cuenta, y 12 meses más</td>
+					</tr>
+					<tr>
+						<td>Identidad del actor dentro del registro de eventos: quién aprobó,
+						canceló o desplegó, y el motivo que dio</td>
+						<td>Esto es el producto. La supervisión humana solo es evidencia si
+						nombra a una persona</td>
+						<td>Ejecución de un contrato; obligación legal del cliente</td>
+						<td>La ventana de retención de tu plan</td>
+					</tr>
+					<tr>
+						<td>Correspondencia que nos envías</td>
+						<td>Para responderte</td>
+						<td>Interés legítimo</td>
+						<td>24 meses</td>
+					</tr>
+					<tr>
+						<td>Señales de seguridad y abuso, incluida la IP al registrarte</td>
+						<td>Límites de tasa y prevención de abuso</td>
+						<td>Interés legítimo</td>
+						<td>90 días</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+
+		<h2>El contenido de tus flujos es tuyo</h2>
+		<p>
+			Los datos que circulan por tus flujos —los payloads, los prompts, las
+			respuestas del modelo y los documentos que tocan tus ejecuciones— los tratamos
+			por cuenta tuya, como encargados. Tú decides qué entra en un flujo y cuánto
+			tiempo se conserva. No los usamos para entrenar modelos y no revendemos
+			inferencia: las llamadas al modelo se hacen con tus propias claves de
+			proveedor, directamente contra el proveedor que elegiste.
+		</p>
+		<p>
+			Los secretos y credenciales viven bajo cifrado de sobre y se resuelven en
+			memoria justo antes de que un nodo se ejecute. El registro de eventos guarda
+			la referencia, nunca el valor.
+		</p>
+
+		<h2>Cookies</h2>
+		<p>
+			Este sitio de marketing no instala cookies de analítica, publicidad ni
+			elaboración de perfiles, así que no hay banner de consentimiento que aceptar.
+			Dos cosas sí usan almacenamiento:
+		</p>
+		<ul>
+			<li>
+				<strong>Cloudflare Turnstile</strong>, solo en el formulario de la checklist,
+				para distinguir a una persona de un bot. Es una medida de seguridad
+				estrictamente necesaria y solo se ejecuta en esa página.
+			</li>
+			<li>
+				<strong>Una cookie de sesión en la aplicación</strong> de trazium.app, que se
+				establece al iniciar sesión. Es estrictamente necesaria para mantenerte
+				dentro.
+			</li>
+		</ul>
+		<p>
+			Ninguna se usa para seguirte entre sitios. Si algún día añadimos analítica,
+			esta sección cambia primero y se pide consentimiento antes de instalar nada.
+		</p>
+
+		<h2>Quién más trata tus datos</h2>
+		<ul>
+			<li><strong>Cloudflare</strong> — alojamiento, CDN y protección frente a bots (UE/global)</li>
+			<li><strong>Neon</strong> — Postgres gestionado para el contenido del sitio (región UE)</li>
+			<li><strong>Resend</strong> — correo transaccional</li>
+			<li><strong>WorkOS</strong> — autenticación de la aplicación</li>
+			<li><strong>Stripe</strong> — pagos, en los planes de pago</li>
+			<li><strong>Sentry</strong> — monitorización de errores, con depuración de payloads</li>
+		</ul>
+		<p>
+			Todos están vinculados por un contrato de encargo del tratamiento. Cuando una
+			transferencia sale del EEE, se ampara en Cláusulas Contractuales Tipo.
+		</p>
+
+		<h2>Tus derechos</h2>
+		<p>
+			Puedes pedirnos una copia de tus datos, su rectificación, su supresión, la
+			limitación de su tratamiento u oponerte a un tratamiento basado en interés
+			legítimo. Cuando el tratamiento se apoya en el consentimiento, puedes
+			retirarlo en cualquier momento, y hacerlo no afecta a lo ya ocurrido.
+		</p>
+		<p>
+			Escribe a <a href="mailto:hello@trazium.ai">hello@trazium.ai</a> y te
+			responderemos en el plazo de un mes. Si no quedas conforme, puedes reclamar
+			ante la autoridad de control de tu país; en España, la
+			<a href="https://www.aepd.es/">Agencia Española de Protección de Datos</a>.
+		</p>
+
+		<h2>Un límite honesto</h2>
+		<p>
+			El registro de eventos es de solo anexado por diseño: el rol de aplicación no
+			tiene <code>UPDATE</code> ni <code>DELETE</code>. Cuando una solicitud de
+			supresión afecta a la identidad de un actor dentro de la cadena de un cliente,
+			actuamos siguiendo su instrucción como encargados, y la supresión se hace
+			venciendo la ventana de retención en lugar de reescribiendo la historia,
+			porque un registro que se puede reescribir nunca fue evidencia. Si necesitas
+			una ventana más corta, configúrala.
+		</p>
+
+		<h2>Cambios</h2>
+		<p>
+			Si esta política cambia de forma sustancial lo diremos aquí y, cuando el
+			cambio afecte al consentimiento, lo volveremos a pedir en lugar de suponerlo.
+		</p>
+
+		<h2>Pídenos que borremos tus datos</h2>
+		<p>
+			No hace falta que redactes un correo. Usa el formulario de abajo y te
+			enviaremos un acuse por escrito, para que tengas constancia de cuándo lo
+			pediste.
+		</p>
+
+		<ErasureForm slot="after" lang={lang} />
+	</LegalPage>
+</Base>

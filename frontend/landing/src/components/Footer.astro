@@ -1,0 +1,151 @@
+---
+import Mark from './Mark.astro';
+import { t, href, other, DOCS_URL, CONTACT_URL, LOGIN_URL, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+	altPath: string;
+}
+const { lang, altPath } = Astro.props;
+const c = t(lang);
+const alt = other(lang);
+const year = 2026;
+---
+
+<footer class="foot">
+	<div class="shell foot-inner">
+		<div class="foot-brand">
+			<span class="wordmark">
+				<Mark class="wordmark-glyph" />
+				<span>Trazium</span>
+			</span>
+			<p class="foot-tagline">{c.footer.tagline}</p>
+		</div>
+
+		<nav class="foot-links" aria-label={c.nav.menu}>
+			<a class="navlink" href={href(lang, '/')}>{c.nav.home}</a>
+			<a class="navlink" href={href(lang, '/features')}>{c.features.navLabel}</a>
+			<a class="navlink" href={href(lang, '/pricing')}>{c.pricing.navLabel}</a>
+			<a class="navlink" href={href(lang, '/blog')}>{c.nav.blog}</a>
+			<a class="navlink" href={href(lang, '/eu-ai-act-checklist')}>{c.aiact.navLabel}</a>
+			<a class="navlink" href={DOCS_URL}>{c.nav.docs}</a>
+			<a class="navlink" href={CONTACT_URL}>{c.nav.contact}</a>
+			<a class="navlink" href={LOGIN_URL}>{c.nav.login}</a>
+			<a class="navlink" href={altPath} lang={alt} hreflang={alt}>{c.footer.switchTo}</a>
+		</nav>
+	</div>
+
+	<div class="shell foot-legal">
+		<nav class="foot-legal-links" aria-label={c.nav.menu}>
+			<a class="navlink" href={href(lang, '/privacy')}>{c.legal.privacy}</a>
+			<a class="navlink" href={href(lang, '/terms')}>{c.legal.terms}</a>
+			<a class="navlink" href={`${href(lang, '/privacy')}#erase`}>{c.erasure.navLabel}</a>
+		</nav>
+		<p class="data foot-license">{c.footer.license}</p>
+		<p class="data foot-copy">© {year} {c.footer.rights}</p>
+	</div>
+</footer>
+
+<style>
+	.foot {
+		background: var(--ink-deep);
+		border-top: 1px solid var(--copper-deep);
+		margin-top: clamp(64px, 10vw, 144px);
+	}
+
+	.foot-inner {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 32px 64px;
+		justify-content: space-between;
+		padding-block: clamp(40px, 6vw, 64px) 32px;
+	}
+
+	.wordmark {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		color: var(--bone);
+		font-weight: 800;
+		font-size: 0.9375rem;
+		font-variation-settings: 'wdth' 118;
+		letter-spacing: 0.18em;
+		text-transform: uppercase;
+	}
+
+	.wordmark-glyph {
+		color: var(--copper);
+		flex: none;
+	}
+
+	.foot-tagline {
+		margin-top: 14px;
+		color: var(--bone-dim);
+		max-width: 34ch;
+	}
+
+	.foot-links {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, auto));
+		gap: 14px 48px;
+		align-content: start;
+	}
+
+	.navlink {
+		font-family: var(--font-mono);
+		font-size: 0.6875rem;
+		font-weight: 500;
+		letter-spacing: 0.13em;
+		text-transform: uppercase;
+		color: var(--bone-dim);
+		text-decoration: none;
+		border-bottom: 1px solid transparent;
+		/* Stacked in one column on a phone, so they need real height. */
+		padding: 11px 0 4px;
+		min-height: 40px;
+		display: inline-flex;
+		align-items: center;
+		justify-self: start;
+		transition:
+			color 180ms var(--ease-verify),
+			border-color 180ms var(--ease-verify);
+	}
+
+	.navlink:hover {
+		color: var(--copper);
+		border-bottom-color: var(--copper);
+	}
+
+	.foot-legal-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px 28px;
+		flex-basis: 100%;
+		padding-bottom: 8px;
+	}
+
+	.foot-legal {
+		border-top: 1px solid var(--rule);
+		padding-block: 24px 40px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px 48px;
+		justify-content: space-between;
+		align-items: baseline;
+	}
+
+	.foot-license {
+		color: var(--bone-faint);
+		max-width: 72ch;
+	}
+
+	.foot-copy {
+		color: var(--bone-faint);
+	}
+
+	@media (max-width: 560px) {
+		.foot-links {
+			grid-template-columns: 1fr;
+		}
+	}
+</style>

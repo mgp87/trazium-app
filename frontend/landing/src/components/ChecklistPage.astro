@@ -1,0 +1,166 @@
+---
+import ChecklistForm from './ChecklistForm.astro';
+import { t, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+}
+const { lang } = Astro.props;
+const c = t(lang);
+---
+
+<section class="shell page">
+	<p class="label eyebrow">{c.checklist.eyebrow}</p>
+
+	<h1 class="display page-title">{c.checklist.title}</h1>
+
+	<div class="cols">
+		<div class="body">
+			<p class="prose lede">{c.checklist.lede}</p>
+			<p class="data meta">{c.checklist.meta}</p>
+
+			<h2 class="label covers">{c.checklist.covers}</h2>
+			<ul class="covers-list">
+				{
+					c.checklist.coverItems.map((item, i) => (
+						<li class="covers-item">
+							<span class="data covers-no">{String(i + 1).padStart(2, '0')}</span>
+							<span>{item}</span>
+						</li>
+					))
+				}
+			</ul>
+
+			<hr class="rule-copper articles-rule" />
+			<ul class="articles">
+				{
+					c.aiact.articles.map((a) => (
+						<li class="article">
+							<span class="data article-ref">{a.ref}</span>
+							<span class="article-text">{a.text}</span>
+						</li>
+					))
+				}
+			</ul>
+			<p class="data aiact-note">{c.aiact.note}</p>
+		</div>
+
+		<div class="form-col">
+			<ChecklistForm lang={lang} />
+		</div>
+	</div>
+</section>
+
+<style>
+	.page {
+		padding-block: clamp(32px, 7vw, 88px) 0;
+	}
+
+	.eyebrow {
+		color: var(--bone-faint);
+		padding-bottom: 16px;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.page-title {
+		margin-top: clamp(24px, 5vw, 44px);
+		max-width: 20ch;
+	}
+
+	.cols {
+		margin-top: clamp(32px, 5vw, 56px);
+		display: grid;
+		gap: clamp(32px, 5vw, 64px);
+	}
+
+	.lede {
+		color: var(--bone);
+		max-width: 60ch;
+	}
+
+	.meta {
+		margin-top: 18px;
+		color: var(--bone-faint);
+		max-width: 60ch;
+	}
+
+	.covers {
+		margin-top: clamp(36px, 5vw, 52px);
+		color: var(--bone-faint);
+		padding-bottom: 14px;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.covers-list {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+
+	.covers-item {
+		display: grid;
+		grid-template-columns: 3.5ch minmax(0, 1fr);
+		gap: 16px;
+		padding: 16px 0;
+		border-bottom: 1px solid var(--rule);
+		color: var(--bone-dim);
+	}
+
+	.covers-no {
+		color: var(--copper);
+	}
+
+	.articles-rule {
+		margin-top: clamp(36px, 5vw, 52px);
+	}
+
+	.articles {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+
+	.article {
+		display: grid;
+		grid-template-columns: minmax(0, 9ch) minmax(0, 1fr);
+		gap: 6px 16px;
+		padding: 12px 0;
+		border-bottom: 1px solid var(--rule);
+		color: var(--bone-dim);
+	}
+
+	.article-ref {
+		color: var(--copper);
+	}
+
+	.aiact-note {
+		margin-top: 22px;
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 16px;
+		max-width: 62ch;
+	}
+
+	/* Mobile puts the form first: the visitor arrived to get the document. */
+	.form-col {
+		order: -1;
+	}
+
+	@media (min-width: 900px) {
+		.cols {
+			grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+			align-items: start;
+		}
+		.form-col {
+			order: 0;
+			position: sticky;
+			top: 88px;
+		}
+	}
+
+	@media (max-width: 560px) {
+		.article {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+</style>

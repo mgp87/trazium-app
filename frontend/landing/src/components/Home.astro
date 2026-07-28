@@ -1,0 +1,507 @@
+---
+/* DIRECTION CONTRACT — landing home
+   THESIS: The page IS a `trazium verify` run producing itself. It refuses the
+     category hero-of-claims-then-feature-cards; nothing is asserted that the
+     record on screen does not already show.
+   OWN-WORLD: Deep blue ink ground (hue 262), copper rules and numerals,
+     verdigris for a passed check and vermillion for a failed one. Zero radius,
+     zero shadow. Archivo expanded for the question, Spline Sans Mono with
+     tabular figures for every hash, seq and CLI line. Rules and tone-steps
+     replace all containers.
+   STORY: The visitor arrives holding an auditor's question, sees the chain that
+     answers it, sees that someone tampered with a row, watches verify name the
+     exact seq — and logs in.
+   FIRST VIEWPORT: Record metadata line, the question at display scale, one
+     paragraph, Log in + Docs, then the event ledger running full width with
+     row 0144 divergent. Primary action sits above the ledger, left-aligned.
+   FORM: Surface seed f75ed2b1, assigned index 7 of the grounded list — the page
+     as a verification report. No staging challenger taken: branching-fan routes
+     would visualize a fork an append-only chain does not have.
+*/
+import Ledger from './Ledger.astro';
+import Stanza from './Stanza.astro';
+import Artifact from './Artifact.astro';
+import { LEDGER, RUN } from '../data/run';
+import * as ART from '../data/artifacts';
+import { t, href, LOGIN_URL, DOCS_URL, CONTACT_URL, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+}
+const { lang } = Astro.props;
+const c = t(lang);
+---
+
+<!-- ------------------------------------------------------------- hero -->
+<section class="hero">
+	<div class="shell">
+		<p class="label hero-meta">
+			<span><span class="faint">{c.hero.metaRun}</span> {RUN.id}</span>
+			<span><span class="faint">{c.hero.metaWorkflow}</span> {RUN.workflow}@{RUN.env}</span>
+			<span><span class="faint">{c.hero.metaDef}</span> {RUN.def}</span>
+			<span><span class="faint">{c.hero.metaStarted}</span> {RUN.started}</span>
+		</p>
+
+		<h1 class="display hero-question">{c.hero.question}</h1>
+
+		<div class="hero-lower">
+			<p class="prose hero-lede">{c.hero.lede}</p>
+			<div class="hero-actions">
+				<a class="btn btn-primary" href={LOGIN_URL}>{c.hero.primary}</a>
+				<a class="btn btn-ghost" href={DOCS_URL}>{c.hero.secondary}</a>
+			</div>
+		</div>
+	</div>
+</section>
+
+<!-- ----------------------------------------------------------- ledger -->
+<section class="hero-ledger">
+	<div class="shell-wide">
+		<Ledger lang={lang} rows={LEDGER} />
+		<div class="hero-ledger-foot">
+			<p class="data hero-tamper">{c.hero.tamper}</p>
+			<p class="data hero-caption">{c.hero.ledgerCaption}</p>
+		</div>
+		<p class="data hero-command"><span class="copper">$</span> {c.hero.runVerify}</p>
+	</div>
+</section>
+
+<!-- ------------------------------------------------------- the checks -->
+<div class="checks">
+	<Stanza
+		index={1}
+		name="chain.walk"
+		verdict="fail"
+		layout="full"
+		statement={c.checks.chain.statement}
+		body={c.checks.chain.body}
+		note={c.checks.chain.note}
+		stamp={c.checks.chain.stamp}
+	>
+		<div class="two-up">
+			<Artifact label="blake3" meta="canon(event) || prev_hash">
+				<pre class="cli"><Fragment set:html={ART.FORMULA} /></pre>
+			</Artifact>
+			<Artifact label={c.checks.chain.artifactLabel} tone="fail">
+				<pre class="cli"><Fragment set:html={ART.CHAIN_DIFF} /></pre>
+			</Artifact>
+		</div>
+	</Stanza>
+
+	<Stanza
+		index={2}
+		name="definition.resolve"
+		verdict="pass"
+		layout="split"
+		statement={c.checks.definition.statement}
+		body={c.checks.definition.body}
+		note={c.checks.definition.note}
+		stamp={c.checks.definition.stamp}
+	>
+		<div class="stack">
+			<Artifact label={c.checks.definition.artifactLabel}>
+				<pre class="cli"><Fragment set:html={ART.WORKFLOW_YAML} /></pre>
+			</Artifact>
+			<Artifact label="push → promote" meta="ref prod">
+				<pre class="cli"><Fragment set:html={ART.PROMOTE_CLI} /></pre>
+			</Artifact>
+		</div>
+	</Stanza>
+
+	<Stanza
+		index={3}
+		name="oversight.attest"
+		verdict="pass"
+		layout="narrow"
+		statement={c.checks.oversight.statement}
+		body={c.checks.oversight.body}
+		note={c.checks.oversight.note}
+		stamp={c.checks.oversight.stamp}
+	>
+		<Artifact label={c.checks.oversight.artifactLabel} meta="EU AI Act Art. 14">
+			<pre class="cli"><Fragment set:html={ART.APPROVAL_EVENT} /></pre>
+		</Artifact>
+	</Stanza>
+
+	<Stanza
+		index={4}
+		name="secrets.redact"
+		verdict="pass"
+		layout="full"
+		statement={c.checks.secrets.statement}
+		body={c.checks.secrets.body}
+		note={c.checks.secrets.note}
+		stamp={c.checks.secrets.stamp}
+	>
+		<div class="two-up">
+			<Artifact label={c.checks.secrets.artifactLabel} meta={c.checks.secrets.asStored}>
+				<pre class="cli"><Fragment set:html={ART.SECRET_STORED} /></pre>
+			</Artifact>
+			<Artifact label={c.checks.secrets.artifactLabel} meta={c.checks.secrets.asExecuted}>
+				<pre class="cli"><Fragment set:html={ART.SECRET_EXECUTED} /></pre>
+			</Artifact>
+		</div>
+	</Stanza>
+
+	<Stanza
+		index={5}
+		name="export.manifest"
+		verdict="pass"
+		layout="split-reverse"
+		statement={c.checks.export.statement}
+		body={c.checks.export.body}
+		note={c.checks.export.note}
+		stamp={c.checks.export.stamp}
+	>
+		<Artifact label={c.checks.export.artifactLabel} meta="blake3 · sha256">
+			<pre class="cli"><Fragment set:html={ART.EXPORT_TREE} /></pre>
+		</Artifact>
+	</Stanza>
+</div>
+
+<!-- ----------------------------------------------------------- report -->
+<section class="report">
+	<div class="shell report-inner">
+		<div class="report-prose">
+			<p class="label copper">{c.report.label}</p>
+			<h2 class="headline report-headline">{c.report.headline}</h2>
+			<p class="prose">{c.report.body}</p>
+		</div>
+		<Artifact label="trazium verify" meta={`${c.report.exit} 1`} tone="fail">
+			<pre class="cli"><Fragment set:html={ART.VERIFY_REPORT} /></pre>
+		</Artifact>
+	</div>
+</section>
+
+
+<!-- -------------------------------------------------------- regulation -->
+<section class="aiact">
+	<div class="shell">
+		<p class="label copper">{c.aiact.sectionLabel}</p>
+		<h2 class="headline aiact-headline">{c.aiact.headline}</h2>
+		<div class="aiact-cols">
+			<div>
+				<p class="prose">{c.aiact.body}</p>
+				<p class="data aiact-note">{c.aiact.note}</p>
+				<a class="btn btn-primary aiact-cta" href={href(lang, '/eu-ai-act-checklist')}>
+					{c.aiact.cta}
+				</a>
+			</div>
+			<ul class="articles">
+				{
+					c.aiact.articles.map((a) => (
+						<li class="article">
+							<span class="data article-ref">{a.ref}</span>
+							<span class="article-text">{a.text}</span>
+						</li>
+					))
+				}
+			</ul>
+		</div>
+	</div>
+</section>
+
+<!-- ------------------------------------------------------- write path -->
+<section class="loop">
+	<div class="shell loop-inner">
+		<div class="loop-prose">
+			<p class="label copper">{c.loop.label}</p>
+			<h2 class="headline">{c.loop.headline}</h2>
+			<p class="prose loop-body">{c.loop.body}</p>
+		</div>
+		<Artifact label="trazium" meta="cli 0.9">
+			<pre class="cli"><Fragment set:html={ART.WORKING_LOOP} /></pre>
+		</Artifact>
+	</div>
+</section>
+
+<!-- --------------------------------------------------------- not-goals -->
+<section class="notgoals">
+	<div class="shell">
+		<p class="label notgoals-label">{c.notGoals.label}</p>
+		<ul class="notgoals-list">
+			{
+				c.notGoals.items.map((item) => (
+					<li class="notgoals-item">
+						<span class="title">{item}</span>
+					</li>
+				))
+			}
+		</ul>
+	</div>
+</section>
+
+<!-- ------------------------------------------------------------ close -->
+<section class="close">
+	<div class="shell">
+		<h2 class="headline close-headline">{c.close.headline}</h2>
+		<div class="close-lower">
+			<p class="prose">{c.close.body}</p>
+			<div class="hero-actions">
+				<a class="btn btn-primary" href={LOGIN_URL}>{c.close.primary}</a>
+				<a class="btn btn-ghost" href={CONTACT_URL}>{c.close.secondary}</a>
+			</div>
+		</div>
+	</div>
+</section>
+
+<style>
+	/* ---------------------------------------------------------- hero */
+	.hero {
+		padding-block: clamp(48px, 8vw, 104px) clamp(32px, 4vw, 52px);
+	}
+
+	.hero-meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px clamp(18px, 3vw, 40px);
+		color: var(--bone-dim);
+		padding-bottom: 20px;
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.hero-question {
+		margin-top: clamp(32px, 5vw, 56px);
+		max-width: 17ch;
+	}
+
+	.hero-lower {
+		margin-top: clamp(32px, 4vw, 48px);
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 28px clamp(32px, 5vw, 72px);
+		align-items: end;
+	}
+
+	.hero-lede {
+		max-width: 62ch;
+	}
+
+	.hero-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+	}
+
+	/* -------------------------------------------------------- ledger */
+	.hero-ledger {
+		padding-bottom: clamp(24px, 4vw, 40px);
+	}
+
+	.hero-ledger-foot {
+		display: grid;
+		grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+		gap: 12px clamp(24px, 4vw, 64px);
+		padding-top: 18px;
+	}
+
+	.hero-tamper {
+		color: var(--vermillion);
+		border-left: 1px solid var(--vermillion);
+		padding-left: 16px;
+		max-width: 62ch;
+	}
+
+	.hero-caption {
+		color: var(--bone-faint);
+		max-width: 46ch;
+	}
+
+	.hero-command {
+		margin-top: clamp(28px, 4vw, 44px);
+		padding-top: 18px;
+		border-top: 1px solid var(--copper-deep);
+		color: var(--bone);
+	}
+
+	/* -------------------------------------------------------- checks */
+	.checks {
+		margin-top: clamp(24px, 4vw, 40px);
+	}
+
+	.two-up {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+		gap: clamp(16px, 2vw, 24px);
+	}
+
+	.stack {
+		display: grid;
+		gap: clamp(16px, 2vw, 20px);
+	}
+
+	/* -------------------------------------------------------- report */
+	.report {
+		border-top: 1px solid var(--vermillion);
+		background: var(--ink-deep);
+		padding-block: clamp(56px, 8vw, 104px);
+	}
+
+	.report-inner {
+		display: grid;
+		grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+		gap: clamp(32px, 5vw, 64px);
+		align-items: center;
+	}
+
+	.report-headline {
+		margin-top: 18px;
+		margin-bottom: 22px;
+		max-width: 20ch;
+		color: var(--bone);
+	}
+
+	/* ---------------------------------------------------------- loop */
+	.loop {
+		border-top: 1px solid var(--rule);
+		padding-block: clamp(56px, 8vw, 104px);
+	}
+
+	.loop-inner {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		gap: clamp(32px, 5vw, 64px);
+		align-items: center;
+	}
+
+	.loop-prose .headline {
+		margin-top: 18px;
+		max-width: 16ch;
+	}
+
+	.loop-body {
+		margin-top: 22px;
+	}
+
+	/* ----------------------------------------------------- not-goals */
+	.notgoals {
+		padding-block: 0 clamp(56px, 8vw, 104px);
+	}
+
+	.notgoals-label {
+		color: var(--bone-faint);
+		padding-bottom: 16px;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.notgoals-list {
+		list-style: none;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+	}
+
+	.notgoals-item {
+		border-bottom: 1px solid var(--rule);
+		padding: 22px clamp(16px, 2vw, 28px) 22px 0;
+		color: var(--bone-dim);
+	}
+
+	.notgoals-item::before {
+		content: '—';
+		color: var(--copper);
+		margin-right: 12px;
+	}
+
+	/* --------------------------------------------------------- close */
+	.close {
+		border-top: 1px solid var(--copper-deep);
+		padding-block: clamp(64px, 9vw, 120px) clamp(48px, 6vw, 72px);
+	}
+
+	.close-headline {
+		max-width: 20ch;
+	}
+
+	.close-lower {
+		margin-top: clamp(32px, 4vw, 48px);
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 28px clamp(32px, 5vw, 72px);
+		align-items: end;
+	}
+
+
+	/* ---------------------------------------------------- regulation */
+	.aiact {
+		border-top: 1px solid var(--rule);
+		padding-block: clamp(56px, 8vw, 104px);
+	}
+
+	.aiact-headline {
+		margin-top: 18px;
+		max-width: 24ch;
+	}
+
+	.aiact-cols {
+		margin-top: clamp(28px, 4vw, 44px);
+		display: grid;
+		gap: clamp(28px, 4vw, 56px);
+	}
+
+	.aiact-note {
+		margin-top: 22px;
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 16px;
+		max-width: 60ch;
+	}
+
+	.aiact-cta {
+		margin-top: 28px;
+	}
+
+	.articles {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		border-top: 1px solid var(--copper-deep);
+	}
+
+	.article {
+		display: grid;
+		grid-template-columns: minmax(0, 9ch) minmax(0, 1fr);
+		gap: 4px 16px;
+		padding: 13px 0;
+		border-bottom: 1px solid var(--rule);
+		color: var(--bone-dim);
+	}
+
+	.article-ref {
+		color: var(--copper);
+	}
+
+	@media (min-width: 900px) {
+		.aiact-cols {
+			grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+			align-items: start;
+		}
+	}
+
+	@media (max-width: 560px) {
+		.article {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.aiact-cta {
+			display: block;
+			text-align: center;
+		}
+	}
+
+	/* ---------------------------------------------------- responsive */
+	@media (max-width: 900px) {
+		.hero-lower,
+		.close-lower,
+		.report-inner,
+		.loop-inner,
+		.hero-ledger-foot {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.hero-question,
+		.close-headline,
+		.report-headline,
+		.loop-prose .headline {
+			max-width: 100%;
+		}
+	}
+</style>

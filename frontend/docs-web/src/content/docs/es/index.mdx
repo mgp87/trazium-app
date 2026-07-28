@@ -1,0 +1,35 @@
+---
+title: Documentación de Trazium
+description: Referencia de la API, la CLI, la aplicación y el servidor MCP de Trazium.
+template: splash
+hero:
+  tagline: "GitOps para flujos de IA gobernados. Cada ejecución es un registro de eventos de solo anexado y encadenado por hash: qué versión se ejecutó, qué entró, qué decidió el modelo, quién lo aprobó."
+  actions:
+    - text: Qué es Trazium
+      link: /es/start/what-is-trazium/
+      icon: right-arrow
+    - text: Inicio rápido
+      link: /es/start/quickstart/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+	<Card title="CLI" icon="seti:powershell">
+		`push`, `promote`, `runs`, `verify`. La interfaz sobre la que está
+		construido el producto. [Referencia de la CLI](/es/cli/reference/)
+	</Card>
+	<Card title="API" icon="seti:json">
+		Todo lo que hace la CLI lo hace `/v1`. No existe ninguna ruta interna
+		privilegiada. [Visión general de la API](/es/api/overview/)
+	</Card>
+	<Card title="Aplicación" icon="laptop">
+		Líneas temporales, evidencia, aprobaciones y el editor de definiciones.
+		[Guía de la aplicación](/es/ui/guide/)
+	</Card>
+	<Card title="MCP" icon="puzzle">
+		Deja que un agente lea tus ejecuciones y su evidencia por el Model Context
+		Protocol. [Servidor MCP](/es/mcp/server/)
+	</Card>
+</CardGrid>

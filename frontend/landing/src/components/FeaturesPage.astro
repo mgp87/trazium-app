@@ -1,0 +1,180 @@
+---
+import { t, href, LOGIN_URL, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+}
+const { lang } = Astro.props;
+const c = t(lang);
+---
+
+<section class="shell page">
+	<h1 class="display page-title">{c.features.title}</h1>
+	<p class="prose lede">{c.features.lede}</p>
+	<p class="data planned-note">{c.features.plannedNote}</p>
+
+	{
+		c.features.groups.map((group, gi) => (
+			<section class="group">
+				<div class="group-head">
+					<p class="label group-no">{String(gi + 1).padStart(2, '0')}</p>
+					<div>
+						<h2 class="headline group-name">{group.name}</h2>
+						<p class="prose group-blurb">{group.blurb}</p>
+					</div>
+				</div>
+
+				<dl class="items">
+					{group.items.map((item) => (
+						<div class="item">
+							<dt class="item-name">{item.name}</dt>
+							<dd class="item-text prose">{item.text}</dd>
+						</div>
+					))}
+					{group.planned.map((item) => (
+						<div class="item item-planned">
+							<dt class="item-name">
+								{item.name}
+								<span class="label planned-flag">{c.features.plannedLabel}</span>
+							</dt>
+							<dd class="item-text prose">{item.text}</dd>
+						</div>
+					))}
+				</dl>
+			</section>
+		))
+	}
+
+	<div class="close">
+		<h2 class="headline close-title">{c.close.headline}</h2>
+		<div class="close-actions">
+			<a class="btn btn-primary" href={LOGIN_URL}>{c.close.primary}</a>
+			<a class="btn btn-ghost" href={href(lang, '/pricing')}>{c.pricing.navLabel}</a>
+		</div>
+	</div>
+</section>
+
+<style>
+	.page {
+		padding-block: clamp(32px, 7vw, 88px) 0;
+	}
+
+	.page-title {
+		max-width: 20ch;
+	}
+
+	.lede {
+		margin-top: clamp(20px, 3vw, 34px);
+		max-width: 58ch;
+	}
+
+	.group {
+		margin-top: clamp(44px, 7vw, 88px);
+		border-top: 1px solid var(--copper-deep);
+		padding-top: clamp(22px, 3vw, 34px);
+	}
+
+	.group-head {
+		display: grid;
+		gap: 12px;
+	}
+
+	.group-no {
+		color: var(--copper);
+	}
+
+	.group-name {
+		max-width: 20ch;
+	}
+
+	.group-blurb {
+		margin-top: 12px;
+		max-width: 60ch;
+	}
+
+	.items {
+		margin: clamp(24px, 3vw, 36px) 0 0;
+		display: grid;
+		gap: 0;
+	}
+
+	.item {
+		padding: 20px 0;
+		border-bottom: 1px solid var(--rule);
+		display: grid;
+		gap: 8px;
+	}
+
+	.item-name {
+		color: var(--bone);
+		font-weight: 600;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 10px;
+	}
+
+	/* Marked, not hidden: a reader deciding today needs to know which half of
+	   this list they can actually use today. */
+	.item-planned .item-name {
+		color: var(--bone-dim);
+	}
+
+	.planned-flag {
+		color: var(--copper);
+		border: 1px solid var(--copper-deep);
+		padding: 2px 7px;
+	}
+
+	.planned-note {
+		margin-top: 22px;
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 16px;
+		max-width: 68ch;
+	}
+
+	.item-text {
+		margin: 0;
+	}
+
+	.close {
+		margin-top: clamp(56px, 9vw, 112px);
+		border-top: 1px solid var(--copper-deep);
+		padding-top: clamp(32px, 5vw, 56px);
+		padding-bottom: clamp(24px, 4vw, 48px);
+	}
+
+	.close-title {
+		max-width: 22ch;
+	}
+
+	.close-actions {
+		margin-top: clamp(24px, 3vw, 36px);
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+	}
+
+	@media (max-width: 560px) {
+		.close-actions .btn {
+			flex: 1 1 100%;
+			text-align: center;
+		}
+	}
+
+	@media (min-width: 900px) {
+		.group-head {
+			grid-template-columns: 5ch minmax(0, 1fr);
+			gap: 24px;
+		}
+		.item {
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+			gap: 32px;
+			align-items: baseline;
+		}
+		.items {
+			margin-left: calc(5ch + 24px);
+		}
+	}
+</style>

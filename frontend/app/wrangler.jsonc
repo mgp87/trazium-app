@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trazium-app",
+  "compatibility_date": "2026-07-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "./.output/server/index.mjs",
+  "assets": {
+    "directory": "./.output/public",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "routes": [{ "pattern": "trazium.app", "custom_domain": true }]
+  // Secrets are set with `wrangler secret put`, never committed:
+  //   WORKOS_CLIENT_ID, WORKOS_API_KEY, WORKOS_REDIRECT_URI,
+  //   WORKOS_COOKIE_PASSWORD (32+ chars), WORKOS_API_HOSTNAME
+}

@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Checklist de Evidencia del Reglamento de IA (EU AI Act) para Workflows de IA (2026-2027)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700&family=Spline+Sans+Mono:wght@400;600&display=swap"
+        rel="stylesheet">
+    <style>
+        :root {
+            --navy: #13245C;
+            --navy-d: #0D1A42;
+            --copper: #C56A3A;
+            --copper-l: #D98D5F;
+            --paper: #FBF9F6;
+            --ink: #22304F;
+            --muted: #5C6982;
+            --line: #D8D3CA;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box
+        }
+
+        html,
+        body {
+            background: var(--paper)
+        }
+
+        body {
+            font-family: 'Archivo', Helvetica, Arial, sans-serif;
+            color: var(--ink);
+            font-size: 10.2pt;
+            line-height: 1.5;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact
+        }
+
+        .mono {
+            font-family: 'Spline Sans Mono', Consolas, monospace
+        }
+
+        @page {
+            size: A4;
+            margin: 0
+        }
+
+        .page {
+            width: 210mm;
+            min-height: 297mm;
+            margin: 0 auto;
+            padding: 18mm 17mm;
+            position: relative;
+            background: var(--paper)
+        }
+
+        @media print {
+            .page {
+                page-break-after: always
+            }
+        }
+
+        @media screen {
+            .page {
+                box-shadow: 0 2px 24px rgba(0, 0, 0, .18);
+                margin: 16px auto
+            }
+        }
+
+        /* ---------- PORTADA ---------- */
+        .cover {
+            background: var(--navy);
+            color: #F4F1EA;
+            display: flex;
+            flex-direction: column
+        }
+
+        .cover .rule {
+            border-top: 1.4pt solid var(--copper);
+            border-bottom: .4pt solid var(--copper);
+            height: 4px;
+            margin-bottom: 14mm
+        }
+
+        .cover .logo-row {
+            display: flex;
+            justify-content: flex-end;
+            margin-bottom: 8mm
+        }
+
+        .cover .kicker {
+            font-family: 'Spline Sans Mono', monospace;
+            font-size: 7.5pt;
+            letter-spacing: .18em;
+            color: var(--copper-l);
+            margin-bottom: 10mm
+        }
+
+        .cover h1 {
+            font-size: 27pt;
+            line-height: 1.12;
+            font-weight: 700;
+            letter-spacing: -.015em;
+            max-width: 150mm;
+            margin-bottom: 10mm
+        }
+
+        .cover .sub {
+            font-size: 11.5pt;
+            line-height: 1.55;
+            color: #B9C4E4;
+            max-width: 150mm;
+            margin-bottom: 16mm
+        }
+
+        .cover .meta {
+            font-family: 'Spline Sans Mono', monospace;
+            font-size: 7.5pt;
+            letter-spacing: .12em;
+            color: var(--copper-l);
+            line-height: 2
+        }
+
+        .cover .band {
+            margin-top: auto;
+            background: var(--navy-d);
+            margin-left: -17mm;
+            margin-right: -17mm;
+            margin-bottom: -18mm;
+            padding: 8mm 17mm;
+            display: flex;
+            justify-content: space-between;
+            font-family: 'Spline Sans Mono', monospace;
+            font-size: 7.5pt
+        }
+
+        .cover .band .l {
+            color: var(--copper-l)
+        }
+
+        .cover .band .r {
+            color: #8FA0CE
+        }
+
+        /* ---------- CONTENIDO ---------- */
+        .head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1.1pt solid var(--navy);
+            padding-bottom: 3mm;
+            margin-bottom: 8mm
+        }
+
+        .head .brand {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 700;
+            font-size: 10pt;
+            color: var(--navy)
+        }
+
+        .head .tag {
+            font-family: 'Spline Sans Mono', monospace;
+            font-size: 6.8pt;
+            letter-spacing: .14em;
+            color: var(--copper)
+        }
+
+        h2.sec {
+            font-size: 13pt;
+            font-weight: 700;
+            color: var(--navy);
+            letter-spacing: -.01em;
+            margin: 7mm 0 2.5mm;
+            page-break-after: avoid
+        }
+
+        h2.sec:first-of-type {
+            margin-top: 0
+        }
+
+        p {
+            margin-bottom: 3mm;
+            color: var(--ink)
+        }
+
+        p.intro {
+            color: var(--muted)
+        }
+
+        a {
+            color: var(--copper);
+            text-decoration: none;
+            border-bottom: .5pt solid var(--copper)
+        }
+
+        .cop {
+            color: var(--copper)
+        }
+
+        table.tl {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 3mm 0 5mm;
+            font-size: 9pt
+        }
+
+        table.tl th {
+            background: var(--navy);
+            color: #F4F1EA;
+            text-align: left;
+            padding: 2.2mm 3mm;
+            font-weight: 600
+        }
+
+        table.tl td {
+            padding: 2.2mm 3mm;
+            border-bottom: .5pt solid var(--line);
+            vertical-align: top
+        }
+
+        table.tl tr:nth-child(even) td {
+            background: #F4F0E9
+        }
+
+        table.tl td.d {
+            font-family: 'Spline Sans Mono', monospace;
+            font-size: 8.2pt;
+            white-space: nowrap;
+            font-weight: 600
+        }
+
+        .box {
+            border: .9pt solid var(--copper);
+            background: #FDF6F0;
+            border-radius: 2mm;
+            padding: 4mm 5mm;
+            margin: 4mm 0;
+            page-break-inside: avoid
+        }
+
+        .box.navy {
+            border-color: var(--navy);
+            background: #EFF1F7
+        }
+
+        .box h3 {
+            font-size: 10pt;
+            color: var(--navy);
+            margin-bottom: 2mm
+        }
+
+        .box p {
+            font-size: 8.8pt;
+            line-height: 1.5;
+            margin-bottom: 1.6mm
+        }
+
+        .small {
+            font-size: 8pt;
+            color: var(--muted);
+            line-height: 1.45
+        }
+
+        .item {
+            display: flex;
+            gap: 4mm;
+            padding: 3mm 0;
+            border-bottom: .5pt solid var(--line);
+            page-break-inside: avoid
+        }
+
+        .item:last-child {
+            border-bottom: none
+        }
+
+        .chk {
+            flex: 0 0 auto;
+            width: 4mm;
+            height: 4mm;
+            border: 1pt solid var(--navy);
+            margin-top: 1mm
+        }
+
+        .item .art {
+            font-family: 'Spline Sans Mono', monospace;
+            font-weight: 700;
+            font-size: 7.8pt;
+            color: var(--copper)
+        }
+
+        .item .req {
+            font-size: 9.3pt;
+            line-height: 1.45
+        }
+
+        .item .why {
+            font-size: 8.1pt;
+            color: var(--muted);
+            line-height: 1.45;
+            margin-top: 1.2mm
+        }
+
+        .q {
+            margin-bottom: 4mm;
+            page-break-inside: avoid
+        }
+
+        .q h3 {
+            font-size: 10pt;
+            color: var(--copper);
+            margin-bottom: 1.2mm
+        }
+
+        .author {
+            border-top: .5pt solid var(--line);
+            margin-top: 6mm;
+            padding-top: 3mm;
+            font-size: 8pt;
+            color: var(--muted)
+        }
+
+        .foot {
+            position: absolute;
+            bottom: 8mm;
+            left: 17mm;
+            right: 17mm;
+            display: flex;
+            justify-content: space-between;
+            border-top: .5pt solid var(--line);
+            padding-top: 2mm;
+            font-family: 'Spline Sans Mono', monospace;
+            font-size: 7pt;
+            color: var(--muted)
+        }
+    </style>
+</head>
+
+<body>
+    <section class="page cover">
+        <div class="rule"></div>
+        <div class="logo-row">
+            <img src="/web-app-manifest-512x512.png" alt="trazium logo" width="192" height="192" />
+        </div>
+        <div class="kicker">TRAZIUM · GUÍA DE CAMPO · EDICIÓN JULIO 2026</div>
+        <h1>Checklist de Evidencia del EU AI Act para Workflows de IA</h1>
+        <div class="sub">21 requisitos de ingeniería que convierten obligaciones legales en propiedades verificables del
+            sistema — con el mapa artículo a artículo, el calendario post-Digital-Omnibus y las cinco preguntas que un
+            auditor hace primero.</div>
+        <div class="meta">AUTOR: MIGUEL · FUNDADOR DE TRAZIUM · ASESOR EU AI ACT<br />ÁMBITO: WORKFLOWS Y AGENTES DE IA
+            EN PRODUCCIÓN · FOCO UE/ESPAÑA</div>
+        <div class="band"><span class="l">trazium.ai · hello@trazium.ai</span><span class="r">© 2026 Trazium</span>
+        </div>
+    </section>
+    <section class="page ">
+        <div class="head">
+            <div class="brand">
+                <img src="/web-app-manifest-512x512.png" alt="trazium logo" width="24" height="24" /> Trazium
+            </div>
+            <div class="tag">CHECKLIST DE EVIDENCIA · EU AI ACT · 2026-2027</div>
+        </div>
+        <h2 class="sec">Por qué evidencia, y por qué ahora</h2>
+        <p>La mayoría de las iniciativas de IA nunca producen registros defendibles de lo que sus sistemas hicieron
+            realmente. La investigación es consistente: la mayoría de los proyectos se atascan antes de producción o en
+            ella — el análisis de causas de RAND sitúa el fracaso por encima del 80% — y los bloqueos más citados por
+            las empresas son la observabilidad, la fricción de gobernanza y la fiabilidad, no la calidad del modelo. El
+            Reglamento de IA convierte esos huecos de ingeniería en exposición legal: las obligaciones de registrar,
+            supervisar, explicar y notificar son obligaciones de <b>producir evidencia</b>.</p>
+        <p>La capacidad de evidencia no se puede instalar el trimestre antes de una auditoría. Los registros que eran
+            editables, incompletos o inexistentes cuando el sistema corrió no pueden repararse después. Por eso la
+            lectura sensata del calendario no es “tenemos hasta diciembre de 2027” sino “cada ejecución sin evidencia
+            entre hoy y entonces queda indocumentada para siempre”.</p>
+        <p>Este checklist traduce los artículos clave del Reglamento a propiedades que puedes verificar en un sistema
+            hoy. Está escrito para ingenieros, equipos de plataforma y responsables de cumplimiento que despliegan
+            workflows y agentes de IA — uses Trazium o no.</p>
+        <table class="tl">
+            <tr>
+                <th>Fecha</th>
+                <th>Qué aplica</th>
+            </tr>
+            <tr>
+                <td class="d">2 feb 2025</td>
+                <td>Prohibiciones y deber de alfabetización en IA (Art. 4), ya en vigor.</td>
+            </tr>
+            <tr>
+                <td class="d">2 ago 2025</td>
+                <td>Obligaciones de modelos GPAI y disposiciones de gobernanza, en vigor.</td>
+            </tr>
+            <tr>
+                <td class="d">2 ago 2026</td>
+                <td>Obligaciones de transparencia (Art. 50); poderes sancionadores de la Comisión sobre GPAI (hasta 15M€
+                    / 3% de facturación global).</td>
+            </tr>
+            <tr>
+                <td class="d">2 dic 2026</td>
+                <td>Marcado del Art. 50(2) para sistemas generativos preexistentes (ajuste del Digital Omnibus).</td>
+            </tr>
+            <tr>
+                <td class="d">2 dic 2027</td>
+                <td>Obligaciones de alto riesgo para sistemas del Anexo III (selección de personal, crédito, seguros,
+                    servicios esenciales…) — la fecha grande para quien construye workflows.</td>
+            </tr>
+            <tr>
+                <td class="d">2 ago 2028</td>
+                <td>Alto riesgo para productos regulados del Anexo I.</td>
+            </tr>
+        </table>
+        <div class="box">
+            <h3>Fuentes oficiales (guarda estas, no los resúmenes)</h3>
+            <p>• Texto legal completo: Reglamento (UE) 2024/1689 en EUR-Lex — <a
+                    href="https://eur-lex.europa.eu/eli/reg/2024/1689/oj"><span
+                        class="cop"><u>eur-lex.europa.eu/eli/reg/2024/1689/oj</u></span></a></p>
+            <p>• Marco regulatorio de IA de la Comisión Europea — <a
+                    href="https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai"><span
+                        class="cop"><u>digital-strategy.ec.europa.eu</u></span></a></p>
+            <p>• AESIA, autoridad española de supervisión: guías y sandbox — <a href="https://www.aesia.gob.es"><span
+                        class="cop"><u>aesia.gob.es</u></span></a></p>
+            <p>• No oficial pero excelente para navegar el texto: AI Act Explorer — <a
+                    href="https://artificialintelligenceact.eu/ai-act-explorer/"><span
+                        class="cop"><u>artificialintelligenceact.eu</u></span></a></p>
+            <p>Nota: las fechas del Digital Omnibus reflejan el acuerdo político de mayo de 2026; confirma las
+                definitivas en el Diario Oficial antes de apoyarte en ellas.</p>
+        </div>
+        <p class="small">Este documento es material educativo, no asesoramiento jurídico. La clasificación de tu sistema
+            concreto y las obligaciones que se derivan dependen de hechos que un checklist no puede capturar; valida las
+            conclusiones con asesoría cualificada. Normativa citada a julio de 2026.</p>
+        <div class="foot"><span>trazium.ai</span><span>02</span></div>
+    </section>
+    <section class="page ">
+        <div class="head">
+            <div class="brand">
+                <img src="/web-app-manifest-512x512.png" alt="trazium logo" width="24" height="24" /> Trazium
+            </div>
+            <div class="tag">CHECKLIST DE EVIDENCIA · EU AI ACT · 2026-2027</div>
+        </div>
+        <h2 class="sec">1 · Clasificación y gestión de riesgos (Arts. 6, 9, Anexo III)</h2>
+        <p class="intro">Todo lo demás depende de una clasificación honesta y documentada — y el Art. 9 exige que la
+            gestión de riesgos sea un sistema continuo, no un documento de lanzamiento.</p>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 6]</span>&nbsp; <span class="req">Cada workflow de IA tiene una clasificación
+                    escrita y fechada (prohibido / alto riesgo / limitado / mínimo) con su razonamiento, revisada ante
+                    cambios sustanciales.</span>
+                <div class="why">Los auditores empiezan aquí. “Nunca lo clasificamos” ya es un hallazgo. Selección de
+                    personal, crédito y seguros son presuntamente Anexo III.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 9]</span>&nbsp; <span class="req">Existe un registro de riesgos vivo por
+                    sistema: riesgos identificados, mitigaciones elegidas, y un vínculo verificable de cada mitigación a
+                    un control concreto (policy, gate, eval).</span>
+                <div class="why">Un registro cuyas mitigaciones no apuntan a nada es teatro. El vínculo debe ser
+                    comprobable: qué control, qué versión, activo desde cuándo.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 9]</span>&nbsp; <span class="req">Las modificaciones sustanciales (cambio de
+                    modelo, rehacer prompts, nuevas herramientas) disparan re-evaluación, y el disparador es
+                    sistemático, no memoria tribal.</span>
+                <div class="why">El pinning de versiones lo hace barato: si la definición del sistema es
+                    content-addressed, “qué cambió y cuándo” tiene respuesta exacta.</div>
+            </div>
+        </div>
+        <h2 class="sec">2 · Registros y evidencia (Arts. 12, 19)</h2>
+        <p class="intro">El Art. 12 exige que los sistemas de alto riesgo permitan técnicamente el registro automático
+            de eventos durante toda su vida. El listón probatorio está por encima de “tenemos logs”.</p>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 12]</span>&nbsp; <span class="req">Cada ejecución registra automáticamente:
+                    entradas, salidas, decisiones intermedias, identidad y versiones del modelo, timestamps — sin opt-in
+                    del desarrollador paso a paso.</span>
+                <div class="why">Si el logging es opcional por paso, la completitud es indemostrable. Registrar debe ser
+                    una propiedad del runtime, no una disciplina del equipo.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 12]</span>&nbsp; <span class="req">Los registros son tamper-evident: encadenados
+                    por hash, append-only o equivalente — la alteración y el borrado son detectables.</span>
+                <div class="why">Un log de texto editable no prueba nada ante un revisor escéptico. El encadenado
+                    criptográfico convierte “confía en nosotros” en “verifícalo tú mismo”.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 12]</span>&nbsp; <span class="req">La retención cubre la ventana de obligaciones
+                    y los registros sobreviven a cambios de personal y de proveedor; los exports son legibles por
+                    máquina.</span>
+                <div class="why">La evidencia encerrada en un SaaS que abandonaste, o en un formato que solo su UI lee,
+                    falla cuando más se necesita.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 19]</span>&nbsp; <span class="req">Los logs bajo tu control se conservan al
+                    menos seis meses (más si otra norma aplica) y la recuperación está probada, no asumida.</span>
+                <div class="why">Haz el simulacro: produce el registro completo de una ejecución de hace seis meses, de
+                    punta a punta, cronometrado.</div>
+            </div>
+        </div>
+        <div class="foot"><span>trazium.ai</span><span>03</span></div>
+    </section>
+    <section class="page ">
+        <div class="head">
+            <div class="brand">
+                <img src="/web-app-manifest-512x512.png" alt="trazium logo" width="24" height="24" /> Trazium
+            </div>
+            <div class="tag">CHECKLIST DE EVIDENCIA · EU AI ACT · 2026-2027</div>
+        </div>
+        <h2 class="sec">3 · Supervisión humana (Arts. 14, 26)</h2>
+        <p class="intro">El Art. 14 exige medidas de supervisión “proporcionadas a los riesgos” — en la práctica, tres
+            capacidades distintas, cada una dejando evidencia.</p>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 14]</span>&nbsp; <span class="req">Human-IN-the-loop: los pasos designados se
+                    pausan hasta aprobación explícita; el registro muestra quién aprobó, cuándo y qué vio.</span>
+                <div class="why">Aprobar sin contexto registrado es firmar en barbecho. La unidad probatoria es decisión
+                    + contexto + identidad + timestamp.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 14]</span>&nbsp; <span class="req">Human-ON-the-loop: los operadores ven
+                    ejecuciones en vivo y pueden pausar, reanudar o detener un run en vuelo; las intervenciones son a su
+                    vez eventos registrados.</span>
+                <div class="why">“Podríamos haberlo parado” exige demostrar que el control de parada existía, funcionaba
+                    y quién lo usó.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 14]</span>&nbsp; <span class="req">Human-IN-command: existe parada de emergencia
+                    a nivel de sistema/organización, con fronteras de delegación — acciones que el sistema jamás ejecuta
+                    de forma autónoma — definidas y aplicadas centralmente.</span>
+                <div class="why">La pregunta del kill-switch ya es estándar en compras y auditoría: “¿quién puede
+                    pararlo todo, en cuánto tiempo, y dónde queda registrado?”</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 26]</span>&nbsp; <span class="req">El responsable del despliegue asigna la
+                    supervisión a personas concretas y formadas, con autoridad para actuar; formación y asignación
+                    quedan documentadas.</span>
+                <div class="why">Art. 4 (alfabetización) más Art. 26: un aprobador sin formación es un hueco de
+                    cumplimiento con credencial.</div>
+            </div>
+        </div>
+        <h2 class="sec">4 · Transparencia y explicabilidad (Arts. 13, 50, 86)</h2>
+        <p class="intro">Audiencias distintas, deberes distintos: el deployer necesita instrucciones; las personas
+            afectadas, aviso y explicaciones.</p>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 13]</span>&nbsp; <span class="req">Existen instrucciones de uso por sistema:
+                    capacidades, limitaciones, propósito previsto, medidas de supervisión — versionadas con el propio
+                    sistema.</span>
+                <div class="why">Cuando el sistema cambia, unas instrucciones desfasadas se convierten en
+                    desinformación. Ata la documentación a la versión desplegada.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 50]</span>&nbsp; <span class="req">Las personas que interactúan con IA son
+                    informadas de ello; el contenido generado o manipulado se marca, de forma legible por máquina donde
+                    se exige.</span>
+                <div class="why">Aplica desde el 2-ago-2026 — antes que el alto riesgo. Chatbots y generadores de
+                    contenido necesitan el aviso ya, no en 2027.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 86]</span>&nbsp; <span class="req">Para decisiones que afectan a personas, puede
+                    producirse una explicación clara y significativa del papel del sistema y de los elementos
+                    principales de la decisión, solo a partir de los registros.</span>
+                <div class="why">Si explicar exige re-ejecutar el modelo, no tienes explicaciones — tienes anécdotas. La
+                    explicación debe derivar del registro de la ejecución.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 13/50]</span>&nbsp; <span class="req">Los propios artefactos de aviso y
+                    explicación se conservan como evidencia (qué se mostró, a quién, en qué versión).</span>
+                <div class="why">El deber no es solo avisar, sino poder demostrar que avisaste.</div>
+            </div>
+        </div>
+        <div class="foot"><span>trazium.ai</span><span>04</span></div>
+    </section>
+    <section class="page ">
+        <div class="head">
+            <div class="brand">
+                <img src="/web-app-manifest-512x512.png" alt="trazium logo" width="24" height="24" /> Trazium
+            </div>
+            <div class="tag">CHECKLIST DE EVIDENCIA · EU AI ACT · 2026-2027</div>
+        </div>
+        <h2 class="sec">5 · Precisión, robustez y testing (Art. 15)</h2>
+        <p class="intro">“Niveles apropiados de precisión, robustez y ciberseguridad… con rendimiento consistente
+            durante todo su ciclo de vida” — una propiedad continua, solo demostrable midiendo en continuo.</p>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 15]</span>&nbsp; <span class="req">La precisión se mide contra métricas
+                    definidas sobre datasets de referencia antes del despliegue y en continuo en producción; los
+                    resultados se registran por versión del sistema.</span>
+                <div class="why">Un benchmark ejecutado una vez en el lanzamiento no dice nada del sistema después de
+                    que el proveedor actualice el modelo en silencio.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 15]</span>&nbsp; <span class="req">La deriva de comportamiento se detecta:
+                    cuando las salidas cambian (actualización de modelo, cambio de datos), salta una alerta y la deriva
+                    queda documentada con evidencia.</span>
+                <div class="why">Los proveedores actualizan los modelos bajo tus pies. Si no ves la deriva, estás
+                    certificando el sistema de ayer.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 15]</span>&nbsp; <span class="req">Los modos de fallo se ensayan: timeouts,
+                    respuestas malformadas y errores de herramientas se inyectan en testing, y el comportamiento ante
+                    cada uno queda documentado.</span>
+                <div class="why">Afirmar robustez sin inyección de fallos es esperanza. El auditor pregunta cada vez más
+                    “¿qué pasa cuando X falla?” — con evidencia.</div>
+            </div>
+        </div>
+        <h2 class="sec">6 · Monitorización post-comercialización e incidentes (Arts. 72, 73)</h2>
+        <p class="intro">El cumplimiento no termina en el despliegue: hay que monitorizar el sistema en el mundo real y
+            notificar incidentes graves con plazos legales.</p>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 72]</span>&nbsp; <span class="req">Existe un plan de monitorización
+                    post-comercialización que se ejecuta de verdad: métricas de producción, tendencias de evals y
+                    feedback alimentan una revisión documentada.</span>
+                <div class="why">El plan debe ser proporcionado pero real — un PDF que nadie lee suspende el examen de
+                    “recopilar y revisar sistemáticamente”.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 73]</span>&nbsp; <span class="req">Los incidentes graves se notifican a la
+                    autoridad dentro de los plazos legales (15 días como regla; menos en los casos más graves) con los
+                    registros que los sustentan.</span>
+                <div class="why">El reloj arranca al tener conocimiento. Sin exports de evidencia listos, el plazo se
+                    consume en arqueología.</div>
+            </div>
+        </div>
+        <div class="item">
+            <div class="chk"></div>
+            <div>
+                <span class="art">[Art. 72/73]</span>&nbsp; <span class="req">Cada incidente se mapea a las ejecuciones
+                    exactas implicadas, con sus registros completos exportables como dossier.</span>
+                <div class="why">La diferencia entre un incidente gestionado y una crisis es si “qué pasó exactamente”
+                    se responde en minutos o en semanas.</div>
+            </div>
+        </div>
+        <div class="foot"><span>trazium.ai</span><span>05</span></div>
+    </section>
+    <section class="page ">
+        <div class="head">
+            <div class="brand">
+                <img src="/web-app-manifest-512x512.png" alt="trazium logo" width="24" height="24" /> Trazium
+            </div>
+            <div class="tag">CHECKLIST DE EVIDENCIA · EU AI ACT · 2026-2027</div>
+        </div>
+        <h2 class="sec">Las cinco preguntas que un auditor (o el comprador enterprise) hace primero</h2>
+        <p class="intro">Recogidas de revisiones de cumplimiento y procesos de compra reales. Cada una tiene una
+            respuesta-evidencia — si la tuya es una narración, ahí está el hueco.</p>
+        <div class="q">
+            <h3>1. “Enséñame exactamente qué hizo este sistema en un caso concreto.”</h3>
+            <p>Aprueba: el registro completo y ordenado de una ejecución — entradas, decisiones, llamadas al modelo,
+                salidas — producido en minutos y verificable como no manipulado. Suspende: timelines reconstruidas de
+                logs de aplicación y memoria.</p>
+        </div>
+        <div class="q">
+            <h3>2. “¿Quién aprobó esta acción y qué vio?”</h3>
+            <p>Aprueba: eventos de aprobación con identidad, timestamp y el contexto exacto mostrado. Suspende: “el
+                equipo revisa estas cosas regularmente”.</p>
+        </div>
+        <div class="q">
+            <h3>3. “¿Qué versión corría ese día?”</h3>
+            <p>Aprueba: cada ejecución fijada a versiones exactas de workflow, prompts, policies y modelo — idealmente
+                content-addressed. Suspende: “probablemente la misma que ahora”.</p>
+        </div>
+        <div class="q">
+            <h3>4. “¿Cómo sabéis que sigue rindiendo como cuando se validó?”</h3>
+            <p>Aprueba: resultados de evaluación continuos por versión, alertas de deriva, revisiones documentadas.
+                Suspende: un benchmark del trimestre del lanzamiento.</p>
+        </div>
+        <div class="q">
+            <h3>5. “¿Quién puede pararlo y en cuánto tiempo?”</h3>
+            <p>Aprueba: controles de parada demostrados a nivel de ejecución y de sistema, con activaciones registradas.
+                Suspende: “desactivaríamos la integración”.</p>
+        </div>
+        <div class="box navy">
+            <h3>Qué hacer con este checklist</h3>
+            <p><b>1.</b> Puntúa un workflow de IA en producción (o cerca) contra los 21 puntos — con honestidad. La
+                mayoría de los equipos encuentran 5-8 huecos, concentrados en las secciones 2, 4 y 5.</p>
+            <p><b>2.</b> Arregla primero lo irrecuperable: registro automático tamper-evident y pinning de versiones.
+                Todo lo demás puede añadirse después; la evidencia de las ejecuciones pasadas, no.</p>
+            <p><b>3.</b> Pon fechas al resto, contando hacia atrás desde el 2-dic-2027 (o el 2-ago-2026 si el Art. 50 te
+                toca).</p>
+            <p>Trazium se construyó para que estas propiedades sean el comportamiento por defecto, no un proyecto: un
+                event log criptográfico bajo cada workflow y agente, replay determinista, la taxonomía completa de
+                supervisión y export de evidencia diseñado para exactamente estas preguntas. <b>Lanzamiento público: 4
+                    de noviembre de 2026</b> — lista de espera en <a href="https://trazium.ai"><span
+                        class="cop"><u>trazium.ai</u></span></a>.</p>
+        </div>
+        <div class="author">Escrito por Miguel — fundador de Trazium, ex-CTO, asesor de EU AI Act para empresas
+            reguladas en España. Preguntas o correcciones: hello@trazium.ai · Este es el checklist de trabajo de
+            proyectos de asesoría reales; mejora con feedback.</div>
+        <div class="foot"><span>trazium.ai</span><span>06</span></div>
+    </section>
+</body>
+
+</html>

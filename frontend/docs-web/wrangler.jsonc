@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "trazium-docs",
+  "compatibility_date": "2026-07-01",
+
+  // Cloudflare Pages: the docs are fully static, so there is no Worker entry.
+  // Deploy with `bun run build && wrangler pages deploy`.
+  "pages_build_output_dir": "./dist"
+}

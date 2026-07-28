@@ -1,0 +1,55 @@
+# Trazium documentation
+
+> Reference for the Trazium API, CLI, application and MCP server. Trazium is
+> GitOps for governed AI workflows: content-addressed definitions, an
+> append-only hash chain, and human oversight recorded as evidence.
+
+The Rust core is in development. Pages marked **Planned** describe a
+specified but not yet shippable surface.
+
+## Start here
+
+- [What is Trazium](https://trazium.dev/start/what-is-trazium/): the mechanism,
+  what YAML is and is not, deliberate non-goals
+- [Quickstart](https://trazium.dev/start/quickstart/): install, push, promote,
+  watch, verify
+
+## Concepts
+
+- [The chain](https://trazium.dev/concepts/chain/): how events are hashed, what
+  `verify` checks, why run state is derived rather than stored
+- [Definitions and refs](https://trazium.dev/concepts/definitions/): content
+  addressing, environments as pointers, refused promotions
+- [Human oversight](https://trazium.dev/concepts/oversight/): the EU AI Act
+  Article 14 taxonomy as system behaviour
+
+## Reference
+
+- [CLI](https://trazium.dev/cli/reference/): every command, flag and exit code
+- [API overview](https://trazium.dev/api/overview/): auth, scopes, tenancy, errors
+- [API reference](https://trazium.dev/api/reference/): runs, events, definitions,
+  refs, approvals, secrets
+- [Application guide](https://trazium.dev/ui/guide/): timelines, evidence,
+  approvals, the definition editor
+- [MCP server](https://trazium.dev/mcp/server/): tools an assistant can call
+
+## Facts worth getting right
+
+- The hash is BLAKE3 over the canonical form concatenated with the predecessor
+  hash. SHA-256 is computed alongside for export manifests.
+- `verify` exits `0` on success, `1` on divergence naming the sequence number,
+  and `2` when the run cannot be read.
+- Token scopes are `read`, `write`, `deploy` and `admin`. An auditor role maps
+  to `read` alone.
+- There is no API endpoint that returns a secret value. The secrets API is
+  write-only by design.
+- Per-run limits: 30 minutes wall clock, 10 MB per step payload, 500 steps, all
+  tiered. A breach ends the run with `run.failed {limit_exceeded}`.
+
+## Languages
+
+English (unprefixed) and Spanish (`/es/`).
+
+## Contact
+
+hello@trazium.ai

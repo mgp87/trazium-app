@@ -1,0 +1,74 @@
+---
+/* Replaces Starlight's social icons: the two links a reader of these docs
+   most often wants are the product itself and the site they came from. */
+const lang = Astro.currentLocale === 'es' ? 'es' : 'en';
+
+const site = lang === 'es' ? 'https://trazium.ai/es' : 'https://trazium.ai';
+const labels =
+	lang === 'es'
+		? { site: 'trazium.ai', login: 'Iniciar sesión' }
+		: { site: 'trazium.ai', login: 'Log in' };
+---
+
+<div class="header-links">
+	<a class="header-site" href={site}>{labels.site}</a>
+	<a class="header-login" href="https://trazium.app/login">{labels.login}</a>
+</div>
+
+<style>
+	.header-links {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.header-site,
+	.header-login {
+		font-family: var(--trz-mono);
+		font-size: 0.6875rem;
+		font-weight: 500;
+		letter-spacing: 0.13em;
+		text-transform: uppercase;
+		text-decoration: none;
+		white-space: nowrap;
+		transition:
+			color 180ms ease,
+			background 180ms ease,
+			border-color 180ms ease;
+	}
+
+	.header-site {
+		color: var(--sl-color-gray-3);
+		border-bottom: 1px solid transparent;
+		padding-bottom: 2px;
+	}
+
+	.header-site:hover {
+		color: var(--trz-copper);
+		border-bottom-color: var(--trz-copper);
+	}
+
+	.header-login {
+		background: var(--trz-copper);
+		color: var(--trz-ink-deep);
+		border: 1px solid var(--trz-copper);
+		border-radius: 0;
+		padding: 8px 16px;
+		font-weight: 600;
+	}
+
+	.header-login:hover {
+		background: var(--trz-copper-bright);
+		border-color: var(--trz-copper-bright);
+	}
+
+	/* On a phone the site link is the one that can go; login stays. */
+	@media (max-width: 50rem) {
+		.header-site {
+			display: none;
+		}
+		.header-login {
+			padding: 7px 12px;
+		}
+	}
+</style>

@@ -1,0 +1,47 @@
+---
+import Base from '../../layouts/Base.astro';
+import BlogPost from '../../components/BlogPost.astro';
+import { getPost, translationSlug } from '../../lib/blog';
+import { t } from '../../i18n';
+
+export const prerender = false;
+
+const lang = 'en' as const;
+const c = t(lang);
+const slug = Astro.params.slug!;
+
+const post = await getPost(lang, slug);
+if (!post) return Astro.rewrite('/404');
+
+/* The other language has its own slug, so the alternate link has to be looked
+   up rather than derived from this URL. */
+const otherSlug = await translationSlug(post.translationKey, 'es');
+const jsonLd = [
+	{
+		'@type': 'BlogPosting',
+		headline: post.title,
+		description: post.description,
+		datePublished: post.publishedAt,
+		dateModified: post.modifiedAt,
+		inLanguage: 'en',
+		author: { '@type': 'Person', name: post.authorName },
+		publisher: { '@id': 'https://trazium.ai/#organization' },
+		keywords: post.tags.map((t) => t.name).join(', '),
+		mainEntityOfPage: `https://trazium.ai/blog/${post.slug}`,
+	},
+];
+
+const altPath = otherSlug ? `/es/blog/${otherSlug}` : '/es/blog';
+---
+
+<Base
+	lang={lang}
+	title={post.seoTitle ?? `${post.title} — Trazium`}
+	description={post.description}
+	canonicalPath={`/blog/${post.slug}`}
+	altPath={altPath}
+	current="blog"
+	jsonLd={jsonLd}
+>
+	<BlogPost lang={lang} post={post} />
+</Base>

@@ -1,0 +1,321 @@
+---
+import { listPosts, listTags, listYears, type PostFilters } from '../lib/blog';
+import { t, href, type Locale } from '../i18n';
+
+interface Props {
+	lang: Locale;
+}
+const { lang } = Astro.props;
+const c = t(lang);
+
+const params = Astro.url.searchParams;
+const q = params.get('q') ?? '';
+const tag = params.get('tag') ?? '';
+const year = params.get('year') ?? '';
+
+const filters: PostFilters = {
+	q: q || undefined,
+	tag: tag || undefined,
+	from: year ? `${year}-01-01` : undefined,
+	to: year ? `${year}-12-31` : undefined,
+};
+
+const [posts, tags, years] = await Promise.all([
+	listPosts(lang, filters),
+	listTags(lang),
+	listYears(lang),
+]);
+
+const filtering = Boolean(q || tag || year);
+const base = href(lang, '/blog');
+
+const fmt = new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-GB', {
+	year: 'numeric',
+	month: 'short',
+	day: '2-digit',
+});
+---
+
+<section class="blog-head">
+	<div class="shell">
+		<h1 class="display blog-title">{c.blog.title}</h1>
+		<p class="prose blog-lede">{c.blog.lede}</p>
+	</div>
+</section>
+
+<section class="shell">
+	<!-- Filters are a GET form, so every result set has its own URL. -->
+	<form class="filters" method="get" action={base}>
+		<label class="filter filter-search">
+			<span class="label filter-label">{c.blog.searchLabel}</span>
+			<input type="search" name="q" value={q} placeholder={c.blog.searchPh} />
+		</label>
+
+		<label class="filter">
+			<span class="label filter-label">{c.blog.tagLabel}</span>
+			<select name="tag">
+				<option value="">{c.blog.all}</option>
+				{
+					tags.map((tg) => (
+						<option value={tg.slug} selected={tg.slug === tag}>
+							{tg.name} ({tg.count})
+						</option>
+					))
+				}
+			</select>
+		</label>
+
+		<label class="filter">
+			<span class="label filter-label">{c.blog.yearLabel}</span>
+			<select name="year">
+				<option value="">{c.blog.all}</option>
+				{
+					years.map((y) => (
+						<option value={String(y)} selected={String(y) === year}>
+							{y}
+						</option>
+					))
+				}
+			</select>
+		</label>
+
+		<div class="filter-actions">
+			<button type="submit" class="btn btn-primary">{c.blog.searchLabel}</button>
+			{
+				filtering && (
+					<a class="btn btn-ghost" href={base}>
+						{c.blog.clear}
+					</a>
+				)
+			}
+		</div>
+	</form>
+
+	<p class="data result-count">{posts.length} {c.blog.results}</p>
+
+	{
+		posts.length === 0 ? (
+			<div class="empty">
+				<p class="headline empty-title">{filtering ? c.blog.noResults : c.blog.empty}</p>
+				<p class="prose empty-hint">
+					{filtering ? c.blog.noResultsHint : c.blog.unavailableHint}
+				</p>
+			</div>
+		) : (
+			<ol class="register">
+				<li class="register-head label" aria-hidden="true">
+					<span>{c.blog.date}</span>
+					<span>{c.blog.tags}</span>
+					<span />
+				</li>
+				{posts.map((post) => (
+					<li class="register-row">
+						<a class="register-link" href={href(lang, `/blog/${post.slug}`)}>
+							<time class="data register-date" datetime={post.publishedAt}>
+								{fmt.format(new Date(post.publishedAt))}
+							</time>
+							<span class="register-tags">
+								{post.tags.map((tg) => (
+									<span class="data register-tag">{tg.name}</span>
+								))}
+							</span>
+							<span class="register-text">
+								<span class="headline register-entry-title">{post.title}</span>
+								<span class="prose register-summary">{post.description}</span>
+								<span class="data register-meta">
+									{c.blog.by} {post.authorName} · {post.readingMinutes} {c.blog.minRead}
+								</span>
+							</span>
+						</a>
+					</li>
+				))}
+			</ol>
+		)
+	}
+</section>
+
+<style>
+	.blog-head {
+		padding-block: clamp(40px, 7vw, 96px) clamp(24px, 4vw, 44px);
+	}
+
+	.blog-title {
+		max-width: 14ch;
+	}
+
+	.blog-lede {
+		margin-top: clamp(20px, 3vw, 34px);
+		max-width: 58ch;
+	}
+
+	/* Mobile first: one column of controls, full-width targets. */
+	.filters {
+		display: grid;
+		gap: 18px;
+		padding-bottom: 24px;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.filter {
+		display: block;
+		min-width: 0;
+	}
+
+	.filter-label {
+		color: var(--bone-faint);
+		display: block;
+		margin-bottom: 8px;
+	}
+
+	.filter input,
+	.filter select {
+		width: 100%;
+		background: transparent;
+		color: var(--bone);
+		border: 0;
+		border-bottom: 1px solid var(--rule);
+		padding: 10px 0;
+		font-family: var(--font-sans);
+		font-size: 1rem; /* 16px stops iOS zooming on focus */
+		transition: border-color 180ms var(--ease-verify);
+	}
+
+	.filter select {
+		cursor: pointer;
+	}
+
+	.filter input::placeholder {
+		color: var(--bone-faint);
+	}
+
+	.filter input:focus-visible,
+	.filter select:focus-visible {
+		outline: 2px solid var(--copper);
+		outline-offset: 2px;
+		border-bottom-color: var(--copper);
+	}
+
+	.filter-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+
+	.filter-actions .btn {
+		flex: 1 1 auto;
+		text-align: center;
+		cursor: pointer;
+	}
+
+	.result-count {
+		color: var(--bone-faint);
+		padding-block: 18px;
+	}
+
+	.register {
+		list-style: none;
+		padding: 0;
+		border-top: 1px solid var(--rule);
+	}
+
+	.register-head {
+		display: none;
+	}
+
+	.register-row {
+		border-bottom: 1px solid var(--rule);
+	}
+
+	.register-link {
+		display: grid;
+		gap: 10px;
+		text-decoration: none;
+		color: inherit;
+		padding: clamp(20px, 3vw, 30px) 0;
+		transition: background 180ms var(--ease-verify);
+	}
+
+	.register-date,
+	.register-tag {
+		color: var(--bone-faint);
+	}
+
+	.register-tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px 12px;
+	}
+
+	.register-text {
+		display: block;
+		min-width: 0;
+	}
+
+	.register-entry-title {
+		display: block;
+		color: var(--bone);
+		transition: color 180ms var(--ease-verify);
+	}
+
+	.register-link:hover .register-entry-title {
+		color: var(--copper-bright);
+	}
+
+	.register-summary {
+		display: block;
+		margin-top: 10px;
+		max-width: 62ch;
+	}
+
+	.register-meta {
+		display: block;
+		margin-top: 10px;
+		color: var(--bone-faint);
+	}
+
+	.empty {
+		border: 1px solid var(--rule);
+		background: var(--ink-raised);
+		padding: clamp(32px, 6vw, 64px) clamp(20px, 4vw, 40px);
+		text-align: center;
+	}
+
+	.empty-hint {
+		margin-top: 14px;
+		margin-inline: auto;
+	}
+
+	@media (min-width: 700px) {
+		.filters {
+			grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+			align-items: end;
+			gap: 20px;
+		}
+		.filter-actions .btn {
+			flex: 0 0 auto;
+		}
+	}
+
+	@media (min-width: 900px) {
+		.register-head {
+			display: grid;
+			grid-template-columns: 11ch minmax(0, 16ch) minmax(0, 1fr);
+			gap: 34px;
+			color: var(--bone-faint);
+			padding: 12px 0;
+			border-bottom: 1px solid var(--rule);
+		}
+		.register-link {
+			grid-template-columns: 11ch minmax(0, 16ch) minmax(0, 1fr);
+			gap: 34px;
+			align-items: baseline;
+		}
+		.register-link:hover {
+			background: oklch(0.72 0.11 55 / 0.07);
+		}
+		.register-tags {
+			flex-direction: column;
+			gap: 4px;
+		}
+	}
+</style>

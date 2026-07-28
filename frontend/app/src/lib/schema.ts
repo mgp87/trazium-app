@@ -112,6 +112,7 @@ export const environmentDefSchema = z.object({
   name: z.string().min(1),
   rank: z.number().int().nonnegative(),
   kind: z.enum(['draft', 'standard', 'protected']),
+  mandatory: z.boolean(),
   description: z.string(),
 })
 
@@ -179,6 +180,7 @@ export const secretSchema = z.object({
   updatedAt: isoSchema,
   lastUsedAt: isoSchema.nullable(),
   referencedBy: z.array(z.string()),
+  setIn: z.array(environmentSchema),
 })
 
 /* ------------------------------------------------------------ form inputs */

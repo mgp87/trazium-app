@@ -70,7 +70,7 @@ export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: bo
         // A running job has no duration yet; it sorts last rather than as zero.
         sortUndefined: 'last',
         cell: (c) => <span className="text-bone-dim">{duration(c.getValue(), locale)}</span>,
-        meta: { align: 'text-right' } satisfies ColMeta,
+        meta: { secondary: true, align: 'text-right' } satisfies ColMeta,
       }),
       column.accessor('costUsd', {
         header: () => m.common_cost(),
@@ -80,8 +80,11 @@ export function RunsTable({ runs, compact = false }: { runs: Run[]; compact?: bo
       column.accessor('startedAt', {
         header: () => m.common_started(),
         cell: (c) => <span className="text-bone-faint">{relative(c.getValue(), locale)}</span>,
-        meta: { align: 'text-right' } satisfies ColMeta,
+        meta: { secondary: true, align: 'text-right' } satisfies ColMeta,
       }),
+      /* Kept out of `secondary` deliberately: with six columns at `px-4` the
+         row measures ~630px in a 320px viewport, and whatever sits last is
+         never seen. Verify is the reason the table exists. */
       column.accessor('chainOk', {
         header: () => m.common_verify(),
         cell: (c) => {

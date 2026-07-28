@@ -212,3 +212,39 @@ header.header {
 * {
 	box-shadow: none !important;
 }
+
+/* ---------------------------------------------------------------- mobile
+
+   Starlight's mobile chrome leans on two things this system does not have:
+   a drop shadow to lift the ToC and sidebar off the page, and a filled white
+   circle for the menu button. With shadows removed and `--sl-color-black`
+   remapped onto the page ground, both stop reading. The system's own answer
+   to separation is a tonal half-step plus a hairline, so that is what they
+   get — and the menu button becomes copper on ink like every other control. */
+
+starlight-toc .dropdown,
+mobile-starlight-toc .dropdown,
+#starlight__sidebar {
+	background: var(--trz-ink-deep);
+	border-color: var(--trz-rule) !important;
+}
+
+starlight-menu-button button {
+	background: var(--trz-ink-deep) !important;
+	color: var(--trz-copper) !important;
+	border: 1px solid var(--trz-copper-deep) !important;
+}
+
+/* A reference table squeezed to min-content turns a 110-character cell into a
+   15-line ribbon: horizontal scroll *and* unreadable rows. One deliberate
+   scroll is the better trade, so the table keeps a floor and the description
+   column keeps a measure. */
+@media (max-width: 50rem) {
+	.sl-markdown-content table {
+		min-width: 34rem;
+	}
+
+	.sl-markdown-content td:nth-child(3) {
+		min-width: 18rem;
+	}
+}

@@ -43,18 +43,29 @@ trazium refs history --env prod       # every move, with actor and reason
 - The ref moved underneath you since you read it, which returns `409`.
 
 
-## However many you have
+## However many you have, in whatever order
 
-Environments are configured per organisation, not fixed by us. Three is a
-habit; seven is common in regulated shops, and nothing in the model cares:
+Environments are configured per organisation, not fixed by us. Three is a habit;
+seven is common in regulated shops, and nothing in the model cares:
 
 ```
 draft → dev → qa → staging → uat → preprod → prod
 ```
 
-Each is a named stage with a rank, and promotion moves a definition hash from
-one to the next. `draft` is special — it is the working copy in the editor and
-holds no pointer until you push it.
+You create each stage, name it, give it credentials, and set where it sits in
+the order. Reordering the ladder changes what the **Promote** button does,
+because the target is always the next stage in your order that does not already
+hold this hash — never a stage we picked.
+
+Two stages must exist and cannot be deleted:
+
+- **`draft`**, because a definition has to start somewhere that holds no
+  pointer. Every workflow starts here.
+- **`prod`**, because promotion has to end somewhere.
+
+Neither is forced into use. A definition can sit in draft indefinitely, and a
+team that promotes straight from draft to production has a valid two-rung
+ladder. What is refused is a ladder with no beginning or no end.
 
 | Kind | Behaviour |
 | --- | --- |
@@ -65,6 +76,9 @@ holds no pointer until you push it.
 Mark `preprod` and `prod` protected and the reason lands in the chain next to
 the actor, which is the record an auditor asks for when they want to know why
 something shipped.
+
+Manage all of this under **Environments** in the application, or in
+`trazium.yaml` if you would rather it were reviewed like everything else.
 
 ## Seeing the whole pipeline at once
 

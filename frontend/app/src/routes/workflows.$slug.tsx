@@ -30,6 +30,7 @@ import { Btn, Stamp } from '#/components/ui'
 import { Code } from '#/components/code'
 import { EnvironmentPipeline } from '#/components/environment-pipeline'
 import { cn } from '#/lib/utils'
+import { useNarrow } from '#/lib/use-narrow'
 import { m } from '#/paraglide/messages'
 import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
 
@@ -63,6 +64,7 @@ function Editor() {
   const [pane, setPane] = useState<'inspector' | 'yaml' | 'pipeline'>('inspector')
   const [dirty, setDirty] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const narrow = useNarrow()
   const canvas = useRef<HTMLDivElement>(null)
 
   /* Adding a node is the editor's most frequent action, so it gets the
@@ -92,6 +94,17 @@ function Editor() {
   const problems = useMemo(() => validate(def, secrets), [def, secrets])
   const yaml = useMemo(() => toYaml(def), [def])
   const hash = useMemo(() => hashDefinition(def), [def])
+
+  /* The promotion target follows the ladder the organisation configured, so it
+     is the first stage in rank order that does not already hold this hash —
+     never a fixed next stage. */
+  const target = useMemo(() => {
+    const holds = new Set(refs.filter((r) => r.hash === hash).map((r) => r.env))
+    return environments
+      .filter((e) => e.kind !== 'draft')
+      .sort((a, b) => a.rank - b.rank)
+      .find((e) => !holds.has(e.slug))
+  }, [environments, refs, hash])
 
   const problemByNode = useMemo(() => {
     const map = new Map<string, string>()
@@ -254,7 +267,7 @@ function Editor() {
           {dirty && <Stamp tone="wait">{m.editor_unsaved()}</Stamp>}
         </span>
 
-        <span className="ml-auto flex items-center gap-2">
+        <span className="flex flex-wrap items-center gap-2 lg:ml-auto">
           <Btn
             variant="ghost"
             size="sm"
@@ -275,8 +288,8 @@ function Editor() {
               {m.editor_invalid({ count: String(problems.length) })}
             </Stamp>
           )}
-          <Btn variant="ghost" size="sm" disabled={problems.length > 0}>
-            {m.editor_promote()}
+          <Btn variant="ghost" size="sm" disabled={problems.length > 0 || !target}>
+            {target ? m.editor_promote_to({ env: target.name }) : m.editor_promote_done()}
           </Btn>
           <Btn variant="primary" size="sm" disabled={problems.length > 0}>
             <UploadCloud className="size-3.5" />
@@ -294,7 +307,7 @@ function Editor() {
         {/* ------------------------------------------------------ canvas */}
         <div
           ref={canvas}
-          className="relative min-h-[420px]"
+          className="relative min-h-[240px] lg:min-h-[420px]"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
@@ -322,6 +335,8 @@ function Editor() {
               edit({ ...def, edges: def.edges.filter((e) => !removed.some((r) => r.id === e.id)) })
             }
             fitView
+            preventScrolling={!narrow}
+            zoomOnScroll={!narrow}
             proOptions={{ hideAttribution: true }}
             defaultEdgeOptions={{ type: 'smoothstep' }}
             colorMode="dark"
@@ -329,6 +344,11 @@ function Editor() {
             <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="#2b3a52" />
             <Controls showInteractive={false} />
           </ReactFlow>
+          {narrow && (
+            <p className="app-micro text-bone-faint absolute left-3 bottom-3 pointer-events-none">
+              {m.editor_canvas_overview()}
+            </p>
+          )}
         </div>
 
         {/* ------------------------------------------------------- panel */}

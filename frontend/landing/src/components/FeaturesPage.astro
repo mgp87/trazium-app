@@ -13,9 +13,22 @@ const c = t(lang);
 	<p class="prose lede">{c.features.lede}</p>
 	<p class="data planned-note">{c.features.plannedNote}</p>
 
+	{/* Nine groups stack to roughly 14,000px on a phone. The numerals were
+	    already there and doing nothing navigational; here they are a way in. */}
+	<nav class="register" aria-label={c.features.title}>
+		{
+			c.features.groups.map((group, gi) => (
+				<a class="register-row" href={`#g${gi + 1}`}>
+					<span class="label register-no">{String(gi + 1).padStart(2, '0')}</span>
+					<span class="register-name">{group.name}</span>
+				</a>
+			))
+		}
+	</nav>
+
 	{
 		c.features.groups.map((group, gi) => (
-			<section class="group">
+			<section class="group" id={`g${gi + 1}`}>
 				<div class="group-head">
 					<p class="label group-no">{String(gi + 1).padStart(2, '0')}</p>
 					<div>
@@ -66,6 +79,42 @@ const c = t(lang);
 	.lede {
 		margin-top: clamp(20px, 3vw, 34px);
 		max-width: 58ch;
+	}
+
+	/* Above 900px the groups are visible enough to scan without an index. */
+	.register {
+		display: none;
+	}
+
+	@media (max-width: 900px) {
+		.register {
+			display: block;
+			margin-top: 34px;
+			border-top: 1px solid var(--rule);
+		}
+
+		.register-row {
+			display: flex;
+			align-items: baseline;
+			gap: 14px;
+			padding: 13px 0;
+			min-height: 44px;
+			border-bottom: 1px solid var(--rule);
+			color: var(--bone-dim);
+			text-decoration: none;
+		}
+
+		.register-row:hover .register-name {
+			color: var(--copper);
+		}
+
+		.register-no {
+			color: var(--copper);
+		}
+
+		.register-name {
+			color: var(--bone);
+		}
 	}
 
 	.group {

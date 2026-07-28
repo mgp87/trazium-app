@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Ban, RotateCcw, ShieldCheck } from 'lucide-react'
-import { getRun, listEvents, verifyRun } from '#/lib/api/client'
+import { getDefinition, getRun, getStepDetail, listEvents, verifyRun } from '#/lib/api/client'
 import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
 import { absolute, bytes, duration, money, relative } from '#/lib/format'
 import { m } from '#/paraglide/messages'
@@ -9,22 +9,36 @@ import { getLocale } from '#/paraglide/runtime'
 import type { RunEvent } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { Code } from '#/components/code'
+import { RunTrace } from '#/components/run-trace'
+import { edgeTrail, stepStates } from '#/lib/path'
 
 export const Route = createFileRoute('/runs/$runId')({
-  loader: async ({ params }) => ({
-    run: await getRun(params.runId),
-    events: await listEvents(params.runId),
-    verification: await verifyRun(params.runId),
-  }),
+  loader: async ({ params }) => {
+    const run = await getRun(params.runId)
+    return {
+      run,
+      events: await listEvents(params.runId),
+      verification: await verifyRun(params.runId),
+      /* The graph comes from the definition this run executed, resolved by its
+         hash — never from the editor's current draft. */
+      definition: await getDefinition(run.defHash),
+    }
+  },
   component: RunDetail,
 })
 
-type Tab = 'timeline' | 'raw' | 'verify'
+type Tab = 'trace' | 'timeline' | 'raw' | 'verify'
 
 function RunDetail() {
-  const { run, events, verification } = Route.useLoaderData()
+  const { run, events, verification, definition } = Route.useLoaderData()
   const locale = getLocale()
-  const [tab, setTab] = useState<Tab>('timeline')
+  const [tab, setTab] = useState<Tab>('trace')
+
+  /* State is folded from the events and handed to the trace as a separate
+     array. The component never sees a run, only a graph and a state per node. */
+  const steps = useMemo(() => stepStates(run, definition, events), [run, definition, events])
+  const trail = useMemo(() => edgeTrail(definition, steps), [definition, steps])
+  const loadStep = useCallback((node: string) => getStepDetail(run.id, node), [run.id])
   const [selected, setSelected] = useState<RunEvent | null>(
     events.find((e) => e.recomputedHash) ?? events[events.length - 1] ?? null,
   )
@@ -106,9 +120,10 @@ function RunDetail() {
       )}
 
       {/* --------------------------------------------------------- tabs */}
-      <div className="flex gap-0 border-b border-copper-deep mb-6" role="tablist">
+      <div className="flex gap-0 border-b border-copper-deep mb-6 overflow-x-auto" role="tablist">
         {(
           [
+            ['trace', m.trace_tab()],
             ['timeline', m.run_timeline()],
             ['raw', m.run_raw()],
             ['verify', m.run_verify()],
@@ -133,7 +148,22 @@ function RunDetail() {
         ))}
       </div>
 
-      <div className="grid xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+      {tab === 'trace' && (
+        <RunTrace
+          definition={definition}
+          steps={steps}
+          trail={trail}
+          loadStep={loadStep}
+          live={run.state === 'running' || run.state === 'waiting_approval'}
+        />
+      )}
+
+      <div
+        className={cn(
+          'grid xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start',
+          tab === 'trace' && 'hidden',
+        )}
+      >
         <div className="min-w-0">
           {tab === 'timeline' && (
             <Timeline events={events} selected={selected} onSelect={setSelected} />

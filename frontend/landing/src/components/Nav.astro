@@ -196,4 +196,17 @@ const links = [
 			display: block;
 		}
 	}
+
+	/* At 360 in Spanish the row measures ~386px: wordmark 124 + "INICIAR
+	   SESIÓN" 158 + "MENÚ" 32 + gaps and gutter. The disclosure is the only
+	   route to navigation on a phone, and it is the part that gets clipped, so
+	   the gaps and the button's padding give way instead. */
+	@media (max-width: 420px) {
+		.nav-inner {
+			gap: 10px;
+		}
+		.nav-cta {
+			padding-inline: 12px;
+		}
+	}
 </style>

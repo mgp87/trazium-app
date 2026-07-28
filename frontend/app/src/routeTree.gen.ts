@@ -11,11 +11,14 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApprovalsRouteImport } from './routes/approvals'
+import { Route as EnvironmentsRouteImport } from './routes/environments'
 import { Route as LimitsRouteImport } from './routes/limits'
+import { Route as LogsRouteImport } from './routes/logs'
 import { Route as MembersRouteImport } from './routes/members'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as TokensRouteImport } from './routes/tokens'
+import { Route as UsageRouteImport } from './routes/usage'
 import { Route as RunsIndexRouteImport } from './routes/runs.index'
 import { Route as RunsRunIdRouteImport } from './routes/runs.$runId'
 import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
@@ -34,9 +37,19 @@ const ApprovalsRoute = ApprovalsRouteImport.update({
   path: '/approvals',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EnvironmentsRoute = EnvironmentsRouteImport.update({
+  id: '/environments',
+  path: '/environments',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LimitsRoute = LimitsRouteImport.update({
   id: '/limits',
   path: '/limits',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LogsRoute = LogsRouteImport.update({
+  id: '/logs',
+  path: '/logs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MembersRoute = MembersRouteImport.update({
@@ -57,6 +70,11 @@ const SignupRoute = SignupRouteImport.update({
 const TokensRoute = TokensRouteImport.update({
   id: '/tokens',
   path: '/tokens',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsageRoute = UsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RunsIndexRoute = RunsIndexRouteImport.update({
@@ -98,11 +116,14 @@ const ApiAuthSignUpRoute = ApiAuthSignUpRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/approvals': typeof ApprovalsRoute
+  '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
+  '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
+  '/usage': typeof UsageRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
   '/runs/': typeof RunsIndexRoute
@@ -114,11 +135,14 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/approvals': typeof ApprovalsRoute
+  '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
+  '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
+  '/usage': typeof UsageRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
   '/runs': typeof RunsIndexRoute
@@ -131,11 +155,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/approvals': typeof ApprovalsRoute
+  '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
+  '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
+  '/usage': typeof UsageRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
   '/runs/': typeof RunsIndexRoute
@@ -149,11 +176,14 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/approvals'
+    | '/environments'
     | '/limits'
+    | '/logs'
     | '/members'
     | '/secrets'
     | '/signup'
     | '/tokens'
+    | '/usage'
     | '/runs/$runId'
     | '/workflows/$slug'
     | '/runs/'
@@ -165,11 +195,14 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/approvals'
+    | '/environments'
     | '/limits'
+    | '/logs'
     | '/members'
     | '/secrets'
     | '/signup'
     | '/tokens'
+    | '/usage'
     | '/runs/$runId'
     | '/workflows/$slug'
     | '/runs'
@@ -181,11 +214,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/approvals'
+    | '/environments'
     | '/limits'
+    | '/logs'
     | '/members'
     | '/secrets'
     | '/signup'
     | '/tokens'
+    | '/usage'
     | '/runs/$runId'
     | '/workflows/$slug'
     | '/runs/'
@@ -198,11 +234,14 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApprovalsRoute: typeof ApprovalsRoute
+  EnvironmentsRoute: typeof EnvironmentsRoute
   LimitsRoute: typeof LimitsRoute
+  LogsRoute: typeof LogsRoute
   MembersRoute: typeof MembersRoute
   SecretsRoute: typeof SecretsRoute
   SignupRoute: typeof SignupRoute
   TokensRoute: typeof TokensRoute
+  UsageRoute: typeof UsageRoute
   RunsRunIdRoute: typeof RunsRunIdRoute
   WorkflowsSlugRoute: typeof WorkflowsSlugRoute
   RunsIndexRoute: typeof RunsIndexRoute
@@ -228,11 +267,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApprovalsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/environments': {
+      id: '/environments'
+      path: '/environments'
+      fullPath: '/environments'
+      preLoaderRoute: typeof EnvironmentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/limits': {
       id: '/limits'
       path: '/limits'
       fullPath: '/limits'
       preLoaderRoute: typeof LimitsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/logs': {
+      id: '/logs'
+      path: '/logs'
+      fullPath: '/logs'
+      preLoaderRoute: typeof LogsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/members': {
@@ -261,6 +314,13 @@ declare module '@tanstack/react-router' {
       path: '/tokens'
       fullPath: '/tokens'
       preLoaderRoute: typeof TokensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/usage': {
+      id: '/usage'
+      path: '/usage'
+      fullPath: '/usage'
+      preLoaderRoute: typeof UsageRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/runs/': {
@@ -318,11 +378,14 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApprovalsRoute: ApprovalsRoute,
+  EnvironmentsRoute: EnvironmentsRoute,
   LimitsRoute: LimitsRoute,
+  LogsRoute: LogsRoute,
   MembersRoute: MembersRoute,
   SecretsRoute: SecretsRoute,
   SignupRoute: SignupRoute,
   TokensRoute: TokensRoute,
+  UsageRoute: UsageRoute,
   RunsRunIdRoute: RunsRunIdRoute,
   WorkflowsSlugRoute: WorkflowsSlugRoute,
   RunsIndexRoute: RunsIndexRoute,

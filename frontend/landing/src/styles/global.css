@@ -286,10 +286,27 @@ a {
 	}
 }
 
+/* Above 560 the hashes sit in their own column, so the detail row is noise. */
+.ledger .hash-detail {
+	display: none;
+}
+
 @media (max-width: 560px) {
 	.ledger .col-hash,
 	.ledger th.col-hash {
 		display: none;
+	}
+
+	.ledger .hash-detail {
+		display: table-row;
+	}
+
+	.ledger .hash-detail td {
+		padding-top: 0;
+	}
+
+	.hash-detail-line {
+		display: block;
 	}
 }
 
@@ -551,10 +568,6 @@ a {
 	/* The ledger is the widest thing on the page: let it scroll itself. */
 	.hero-ledger .shell-wide {
 		padding-inline: 0;
-	}
-
-	.hero-ledger table {
-		min-width: 30rem;
 	}
 
 	/* .btn goes full width at this breakpoint; the nav's button must not, or

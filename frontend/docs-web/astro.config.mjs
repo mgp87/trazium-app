@@ -96,6 +96,7 @@ export default defineConfig({
 						'build/workflow-file',
 						'build/expressions',
 						'build/nodes',
+						'build/code-nodes',
 						'build/environments',
 					],
 				},
@@ -107,7 +108,7 @@ export default defineConfig({
 				{
 					label: 'Operate',
 					translations: { es: 'Operar' },
-					items: ['operate/limits', 'operate/security'],
+					items: ['operate/limits', 'operate/security', 'operate/log-export'],
 				},
 				{
 					label: 'Guides',

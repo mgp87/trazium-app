@@ -1,0 +1,60 @@
+/* Self-check for the trace fold: `bun src/lib/path.test.ts`.
+   The trail decides what a reader believes about which way a run went, so it
+   is the part that has to be right. */
+
+import assert from 'node:assert/strict'
+import { edgeTrail, pathFor, stepStates } from './path'
+import { RUNS, STARTER_DEFINITION, eventsFor } from './api/fixtures'
+
+const run = RUNS.find((r) => r.state === 'completed')!
+const events = eventsFor(run)
+
+/* Every step folds real chain positions, in order, and ends on the hash of its
+   last event — that is what makes a figure on the trace checkable. */
+const path = pathFor(run, events)
+assert.ok(path.length > 0, 'a completed run has steps')
+for (const step of path) {
+  assert.ok(step.seqs.length > 0, `${step.node} folds at least one event`)
+  assert.equal(step.firstSeq, step.seqs[0])
+  assert.equal(step.lastSeq, step.seqs[step.seqs.length - 1])
+  const last = events.find((e) => e.seq === step.lastSeq)!
+  assert.equal(step.eventHash, last.eventHash, `${step.node} ends on its last event's hash`)
+}
+
+/* One state per node in the definition, and never one for a node outside it. */
+const steps = stepStates(run, STARTER_DEFINITION, events)
+assert.equal(steps.length, STARTER_DEFINITION.nodes.length)
+assert.deepEqual(
+  steps.map((s) => s.node).sort(),
+  STARTER_DEFINITION.nodes.map((n) => n.id).sort(),
+)
+
+/* A finished run has no pending steps — an unreached node is a branch not
+   taken, which is a different statement and drawn differently. */
+assert.ok(!steps.some((s) => s.phase === 'pending'), 'a finished run has nothing pending')
+
+/* The trail never marks an edge both taken and in progress, and never marks an
+   edge into a node that was never reached as traversed. */
+const trail = edgeTrail(STARTER_DEFINITION, steps)
+for (const id of trail.active) assert.ok(!trail.traversed.has(id), `${id} is not both`)
+const phase = new Map(steps.map((s) => [s.node, s.phase]))
+for (const id of trail.traversed) {
+  const edge = STARTER_DEFINITION.edges.find((e) => e.id === id)!
+  for (const end of [edge.source, edge.target]) {
+    assert.ok(
+      phase.get(end) !== 'skipped' && phase.get(end) !== 'pending',
+      `${id} traversed implies ${end} ran`,
+    )
+  }
+}
+
+/* A running run keeps a frontier: something is unreached, and the edge into it
+   is what marches. */
+const liveRun = RUNS.find((r) => r.state === 'running')!
+const liveSteps = stepStates(liveRun, STARTER_DEFINITION, eventsFor(liveRun))
+assert.ok(
+  liveSteps.some((s) => s.phase === 'pending'),
+  'a live run has pending steps',
+)
+
+console.log('path: ok')

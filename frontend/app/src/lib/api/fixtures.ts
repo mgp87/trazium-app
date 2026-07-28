@@ -25,6 +25,13 @@ import type {
   VerifyResult,
   Workflow,
   WorkflowDefinition,
+  LogLine,
+  LogQuery,
+  ModelUsage,
+  UsageBucket,
+  UsageRange,
+  UsageReport,
+  UsageSlice,
 } from './types';
 
 /** The "now" every relative timestamp is measured from. */
@@ -134,20 +141,32 @@ export const TOKENS: ApiToken[] = [
 
 /* ---------------------------------------------------------- environments */
 
-/* Deliberately seven, and deliberately not the obvious three: everything that
-   renders these has to survive a customer whose pipeline is longer than ours. */
+/* Environments are configured by the customer, not by us. This seed happens to
+   be seven, because anything that renders a pipeline has to survive one longer
+   than the obvious three — but the count, the names and the order are all
+   editable, and only `draft` and `prod` are required to exist. */
 export const ENVIRONMENTS: EnvironmentDef[] = [
-  { slug: 'draft', name: 'Draft', rank: 0, kind: 'draft', description: 'The working copy in the editor. Holds no pointer.' },
-  { slug: 'dev', name: 'Development', rank: 1, kind: 'standard', description: 'Whatever is being worked on.' },
-  { slug: 'qa', name: 'QA', rank: 2, kind: 'standard', description: 'Automated suites run here.' },
-  { slug: 'staging', name: 'Staging', rank: 3, kind: 'standard', description: 'Production-shaped data, production-shaped limits.' },
-  { slug: 'uat', name: 'UAT', rank: 4, kind: 'standard', description: 'Where the business signs off.' },
-  { slug: 'preprod', name: 'Pre-production', rank: 5, kind: 'protected', description: 'Final rehearsal. Promotion requires confirmation.' },
-  { slug: 'prod', name: 'Production', rank: 6, kind: 'protected', description: 'Live. Promotion requires confirmation.' },
+  { slug: 'draft', name: 'Draft', rank: 0, kind: 'draft', mandatory: true, description: 'Where every workflow starts. The working copy in the editor; holds no pointer.' },
+  { slug: 'dev', name: 'Development', rank: 1, kind: 'standard', mandatory: false, description: 'Whatever is being worked on.' },
+  { slug: 'qa', name: 'QA', rank: 2, kind: 'standard', mandatory: false, description: 'Automated suites run here.' },
+  { slug: 'staging', name: 'Staging', rank: 3, kind: 'standard', mandatory: false, description: 'Production-shaped data, production-shaped limits.' },
+  { slug: 'uat', name: 'UAT', rank: 4, kind: 'standard', mandatory: false, description: 'Where the business signs off.' },
+  { slug: 'preprod', name: 'Pre-production', rank: 5, kind: 'protected', mandatory: false, description: 'Final rehearsal. Promotion requires confirmation.' },
+  { slug: 'prod', name: 'Production', rank: 6, kind: 'protected', mandatory: true, description: 'Live. Promotion requires confirmation.' },
 ];
 
-/** Promotable environments, in order. Draft is the source, never a target. */
+/** Promotable environments, in configured order. Draft is the source, never a target. */
 export const PIPELINE = ENVIRONMENTS.filter((e) => e.kind !== 'draft');
+
+/**
+ * The next environment a definition can be promoted into: the first stage in
+ * the configured order that does not already hold the given hash. Promotion
+ * follows the order the customer set, so this is computed, never hardcoded.
+ */
+export function nextTarget(refs: WorkflowRef[], hash: string): EnvironmentDef | undefined {
+  const holds = new Set(refs.filter((r) => r.hash === hash).map((r) => r.env));
+  return PIPELINE.find((env) => !holds.has(env.slug));
+}
 
 /* ------------------------------------------------------------- workflows */
 
@@ -533,6 +552,7 @@ export const SECRETS: Secret[] = [
     updatedAt: iso(51 * DAY),
     lastUsedAt: iso(9 * MIN),
     referencedBy: ['recruiting-screen', 'support-escalation', 'contract-review'],
+    setIn: ['dev', 'qa', 'staging', 'uat', 'preprod', 'prod'],
   },
   {
     name: 'openai_api_key',
@@ -542,6 +562,7 @@ export const SECRETS: Secret[] = [
     updatedAt: iso(51 * DAY),
     lastUsedAt: iso(3 * DAY),
     referencedBy: ['model-eval-nightly'],
+    setIn: ['dev', 'qa'],
   },
   {
     name: 'slack_bot_token',
@@ -550,6 +571,7 @@ export const SECRETS: Secret[] = [
     updatedAt: iso(22 * DAY),
     lastUsedAt: iso(41 * MIN),
     referencedBy: ['recruiting-screen', 'support-escalation'],
+    setIn: ['dev', 'qa', 'staging', 'uat', 'prod'],
   },
   {
     name: 'sheets_service_account',
@@ -559,6 +581,7 @@ export const SECRETS: Secret[] = [
     updatedAt: iso(88 * DAY),
     lastUsedAt: iso(11 * HOUR),
     referencedBy: ['invoice-triage'],
+    setIn: ['dev', 'qa', 'staging', 'prod'],
   },
   {
     name: 'sanctions_feed_key',
@@ -567,6 +590,7 @@ export const SECRETS: Secret[] = [
     updatedAt: iso(6 * DAY),
     lastUsedAt: iso(19 * HOUR),
     referencedBy: ['kyc-refresh'],
+    setIn: ['dev', 'qa', 'staging', 'uat', 'prod'],
   },
   {
     name: 'legacy_crm_token',
@@ -575,6 +599,7 @@ export const SECRETS: Secret[] = [
     updatedAt: iso(190 * DAY),
     lastUsedAt: null,
     referencedBy: [],
+    setIn: [],
   },
 ];
 
@@ -617,6 +642,250 @@ export function activity(): { hour: number; total: number; failed: number }[] {
       failed: inBucket.filter((r) => r.state === 'failed').length,
     };
   }).reverse();
+}
+
+/* ---------------------------------------------------------------- usage
+
+   These are rollups, the shape a metering endpoint returns — not something
+   folded out of RUNS. Sixty-four demonstration runs would make a thirty-day
+   dashboard look like an empty warehouse, and in production nobody aggregates
+   a month of raw events in a browser anyway. The generator is seeded per
+   bucket so the same range always renders the same numbers. */
+
+/** Dollars per million tokens, as billed by each provider. */
+const MODEL_CATALOGUE = [
+  { model: 'claude-sonnet-4-5', provider: 'Anthropic', priceIn: 3, priceOut: 15, weight: 0.44 },
+  { model: 'claude-haiku-4-5', provider: 'Anthropic', priceIn: 1, priceOut: 5, weight: 0.24 },
+  { model: 'gpt-4.1-mini', provider: 'OpenAI', priceIn: 0.4, priceOut: 1.6, weight: 0.16 },
+  { model: 'gemini-2.5-flash', provider: 'Google', priceIn: 0.3, priceOut: 2.5, weight: 0.1 },
+  { model: 'llama-3.3-70b', provider: 'Groq', priceIn: 0.59, priceOut: 0.79, weight: 0.06 },
+];
+
+const RANGE_SPEC: Record<UsageRange, { buckets: number; step: number; grain: 'hour' | 'day' }> = {
+  '24h': { buckets: 24, step: HOUR, grain: 'hour' },
+  '7d': { buckets: 7, step: DAY, grain: 'day' },
+  '30d': { buckets: 30, step: DAY, grain: 'day' },
+};
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Percentile over a sorted array, nearest-rank. Small arrays, so no interpolation. */
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const i = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
+  return sorted[i];
+}
+
+export function usage(range: UsageRange = '7d'): UsageReport {
+  const { buckets: n, step, grain } = RANGE_SPEC[range];
+  const to = EPOCH;
+  const from = to - n * step;
+  const perBucket = grain === 'hour' ? 1 : 24;
+
+  const buckets: UsageBucket[] = Array.from({ length: n }, (_, i) => {
+    const r = rng(`usage:${range}:${i}`);
+    const start = from + i * step;
+    /* Weekday shape: weekends run roughly a third of a weekday's traffic, and
+       the load climbs across the working day. Without it every bucket is the
+       same height and the chart says nothing. */
+    const d = new Date(start);
+    const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
+    const hourly = grain === 'hour' ? 0.45 + 0.55 * Math.sin((Math.PI * ((d.getUTCHours() + 20) % 24)) / 24) : 1;
+    const base = (weekend ? 0.34 : 1) * hourly * perBucket * int(r, 26, 44);
+    const runs = Math.max(1, Math.round(base * (0.85 + r() * 0.3)));
+    const failed = Math.round(runs * (0.012 + r() * 0.03));
+    const tokensIn = Math.round(runs * int(r, 900, 2600));
+    const tokensOut = Math.round(tokensIn * (0.22 + r() * 0.18));
+    return {
+      start: new Date(start).toISOString(),
+      runs,
+      failed,
+      approvals: Math.round(runs * (0.03 + r() * 0.05)),
+      p50Ms: int(r, 2200, 5200),
+      p95Ms: int(r, 9000, 26_000),
+      costUsd: round2((tokensIn / 1e6) * 2.1 + (tokensOut / 1e6) * 9.4 + runs * 0.0016),
+      tokensIn,
+      tokensOut,
+    };
+  });
+
+  const sum = (f: (b: UsageBucket) => number) => buckets.reduce((a, b) => a + f(b), 0);
+  const p50s = buckets.map((b) => b.p50Ms).sort((a, b) => a - b);
+  const p95s = buckets.map((b) => b.p95Ms).sort((a, b) => a - b);
+  const totalRuns = sum((b) => b.runs);
+  const totalCost = round2(sum((b) => b.costUsd));
+
+  /* Slices are shares of the same totals, so the parts add up to the whole —
+     a breakdown that does not reconcile with the headline is worse than none. */
+  const slice = (
+    seed: string,
+    entries: { key: string; label: string }[],
+  ): UsageSlice[] => {
+    const r = rng(`slice:${range}:${seed}`);
+    const weights = entries.map(() => 0.2 + r());
+    const total = weights.reduce((a, w) => a + w, 0);
+    return entries
+      .map((e, i) => {
+        const share = weights[i] / total;
+        const runs = Math.round(totalRuns * share);
+        return {
+          key: e.key,
+          label: e.label,
+          runs,
+          failed: Math.round(runs * (0.01 + r() * 0.035)),
+          p95Ms: int(r, 6000, 30_000),
+          costUsd: round2(totalCost * share),
+          share,
+        };
+      })
+      .sort((a, b) => b.costUsd - a.costUsd);
+  };
+
+  const models: ModelUsage[] = MODEL_CATALOGUE.map((mdl, i) => {
+    const r = rng(`model:${range}:${mdl.model}`);
+    const tokensIn = Math.round(sum((b) => b.tokensIn) * mdl.weight);
+    const tokensOut = Math.round(sum((b) => b.tokensOut) * mdl.weight);
+    const cachedTokensIn = Math.round(tokensIn * (0.18 + r() * 0.4));
+    const calls = Math.max(1, Math.round(totalRuns * mdl.weight * (0.6 + r() * 1.4)));
+    /* Cached input tokens bill at a tenth of the list rate on every provider
+       here, which is why the saving is worth showing next to the spend. */
+    const costUsd =
+      ((tokensIn - cachedTokensIn) / 1e6) * mdl.priceIn +
+      (cachedTokensIn / 1e6) * mdl.priceIn * 0.1 +
+      (tokensOut / 1e6) * mdl.priceOut;
+    const uncachedCostUsd = (tokensIn / 1e6) * mdl.priceIn + (tokensOut / 1e6) * mdl.priceOut;
+    return {
+      model: mdl.model,
+      provider: mdl.provider,
+      calls,
+      tokensIn,
+      tokensOut,
+      cachedTokensIn,
+      priceIn: mdl.priceIn,
+      priceOut: mdl.priceOut,
+      costUsd: round2(costUsd),
+      uncachedCostUsd: round2(uncachedCostUsd),
+      avgOutPerCall: Math.round(tokensOut / calls),
+      _i: i,
+    };
+  }).map(({ _i, ...m }) => m);
+
+  /* Month to date, then straight line to month end at the observed daily rate.
+     One multiplication, reproducible by hand from the two numbers shown. */
+  const day = new Date(EPOCH);
+  const daysElapsed = day.getUTCDate();
+  const daysInMonth = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
+  const basisDays = Math.max(1, (n * step) / DAY);
+  const dailyCost = totalCost / basisDays;
+  const dailyRuns = totalRuns / basisDays;
+
+  return {
+    range,
+    from: new Date(from).toISOString(),
+    to: new Date(to).toISOString(),
+    grain,
+    buckets,
+    totals: {
+      runs: totalRuns,
+      failed: sum((b) => b.failed),
+      approvals: sum((b) => b.approvals),
+      costUsd: totalCost,
+      tokensIn: sum((b) => b.tokensIn),
+      tokensOut: sum((b) => b.tokensOut),
+      p50Ms: percentile(p50s, 50),
+      p95Ms: percentile(p95s, 95),
+      verified: Math.round(totalRuns * 0.82),
+      divergences: RUNS.filter((r) => r.chainOk === false).length,
+    },
+    byWorkflow: slice('wf', WF_SEEDS.map((w) => ({ key: w.slug, label: w.name }))),
+    byEnvironment: slice('env', PIPELINE.map((e) => ({ key: e.slug, label: e.name }))),
+    byTrigger: slice('trg', [
+      { key: 'webhook', label: 'webhook' },
+      { key: 'cron', label: 'cron' },
+      { key: 'manual', label: 'manual' },
+    ]),
+    models: models.sort((a, b) => b.costUsd - a.costUsd),
+    projection: {
+      costUsd: round2(dailyCost * daysInMonth),
+      runs: Math.round(dailyRuns * daysInMonth),
+      basisDays,
+      monthToDateUsd: round2(dailyCost * daysElapsed),
+    },
+  };
+}
+
+/* ------------------------------------------------------------ definitions
+   for a run */
+
+/**
+ * The definition a run executed, by hash.
+ *
+ * A run always renders against the graph it ran, not against whatever the
+ * editor holds now — that is the whole reason a definition is content
+ * addressed. The demonstration org has one graph, so this returns it for any
+ * hash; the real endpoint resolves the hash.
+ */
+export function definitionFor(_hash: string): WorkflowDefinition {
+  return STARTER_DEFINITION;
+}
+
+/** One step's payloads and events. Loaded when a step is opened, never before. */
+export function stepDetail(run: Run, node: string) {
+  const events = eventsFor(run).filter((e) => e.node === node);
+  const inputEvent = events.find(
+    (e) => e.type === 'node.started' || e.type === 'http.request' || e.type === 'llm.request',
+  );
+  const outputEvent = [...events]
+    .reverse()
+    .find(
+      (e) =>
+        e.type === 'node.completed' ||
+        e.type === 'http.response' ||
+        e.type === 'llm.response' ||
+        e.type === 'agent.decision',
+    );
+  return {
+    node,
+    input: inputEvent?.payload ?? null,
+    output: outputEvent?.payload ?? null,
+    events,
+  };
+}
+
+/* ----------------------------------------------------------------- logs */
+
+/** Every event across every run, newest first. The backend paginates; here the
+    whole set is small enough to filter in place. */
+export function logLines(query: LogQuery = {}): LogLine[] {
+  const q = query.q?.trim().toLowerCase();
+  const out: LogLine[] = [];
+
+  for (const run of RUNS) {
+    if (query.workflow && run.workflow !== query.workflow) continue;
+    if (query.env && run.env !== query.env) continue;
+    if (query.divergedOnly && run.chainOk !== false) continue;
+
+    for (const ev of eventsFor(run)) {
+      if (query.type && ev.type !== query.type) continue;
+      if (
+        q &&
+        !`${ev.type} ${ev.node ?? ''} ${ev.actor} ${run.id} ${run.workflowName}`
+          .toLowerCase()
+          .includes(q)
+      )
+        continue;
+      out.push({
+        ...ev,
+        workflow: run.workflow,
+        workflowName: run.workflowName,
+        env: run.env,
+        runState: run.state,
+      });
+    }
+  }
+
+  out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return query.limit ? out.slice(0, query.limit) : out;
 }
 
 /* ----------------------------------------------------- editor definition */

@@ -292,7 +292,7 @@ export function NodePickerDialog({
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-ink-deep/80"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[4vh] sm:pt-[12vh] px-4 bg-ink-deep/80"
       role="dialog"
       aria-modal="true"
       aria-label={m.editor_quick_add()}
@@ -300,7 +300,7 @@ export function NodePickerDialog({
     >
       <div
         ref={panelRef}
-        className="w-full max-w-lg max-h-[70dvh] bg-ink-raised border border-copper-deep flex flex-col"
+        className="w-full max-w-lg max-h-[80dvh] sm:max-h-[70dvh] bg-ink-raised border border-copper-deep flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <NodePicker

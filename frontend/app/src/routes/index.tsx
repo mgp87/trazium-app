@@ -81,14 +81,14 @@ function Overview() {
                   <Link
                     to="/runs/$runId"
                     params={{ runId: run.id }}
-                    className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-vermillion/8 transition-colors"
+                    className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-vermillion/8 transition-colors"
                   >
                     <span className="app-data text-vermillion">{run.id.slice(0, 8)}</span>
-                    <span className="text-bone-dim truncate flex-1 min-w-0">
+                    <Stamp tone="bad">seq {run.divergesAt}</Stamp>
+                    <ArrowRight className="size-4 text-bone-faint shrink-0 ml-auto" />
+                    <span className="text-bone-dim truncate min-w-0 basis-full sm:basis-auto sm:flex-1 sm:order-none order-last">
                       {run.workflowName}
                     </span>
-                    <Stamp tone="bad">seq {run.divergesAt}</Stamp>
-                    <ArrowRight className="size-4 text-bone-faint shrink-0" />
                   </Link>
                 </li>
               ))}

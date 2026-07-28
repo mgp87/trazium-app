@@ -230,10 +230,30 @@ body {
     font-size: 1rem;
   }
 
-  /* Touch targets, not pointer targets. */
+  /* Touch targets, not pointer targets. The attribute selector missed most
+     links, and the floor was under the 44px one. */
   button,
-  a[class*='app-label'] {
-    min-height: 40px;
+  main a:where([href]) {
+    min-height: 44px;
+  }
+
+  /* A hash sits inline inside a sentence; giving it a 44px box would push the
+     line apart. It is a whole-word target already. */
+  main a:where([href]).inline-target,
+  button.inline-target {
+    min-height: 0;
+  }
+
+  /* 11px uppercase mono at +0.13em is every column header, button, tab and
+     stamp in the app. The tighter scale was worked out for hours at density
+     on a large screen — an argument that does not hold at 360px. */
+  .app-label {
+    font-size: 0.75rem;
+    letter-spacing: 0.11em;
+  }
+
+  body {
+    font-size: 0.9375rem;
   }
 }
 
@@ -288,4 +308,60 @@ body {
 .th-token.th-function,
 .th-token.th-builtin {
   color: var(--color-verdigris);
+}
+
+/* A running step breathes on its border, nothing else — a filled pulse would
+   read as an alarm, and the only alarm in this system is a failed check. */
+@keyframes trace-breathe {
+  0%,
+  100% {
+    border-color: var(--color-copper);
+  }
+  50% {
+    border-color: var(--color-copper-deep);
+  }
+}
+
+.trace-pulse {
+  animation: trace-breathe 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace-pulse {
+    animation: none;
+  }
+
+  /* React Flow's marching ants are the same statement; they stop too. */
+  .react-flow__edge-path {
+    animation: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ print
+
+   Dashboards get taken to meetings. Print drops the chrome and lets the
+   register stand on paper, which is also the PDF path — one renderer, so a
+   printed figure cannot disagree with the screen. */
+@media print {
+  aside,
+  nav,
+  header button,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #fff;
+    color: #000;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  figure,
+  table,
+  section {
+    break-inside: avoid;
+  }
 }

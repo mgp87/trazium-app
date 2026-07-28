@@ -251,6 +251,16 @@ const fmt = new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-GB', {
 		min-width: 0;
 	}
 
+	@media (max-width: 900px) {
+		/* Without its columns the register was reading as a stack of cards.
+		   The hairline row rules do the register work; the title steps down to
+		   let them. */
+		.register-entry-title {
+			font-size: 1.125rem;
+			line-height: 1.3;
+		}
+	}
+
 	.register-entry-title {
 		display: block;
 		color: var(--bone);

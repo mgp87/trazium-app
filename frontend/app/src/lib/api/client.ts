@@ -33,6 +33,12 @@ import type {
   TenantLimits,
   VerifyResult,
   Workflow,
+  LogLine,
+  LogQuery,
+  UsageRange,
+  UsageReport,
+  StepDetail,
+  WorkflowDefinition,
 } from './types';
 
 /** Stand-in for network latency so loading states are real during development. */
@@ -154,3 +160,20 @@ export const listSecrets = (): Promise<Secret[]> =>
 
 /** The starter definition the editor opens with. GET /v1/definitions/:hash */
 export const getDefinitionDraft = () => resolve(fx.STARTER_DEFINITION);
+
+/** GET /v1/usage?range= — a metered rollup, not a fold over raw runs. */
+export const getUsage = (range: UsageRange = '7d'): Promise<UsageReport> =>
+  resolve(fx.usage(range));
+
+/** GET /v1/logs — events across every run, newest first. */
+export const listLogs = (query: LogQuery = {}): Promise<LogLine[]> =>
+  resolve(fx.logLines(query));
+
+/** GET /v1/definitions/:hash — the graph a run executed, not the current draft. */
+export const getDefinition = (hash: string): Promise<WorkflowDefinition> =>
+  resolve(fx.definitionFor(hash));
+
+/** GET /v1/runs/:id/steps/:node — payloads and events for one step, on demand. */
+export async function getStepDetail(runId: string, node: string): Promise<StepDetail> {
+  return resolve(fx.stepDetail(await getRun(runId), node));
+}

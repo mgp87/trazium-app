@@ -126,7 +126,7 @@ export function Hash({
         setTimeout(() => setCopied(false), 1400)
       }}
       className={cn(
-        'app-data group inline-flex items-center gap-1.5 hover:text-copper transition-colors',
+        'app-data group inline-target inline-flex items-center gap-1.5 hover:text-copper transition-colors',
         toneClass(tone),
         className,
       )}
@@ -135,7 +135,7 @@ export function Hash({
       {copied ? (
         <Check className="size-3 text-verdigris" />
       ) : (
-        <Copy className="size-3 opacity-0 group-hover:opacity-60 transition-opacity" />
+        <Copy className="size-3 opacity-40 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-60 transition-opacity" />
       )}
     </button>
   )
@@ -208,7 +208,7 @@ export function PageHeader({
         <h1 className="app-title text-bone">{title}</h1>
         {subtitle && <p className="text-bone-dim mt-2 max-w-[68ch]">{subtitle}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   )
 }
@@ -249,7 +249,7 @@ export function Metric({
   hint?: string
 }) {
   return (
-    <div className="border-l border-rule pl-4 first:border-l-0 first:pl-0 min-w-0">
+    <div className="border-l border-rule pl-4 nth-[2n+1]:border-l-0 nth-[2n+1]:pl-0 md:nth-[2n+1]:border-l md:nth-[2n+1]:pl-4 md:nth-[3n+1]:border-l-0 md:nth-[3n+1]:pl-0 xl:nth-[3n+1]:border-l xl:nth-[3n+1]:pl-4 xl:first:border-l-0 xl:first:pl-0 min-w-0">
       <p className="app-label text-bone-faint">{label}</p>
       <p
         className={cn(

@@ -15,13 +15,19 @@ export type Environment = string;
 export interface EnvironmentDef {
   slug: Environment;
   name: string;
-  /** Promotion order. Lower promotes into higher; draft is always 0. */
+  /** Promotion order, as configured. Lower promotes into higher. */
   rank: number;
   /**
    * `draft` is the working copy in the editor — it holds no ref and is never
    * promoted into. `protected` environments require a confirmation step.
    */
   kind: 'draft' | 'standard' | 'protected';
+  /**
+   * `draft` and `prod` must exist and cannot be deleted, because a workflow has
+   * to start somewhere and end somewhere. Nothing forces you to use them: a
+   * definition can sit in draft forever.
+   */
+  mandatory: boolean;
   description: string;
 }
 
@@ -204,12 +210,18 @@ export interface Secret {
   name: string;
   kind: 'secret' | 'credential';
   /** Present only for credentials. */
-  provider?: 'anthropic' | 'openai' | 'azure-openai' | 'slack' | 'google';
+  provider?: string;
   updatedBy: string;
   updatedAt: Iso;
   lastUsedAt: Iso | null;
   /** Workflows whose definitions reference this name. */
   referencedBy: string[];
+  /**
+   * One name, a different value per environment — the same shape as a named
+   * credential. A definition referencing this name cannot be promoted into an
+   * environment missing from this list.
+   */
+  setIn: Environment[];
 }
 
 export interface TenantLimits {
@@ -346,4 +358,175 @@ export interface WorkflowDefinition {
   name: string;
   nodes: DefNode[];
   edges: DefEdge[];
+}
+
+/* ------------------------------------------------------------------ usage
+
+   Usage is served as a rollup, not as raw runs. Thirty days of events is far
+   more than a browser should aggregate, and the numbers a finance or platform
+   owner reads have to match what the meter charged — so the backend folds and
+   the UI renders what it is given. */
+
+export type UsageRange = '24h' | '7d' | '30d';
+
+/** One bucket: an hour for the 24h range, a day otherwise. */
+export interface UsageBucket {
+  start: Iso;
+  runs: number;
+  failed: number;
+  approvals: number;
+  /** Latency percentiles over completed runs in the bucket. */
+  p50Ms: number;
+  p95Ms: number;
+  costUsd: number;
+  tokensIn: number;
+  tokensOut: number;
+}
+
+/** A rollup by workflow, environment or trigger — same shape, one renderer. */
+export interface UsageSlice {
+  key: string;
+  label: string;
+  runs: number;
+  failed: number;
+  p95Ms: number;
+  costUsd: number;
+  /** Fraction of total cost, precomputed so the bar and the figure agree. */
+  share: number;
+}
+
+/**
+ * What a model actually cost, and what the catalogue said it would.
+ *
+ * `priceIn`/`priceOut` are dollars per million tokens at the rate in force for
+ * the period. Keeping them alongside the totals is what makes an estimate
+ * auditable: the arithmetic is visible rather than asserted.
+ */
+export interface ModelUsage {
+  model: string;
+  provider: string;
+  calls: number;
+  tokensIn: number;
+  tokensOut: number;
+  cachedTokensIn: number;
+  priceIn: number;
+  priceOut: number;
+  costUsd: number;
+  /** What the same traffic would have cost without prompt caching. */
+  uncachedCostUsd: number;
+  /** Mean tokens out per call — the number that moves a forecast most. */
+  avgOutPerCall: number;
+}
+
+export interface UsageReport {
+  range: UsageRange;
+  from: Iso;
+  to: Iso;
+  /** 'hour' for 24h, 'day' otherwise. Drives the axis labels. */
+  grain: 'hour' | 'day';
+  buckets: UsageBucket[];
+  totals: {
+    runs: number;
+    failed: number;
+    approvals: number;
+    costUsd: number;
+    tokensIn: number;
+    tokensOut: number;
+    p50Ms: number;
+    p95Ms: number;
+    verified: number;
+    divergences: number;
+  };
+  byWorkflow: UsageSlice[];
+  byEnvironment: UsageSlice[];
+  byTrigger: UsageSlice[];
+  models: ModelUsage[];
+  /**
+   * Straight-line projection to the end of the calendar month from the run
+   * rate observed over `basisDays`. Deliberately the simplest method there is,
+   * because a forecast nobody can reproduce is not evidence.
+   */
+  projection: { costUsd: number; runs: number; basisDays: number; monthToDateUsd: number };
+}
+
+/* -------------------------------------------------------------------- logs */
+
+/** An event with enough run context to be read outside its run. */
+export interface LogLine extends RunEvent {
+  workflow: string;
+  workflowName: string;
+  env: Environment;
+  runState: RunState;
+}
+
+export interface LogQuery {
+  /** Free text over type, node, actor and run id. */
+  q?: string;
+  workflow?: string;
+  env?: Environment;
+  type?: EventType;
+  /** Only events belonging to runs whose chain diverges. */
+  divergedOnly?: boolean;
+  limit?: number;
+}
+
+/* ----------------------------------------------------------- execution path
+
+   The path is not a second source of truth. Every step below is folded from
+   the same events the log shows, which is why a step carries the seq range and
+   the chain hash it ends on: you can take either number to the ledger and land
+   on the row it came from. */
+
+export interface PathStep {
+  node: string;
+  /** Sequence numbers of the events this step folds, in order. */
+  seqs: number[];
+  firstSeq: number;
+  lastSeq: number;
+  startedAt: Iso;
+  endedAt: Iso | null;
+  durationMs: number | null;
+  /** The chain hash at the step's last event. */
+  eventHash: Hash;
+  state: 'ok' | 'running' | 'waiting' | 'failed' | 'diverged';
+  /** Present when the step ran a model call. */
+  tokens?: number;
+}
+
+/* ------------------------------------------------------------- run trace
+
+   The trace paints run state onto the definition's graph. The two are kept
+   apart on purpose: layout comes from the definition — the thing that was
+   signed and promoted — and state is a separate array keyed by node id. A
+   trace can therefore never invent a node that was not in the definition, and
+   a run against an older definition draws that older shape. */
+
+export type StepPhase =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'skipped'
+  | 'waiting_approval'
+  | 'diverged';
+
+export interface StepState {
+  node: string;
+  phase: StepPhase;
+  startedAt: Iso | null;
+  endedAt: Iso | null;
+  durationMs: number | null;
+  /** Sequence numbers in the chain this step covers. Empty when never reached. */
+  seqs: number[];
+  /** Chain hash at the step's last event, or null if it never ran. */
+  eventHash: Hash | null;
+  tokens?: number;
+}
+
+/** What the inspector shows for one step. Fetched on demand, never preloaded. */
+export interface StepDetail {
+  node: string;
+  input: Record<string, unknown> | null;
+  output: Record<string, unknown> | null;
+  events: RunEvent[];
 }

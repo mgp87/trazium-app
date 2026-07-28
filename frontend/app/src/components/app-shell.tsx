@@ -1,16 +1,18 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import {
-  ChevronDown,
+  BarChart3,
   FileCode2,
+  GitBranch,
   Gauge,
   KeyRound,
+  Logs,
   ListChecks,
   ScrollText,
   ShieldCheck,
   SlidersHorizontal,
   Users,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale, locales, localizeHref, setLocale } from '#/paraglide/runtime'
@@ -38,12 +40,17 @@ const SECTIONS: { heading: () => string; items: NavItem[] }[] = [
     items: [
       { to: '/', label: m.nav_overview, icon: Gauge },
       { to: '/runs', label: m.nav_runs, icon: ScrollText },
+      { to: '/logs', label: m.nav_logs, icon: Logs },
+      { to: '/usage', label: m.nav_usage, icon: BarChart3 },
       { to: '/approvals', label: m.nav_approvals, icon: ListChecks },
     ],
   },
   {
     heading: m.nav_section_define,
-    items: [{ to: '/workflows', label: m.nav_workflows, icon: FileCode2 }],
+    items: [
+      { to: '/workflows', label: m.nav_workflows, icon: FileCode2 },
+      { to: '/environments', label: m.nav_environments, icon: GitBranch },
+    ],
   },
   {
     heading: m.nav_section_govern,
@@ -60,6 +67,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const locale = getLocale()
   const org = ORGS[0]
+
+  /* The mobile scroller is ~700px of destinations in a 336px strip, so the
+     active item can sit off-screen and the operator cannot see where they
+     are. Scroll it into view on navigation. */
+  const activeRef = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  }, [pathname])
 
   const isActive = (to: string) => {
     const here = pathname.replace(/^\/(es)(?=\/|$)/, '') || '/'
@@ -121,16 +136,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* -------------------------------------------------------- content */}
       <div className="min-w-0 flex flex-col">
-        <header className="sticky top-0 z-10 h-[57px] shrink-0 border-b border-rule bg-ink/95 flex items-center gap-4 px-5">
-          <button
-            type="button"
-            className="app-label flex items-center gap-2 text-bone-dim hover:text-copper transition-colors"
-            title={m.org_switch()}
-          >
+        <header className="sticky top-0 z-10 min-h-[57px] shrink-0 border-b border-rule bg-ink/95 flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:py-0 sm:h-[57px] sm:flex-nowrap">
+          {/* One organisation today, so this states which one rather than
+              offering a switch that goes nowhere. */}
+          <p className="app-label flex items-center gap-2">
             <span className="text-bone">{org.name}</span>
             <span className="text-bone-faint">{org.plan}</span>
-            <ChevronDown className="size-3.5" />
-          </button>
+          </p>
 
           <div className="ml-auto flex items-center gap-1" role="group" aria-label={m.common_language()}>
             {locales.map((l) => (
@@ -169,9 +181,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               key={item.to}
               to={item.to}
+              ref={isActive(item.to) ? activeRef : undefined}
               aria-current={isActive(item.to) ? 'page' : undefined}
               className={cn(
-                'app-label relative whitespace-nowrap px-3 py-2 transition-colors',
+                'app-label relative whitespace-nowrap px-3 py-2 min-h-11 flex items-center transition-colors',
                 isActive(item.to) ? 'text-copper' : 'text-bone-dim',
               )}
             >

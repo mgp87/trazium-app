@@ -54,6 +54,35 @@ Neither runtime gets network or filesystem access. Anything a transform needs
 from outside comes in as its input and leaves as its output, so every external
 call remains a node with its own recorded request and response.
 
+### The lifecycle of a code node
+
+Author, analyse, instantiate, run. The order matters, and no stage is skipped.
+
+1. **Authored against placeholders.** The source references credentials by name
+   (`{{secrets.salesforce_token}}`), never by value. The name is part of the
+   definition and travels with it; the value is per environment and stays in the
+   vault, which is what lets one hash run everywhere.
+2. **Saved, then statically analysed.** `POST /v1/definitions` parses every code
+   node before the definition is accepted — it never executes it. Refusals:
+   dynamic evaluation (`eval`, `new Function`, `exec`, `compile`), filesystem or
+   process access, network calls outside the injected `http` client, and secret
+   literals matching a known credential shape. The findings are stored with the
+   definition, so what the analyser said about the code that ran is answerable
+   later without re-running anything. A refused push writes nothing.
+3. **A sandbox is instantiated per step.** Created when the run reaches the
+   node, destroyed when the step ends, never reused across steps or runs.
+   Injected: `input`, the resolved subset of `secrets` this node names, the
+   audited `http` client, and `log`. Nothing else — no `process`, no `os`, no
+   `fs`, no ambient network stack.
+4. **Executed on demand or on schedule.** Manual run, webhook and scheduler take
+   the identical path and write the identical events, each with its own payload
+   hash chained to the previous — so `trazium verify` needs no special case for
+   code nodes.
+
+The analyser is a gate, not a proof. It catches the classes above and does not
+establish correctness, which is precisely why the sandbox sits underneath it:
+two independent mechanisms, because either alone is a single point of failure.
+
 Python is the heavier of the two — a CPython build on WASI is measured in
 megabytes and takes longer to instantiate than a QuickJS context. It is
 instantiated lazily and pooled per worker; a workflow with no Python node never

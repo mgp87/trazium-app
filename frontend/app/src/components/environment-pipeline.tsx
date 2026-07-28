@@ -63,12 +63,12 @@ export function EnvironmentPipeline({
               {/* The rail: a copper thread joining consecutive stages. */}
               {!isLast && (
                 <span
-                  className="absolute left-[26px] top-[38px] bottom-0 w-px bg-rule"
+                  className="absolute left-[23px] top-[38px] bottom-0 w-px bg-rule"
                   aria-hidden="true"
                 />
               )}
 
-              <div className="flex items-start gap-3 px-4 py-4">
+              <div className="flex flex-wrap items-start gap-3 px-4 py-4">
                 <span
                   className={cn(
                     'relative z-10 mt-0.5 size-4 shrink-0 border flex items-center justify-center',

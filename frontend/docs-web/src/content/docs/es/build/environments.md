@@ -43,7 +43,7 @@ trazium refs history --env prod       # cada movimiento, con actor y motivo
 - El ref se movió por debajo desde que lo leíste, lo que devuelve `409`.
 
 
-## Los que tengas
+## Los que tengas, en el orden que quieras
 
 Los entornos se configuran por organización, no los fijamos nosotros. Tres es
 una costumbre; siete es habitual en sectores regulados, y al modelo le da igual:
@@ -52,9 +52,21 @@ una costumbre; siete es habitual en sectores regulados, y al modelo le da igual:
 draft → dev → qa → staging → uat → preprod → prod
 ```
 
-Cada uno es una etapa con nombre y rango, y promover mueve un hash de definición
-de una a la siguiente. `draft` es especial: es la copia de trabajo del editor y
-no tiene puntero hasta que la subes.
+Tú creas cada etapa, la nombras, le das credenciales y decides dónde va en el
+orden. Reordenar la escalera cambia lo que hace el botón **Promover**, porque el
+destino es siempre la siguiente etapa de tu orden que todavía no tiene ese hash;
+nunca una etapa elegida por nosotros.
+
+Dos etapas tienen que existir y no se pueden eliminar:
+
+- **`draft`**, porque una definición tiene que empezar en algún sitio que no
+  guarde ningún puntero. Todos los flujos empiezan aquí.
+- **`prod`**, porque la promoción tiene que terminar en algún sitio.
+
+Ninguna de las dos obliga a usarlas. Una definición puede quedarse en borrador
+indefinidamente, y un equipo que promueve directo de borrador a producción tiene
+una escalera de dos peldaños perfectamente válida. Lo que se rechaza es una
+escalera sin principio o sin final.
 
 | Tipo | Comportamiento |
 | --- | --- |
@@ -65,6 +77,9 @@ no tiene puntero hasta que la subes.
 Marca `preprod` y `prod` como protegidos y el motivo cae en la cadena junto al
 actor, que es justo el registro que pide un auditor cuando quiere saber por qué
 salió algo.
+
+Todo esto se gestiona en **Entornos** dentro de la aplicación, o en
+`trazium.yaml` si prefieres que se revise como todo lo demás.
 
 ## Ver todo el pipeline de un vistazo
 

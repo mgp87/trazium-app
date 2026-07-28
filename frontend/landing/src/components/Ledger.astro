@@ -52,6 +52,24 @@ const c = t(lang);
 				</tr>
 			))
 		}
+		{
+			/* The comparison is the point of the component, so when the hash
+			   column is dropped it reappears as its own row rather than
+			   disappearing. */
+			showRecomputed &&
+				rows
+					.filter((row) => row.recomputed)
+					.map((row) => (
+						<tr class="hash-detail" data-state={row.state}>
+							<td colspan="6">
+								<span class="hash-detail-line">{row.hash}</span>
+								<span class="hash-detail-line hash-recomputed">
+									↳ {c.ledger.recomputed} {row.recomputed}
+								</span>
+							</td>
+						</tr>
+					))
+		}
 	</tbody>
 </table>
 

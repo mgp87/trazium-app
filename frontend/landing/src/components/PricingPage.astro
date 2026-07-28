@@ -178,6 +178,29 @@ const cards = TIERS.map((tier) => ({
 		display: flex;
 	}
 
+	/* Stacked, the tiers are a long scroll and the question "what is this
+	   annually?" arrives three screens below the answer. The toggle follows,
+	   and each tier keeps its own name in view while you read it. */
+	@media (max-width: 760px) {
+		.switch {
+			position: sticky;
+			top: 62px;
+			z-index: 5;
+			background: var(--ink);
+			border-bottom: 1px solid var(--rule);
+			margin-inline: calc(var(--gutter) * -1);
+			padding: 10px var(--gutter);
+		}
+
+		.tier-name {
+			position: sticky;
+			top: 118px;
+			background: var(--ink-raised);
+			padding-block: 6px;
+			z-index: 4;
+		}
+	}
+
 	.switch-track {
 		display: inline-flex;
 		border: 1px solid var(--rule);

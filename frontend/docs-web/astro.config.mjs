@@ -112,7 +112,7 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					translations: { es: 'Guías' },
-					items: ['guides/ci-cd'],
+					items: ['guides/ci-cd', 'guides/migrating'],
 				},
 				{
 					label: 'CLI',

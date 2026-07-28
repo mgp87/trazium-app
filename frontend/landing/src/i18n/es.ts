@@ -383,7 +383,7 @@ export const es = {
 					{ name: 'Servidor MCP', text: 'Deja que un asistente lea tus ejecuciones y sus verificaciones directamente, con tu token y heredando sus scopes exactamente.' },
 					{ name: 'OpenAPI y Action oficial', text: 'Una descripción OpenAPI publicada, documentación de cliente generada y una GitHub Action empaquetada para hacer push y promote al fusionar.' },
 					{ name: 'Diferencias entre versiones', text: 'Ver qué cambió realmente entre dos hashes de definición, dentro de la aplicación, antes de mover un puntero.' },
-					{ name: 'Adaptadores de migración', text: 'Una representación intermedia común con importadores desde n8n, Flowise y Make: mejor esfuerzo, con un informe honesto de lo que no se convirtió.' },
+					{ name: 'Adaptadores de migración', text: 'Importadores desde n8n, Flowise y Make. Ellos exportan JSON; el conversor apunta a alrededor del 80% de un flujo típico y te entrega un informe con el resto. Las credenciales nunca se convierten, y el código en línea cambia de runtime: una migración que ocultara eso sería la herramienta equivocada.' },
 				],
 			},
 		],

@@ -381,7 +381,7 @@ export const en = {
 					{ name: 'MCP server', text: 'Let an assistant read your runs and verification results directly, under your token and inheriting its scopes exactly.' },
 					{ name: 'OpenAPI and an official Action', text: 'A published OpenAPI description, generated client docs, and a packaged GitHub Action for push and promote on merge.' },
 					{ name: 'Version diff', text: 'See what actually changed between two definition hashes, in the application, before you move a pointer.' },
-					{ name: 'Migration adapters', text: 'A shared intermediate representation with importers from n8n, Flowise and Make — best-effort, with an honest report of what did not convert.' },
+					{ name: 'Migration adapters', text: 'Importers from n8n, Flowise and Make. They export JSON; the converter targets around 80% of a typical workflow and hands you a report of the rest. Credentials never convert, and inline code changes runtime — a migration that hid that would be the wrong tool.' },
 				],
 			},
 		],

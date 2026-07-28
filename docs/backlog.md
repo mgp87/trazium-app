@@ -1,25 +1,30 @@
-# Trazium — Backlog de producto v6 (cortes verticales · plan 4-nov · cobertura AI Act completa · secrets)
+# Trazium — Backlog de producto v6 (cortes verticales · plan 4-nov · governance plane · migradores)
 *Working doc · julio 2026 · solo founder, desarrollo asistido por IA*
-
-> **Cambios v6:** nueva F-034 (Secrets del workspace, sprint-2, +1d absorbido en M3) — secretos genéricos encriptados para nodos de acción y datos confidenciales del cliente; pilar del mensaje "secure by default". Se consolida M12b (Migradores, de v5) en este documento. **Verificar la sección M12b contra tu v5 local antes de dar por buena.**
+*Cambios v5: nuevo M12b (migradores desde n8n/Flowise/Make, fase 2 por señal de demanda).*
+*Cambios v6: tesis "governance plane sobre motores externos" — notas de diseño en F-004/F-010/F-011 (cero días) + nuevo M12c (Ingest API+SDK, Gateway LLM, adaptadores). Nada cambia en el scope de lanzamiento.*
+*Cambios v6.1: principio explícito "todo-como-código" (ya implícito en F-013/F-110/F-150/F-161) + F-112 alert rules pasan a ser definitions. Cero días añadidos.*
+*Cambios v6.2: nota de implementación en F-013/F-015 — validación de defs vía structs Rust → schemars → JSON Schema publicado + `trazium validate`. Sin CUE (sin toolchain Go). Cero días añadidos.*
 
 ---
 
 ## Cómo usar este documento
 
 - **Principio v2 — corte vertical**: una feature está DONE cuando el cliente puede usarla de punta a punta. Cada feature define, además de lo funcional/técnico: **Frontal** (su superficie en la app TanStack) y **API/CLI** (su superficie programática y de versionado). Si una feature no tiene frontal o API es porque legítimamente no la necesita, y se dice explícitamente.
+- **Principio v6.1 — todo-como-código**: TODO artefacto de gobernanza — workflows, policies, harness, delegation boundaries, risk register, evals, alert rules — es una `definition` (F-013): YAML autoría → JSON canónico → hash, desplegada por refs con `trazium push/promote`, cambios como eventos en el log. El modelo Ansible/GitOps aplicado a la regulación entera. Si algo gobernable solo se edita por CRUD en UI, es un bug de diseño, no una feature. (La UI escribe por los mismos endpoints — una sola ruta de escritura.)
 - **Consecuencia estructural**: la API pública `/v1` nace en M0 (F-004) y la CLI mínima nace con el spine (F-015). El versionado (push/promote/verify) es usable por el cliente desde la semana 2, no en el mes 4.
 - **Unidad**: cada feature tiene valor por sí misma, es demostrable, y cabe en 1-5 días ideales (d). Con 25-30h/semana reales, 1 semana ≈ 3-4d ideales.
 - **Regla WIP = 1**: una sola feature in progress. Se termina (DoD ✔) o se mata explícitamente. Nunca se aparca a medias.
 - **Regla de scope**: nada entra en M0-M7 sin sacar algo equivalente. M8+ intocable hasta pasar el lanzamiento.
 - **Etiquetas**: `CORE` = irretrofiteable, máxima calidad; `SHELL` = reemplazable, pragmático; `CONCIERGE` = a mano primero.
 
+**Tesis de producto (v6):** los motores de workflows (clones de n8n) serán commodity; el valor defendible de Trazium es el **plano de gobernanza** — log criptográfico, custodia, oversight humano, kill-switch, evidencia AI Act — funcionando sobre el motor propio Y sobre runtimes externos (el n8n/Make que el cliente ya opera, o su código: LangGraph, CrewAI, Azure AI Foundry, Bedrock). El motor propio pasa a ser add-on premium (modelo Workiva: plataforma de compliance + módulos de ejecución). **Coste en fase 1: CERO días** — solo decisiones de diseño anotadas en F-004/F-010/F-011 para no acoplar el log al motor. La superficie externa (SDK + Gateway) es M12c, primera prioridad de fase 2 en cuanto haya señal. El mensaje de lanzamiento del 4-nov NO cambia (producto integrado); el unbundling se comunica cuando exista.
+
 **Plan hacia el 🚀 4 de noviembre de 2026 (impepinable, público):**
 
 Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de miel = cero código (innegociable) · Sprint 2 ≈ 17d ideales (vuelta ~6-oct → 4-nov). Total ≈ 48d contra un backlog completo de fase 1 de ~75d → **el lanzamiento es CLI+YAML-first y el resto es fast-follow declarado**. Cada feature lleva label de sprint:
 
 - 🟦 **`sprint-1`** (esqueleto andante, se firma con design partners en alpha antes de la boda): F-001…F-004 · F-010…F-016 · F-020 (incluye cancelación de runs) · F-021 · F-022 · F-025 — spine completo, versionado usable (push/promote/verify), motor+cola, webhook, vista raw.
-- 🟨 **`sprint-2`** (de alpha a lanzable): F-024 · F-030 · F-031 · F-032 · F-034 · F-040 · F-050 · F-072 · F-073 — acciones, BYOK, secrets, LLM+agente, timeline, auth/orgs, seguridad y docs. **Billing del EA = Stripe Payment Links manuales** (20 clientes se cobran a mano con dignidad; F-051 automatiza después).
+- 🟨 **`sprint-2`** (de alpha a lanzable): F-024 · F-030 · F-031 · F-032 · F-040 · F-050 · F-072 · F-073 — acciones, BYOK, LLM+agente, timeline, auth/orgs, seguridad y docs. **Billing del EA = Stripe Payment Links manuales** (20 clientes se cobran a mano con dignidad; F-051 automatiza después).
 - 🟧 **`fast-follow`** (nov-dic, semanas 1-6 post-launch, en este orden): F-033 (HITL) · F-041 (replay-from-step) · F-023 (sandbox JS) · F-051 (billing self-serve) · F-052 (cuotas) · F-053 (editor visual) · F-054 (wizard) · M6 packages en concierge con los primeros clientes · M8 y M9 (harness & oversight).
 - El resto de fase 2/3: por señal de demanda, como estaba.
 
@@ -54,7 +59,7 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 
 ### F-004 · API pública /v1 + tokens (1.5d) `CORE` — *nuevo en v2*
 **Funcional:** desde el día uno existe una API versionada con autenticación por token con scopes: cada feature posterior expone aquí su superficie, y el cliente puede automatizar desde el principio.
-**Técnico:** axum, prefijo `/v1`, auth `Bearer` contra `api_tokens` (hash argon2, scopes: `read`, `write`, `deploy`, `admin`), rate limit por token, errores JSON uniformes (`{code, message}`), versionado por prefijo.
+**Técnico:** axum, prefijo `/v1`, auth `Bearer` contra `api_tokens` (hash argon2, scopes: `read`, `write`, `deploy`, `admin`, `ingest` — este último reservado, sin endpoints hasta F-116), rate limit por token, errores JSON uniformes (`{code, message}`), versionado por prefijo. *Nota de diseño v6 (cero días): la API no asume que los eventos nacen del motor propio — es el contrato del governance plane (M12c).*
 **Frontal:** settings → API tokens: crear (se muestra una vez), listar, revocar, scopes.
 **API/CLI:** `GET /v1/me` como smoke; el resto lo aportan las features.
 **DoD:** token con scope `read` no puede escribir (test por scope); token revocado → 401 inmediato; crear/revocar desde la UI.
@@ -63,14 +68,14 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 
 ### F-010 · JSON canónico + hashing (2d) `CORE`
 **Funcional:** dos representaciones del mismo contenido → mismo hash, siempre. La base de la promesa de evidencia.
-**Técnico:** crate `trazium-canon`: JSON canónico (claves ordenadas, números normalizados, NFC), BLAKE3 (+SHA-256 para manifests de cara a auditores). Golden test vectors en el repo.
+**Técnico:** crate `trazium-canon`: JSON canónico (claves ordenadas, números normalizados, NFC), BLAKE3 (+SHA-256 para manifests de cara a auditores). Golden test vectors en el repo. *Nota v6: cero dependencia del runtime — deliberado, F-116 lo reusa server-side para encadenar eventos de origen externo.*
 **Frontal:** n/a.
 **API/CLI:** n/a directo (lo usa todo).
 **DoD:** mismo objeto desde Rust y fixture JS → hash idéntico; property test serialize∘parse∘serialize = id.
 
 ### F-011 · Event log append-only + vista raw (3d) `CORE`
 **Funcional:** todo lo que ocurre queda como evento inmutable encadenado; y ya se puede VER: una vista cruda de eventos por run en la app.
-**Técnico:** tabla `events` particionada por mes (pg_partman): `(tenant_id, run_id, seq, event_type, payload_hash, event_hash, prev_hash, created_at)`. Tx atómica evento+`chain_heads`. `event_hash = blake3(canon(ev) || prev_hash)`. Rol de app sin UPDATE/DELETE sobre events.
+**Técnico:** tabla `events` particionada por mes (pg_partman): `(tenant_id, run_id, seq, event_type, payload_hash, event_hash, prev_hash, created_at)`. Tx atómica evento+`chain_heads`. `event_hash = blake3(canon(ev) || prev_hash)`. Rol de app sin UPDATE/DELETE sobre events. *Nota v6 (cero días): el esquema no asume motor propio — los runs llevan `kind` (`engine` | `external {platform}`) desde la primera migración, y el encadenado es por run sea quien sea el ejecutor. Cimiento del governance plane (M12c); hoy solo existe `engine`.*
 **Frontal:** vista debug "Events" (tabla mono estilo ledger: seq, tipo, hash truncado, timestamp; click → payload JSON). Será superada por F-040; se mantiene como vista raw para power users.
 **API/CLI:** `GET /v1/runs/{id}/events` (paginado, orden seq).
 **DoD:** 1.000 eventos concurrentes mismo run → cadena íntegra; rol de app no puede UPDATE (test); la vista y el endpoint muestran lo mismo.
@@ -84,7 +89,7 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 
 ### F-013 · Definiciones content-addressed + upload (2d) `CORE`
 **Funcional:** cada versión de workflow/policy es inmutable e identificada por hash; el cliente puede subir sus YAML y ver su historial de versiones.
-**Técnico:** `definitions (tenant_id, def_hash, kind, content jsonb, created_by, created_at)`. YAML = autoría; parse→canon→hash al guardar; idempotente.
+**Técnico:** `definitions (tenant_id, def_hash, kind, content jsonb, created_by, created_at)`. YAML = autoría; parse→canon→hash al guardar; idempotente. *Nota v6.2 — validación: los structs Rust (serde) SON el schema; se genera JSON Schema con `schemars` (una sola fuente de verdad) y se publica en trazium.dev → el YAML language server de VS Code da autocompletado y validación inline al cliente gratis. Rechazo con errores legibles (campo, línea, esperado) en el POST. Decidido: sin CUE ni segunda toolchain — la validación vive en Rust.*
 **Frontal:** página del workflow → pestaña "Versions": lista (hash corto, autor, fecha, ref activa) + subir YAML (drag/paste) + ver contenido de una versión.
 **API/CLI:** `POST /v1/definitions` (YAML o JSON), `GET /v1/definitions/{hash}`.
 **DoD:** mismo contenido con distinto formato YAML → mismo hash; subir desde UI y desde curl produce la misma versión.
@@ -98,7 +103,7 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 
 ### F-015 · CLI mínima `trazium` (2d) `CORE` — *adelantada de M8 en v2*
 **Funcional:** el ciclo de versionado completo desde terminal desde la semana 2: `login`, `push` (subir defs), `promote` (mover ref), `verify` (comprobar cadena). Con esto, cualquier design partner técnico ya hace GitOps rudimentario con dos comandos en su pipeline.
-**Técnico:** binario Rust (clap) contra `/v1` con token (config en `~/.trazium/`). `push` = glob de YAMLs → POST definitions; `promote <wf> --env prod`; `verify <run_id>`. Distribución: GitHub Releases (binarios linux/mac).
+**Técnico:** binario Rust (clap) contra `/v1` con token (config en `~/.trazium/`). `push` = glob de YAMLs → POST definitions; `promote <wf> --env prod`; `verify <run_id>`. `validate` = validación local contra el JSON Schema (nota F-013), sin red, exit codes para CI — el pre-push natural. Distribución: GitHub Releases (binarios linux/mac).
 **Frontal:** n/a (la CLI ES el frontal de terminal).
 **API/CLI:** consume F-004/F-013/F-014/F-012.
 **DoD:** ciclo editar YAML → `trazium push` → `trazium promote` → run → `trazium verify` sin tocar la UI; exit codes correctos para CI.
@@ -153,7 +158,7 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 **API/CLI:** límites visibles en `GET /v1/usage`.
 **DoD:** cada límite tiene test que lo dispara → fallo limpio con evento explicativo.
 
-## M3 · BYOK + agentes + secrets (11d)
+## M3 · BYOK + agentes (10d)
 
 ### F-030 · Credenciales BYOK (2.5d) `CORE`
 **Funcional:** el cliente conecta sus keys (Anthropic/OpenAI/Azure) de forma que ni un dump de BD las expone, gestionándolas desde settings.
@@ -182,13 +187,6 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 **Frontal:** bandeja "Approvals" (pendientes de mi org) + pantalla de decisión (contexto del paso, aprobar/rechazar+comentario) + badge contador en sidebar.
 **API/CLI:** `GET /v1/approvals`, `POST /v1/approvals/{id}` — para integrar con su Slack/ITSM.
 **DoD:** aprobar desde email-link y desde API reanuda en <5s; actor real en el evento; timeout dispara rama configurada.
-
-### F-034 · Secrets del workspace (1d) `CORE` — *nuevo en v6* 🟨 `sprint-2`
-**Funcional:** almacén de secretos genérico por organización, más allá de las API keys de modelos: credenciales de nodos de acción (HTTP auth, tokens Slack, service accounts), y cualquier valor que el cliente marque como confidencial. Los defs referencian secretos por nombre (`{{secrets.mi_token}}`); el valor solo existe en claro en memoria durante la ejecución del nodo que lo usa. Ni la BD, ni el event log, ni los logs internos contienen jamás el valor — "secure by default" como hecho verificable, no como eslogan.
-**Técnico:** reutiliza la infra de envelope encryption de F-030 (master key env/file → data key por tenant → AES-256-GCM por secreto; misma rotación). Tabla `secrets (tenant_id, name, ciphertext, nonce, created_by, created_at, rotated_at)` bajo RLS. Resolución en runtime al materializar la config del nodo, inmediatamente antes de ejecutar; el event log registra la referencia (`{{secrets.x}}`), nunca el valor resuelto. Redacción doble en el logger: por patrón y por valor conocido (los valores desencriptados en el request se registran en la denylist del redactor durante la vida del run). Escritura write-only: la API nunca devuelve el valor de un secreto, solo metadatos.
-**Frontal:** settings → "Secrets": crear (el valor se introduce una vez y no puede volver a leerse), listar (nombre, fecha, rotación), rotar, eliminar con aviso de defs que lo referencian. En la pestaña Versions/YAML: validación de que toda referencia `{{secrets.*}}` existe antes de permitir promote.
-**API/CLI:** `PUT /v1/secrets/{name}`, `DELETE /v1/secrets/{name}`, `GET /v1/secrets` (solo metadatos) — scope `admin`; `trazium secrets set <name>` (lee de stdin, apto para CI).
-**DoD:** dump completo de BD sin material utilizable (test de patrones, mismo harness que F-030); run que usa un secreto → su event log y payloads no contienen el valor (test automático de fuga); rotar un secreto → el siguiente run usa el valor nuevo sin tocar el def; promote con referencia a secreto inexistente → bloqueado con error claro.
 
 ## M4 · ReplayKit v0 (6d)
 
@@ -334,21 +332,63 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 ## M12 · Policy-as-code completo + alertas (7d)
 ### F-110 · Policies versionadas ejecutables (3d) `CORE` — schema propio (budget, allowed_tools, require_approval_on, deny_patterns), evaluador Rust auditable, content-addressed, vinculadas por ref; violación → evento + acción (block|approval|warn). **Frontal:** pestaña Policies del workflow: versión activa, violaciones recientes. **API/CLI:** push/promote estándar (son definitions). **DoD:** budget corta agente desbocado con evento; el run muestra el policy hash activo; cambiar policy vía ref sin tocar el workflow.
 ### F-111 · Policies org-wide + herencia (2d) — merge org→entorno→workflow, "más restrictivo gana". **Frontal:** settings → Policies de organización. **DoD:** policy org aplica a workflow que no la declara.
-### F-112 · Alertas (2d) — reglas sobre el stream (tipo+condiciones) → email/Slack/webhook, dedupe+throttle. **Frontal:** CRUD de reglas + historial de alertas. **API/CLI:** `GET/POST /v1/alert-rules`. **DoD:** fallo en prod → Slack <30s con link al run.
+### F-112 · Alertas (2d) — reglas sobre el stream (tipo+condiciones) → email/Slack/webhook, dedupe+throttle. Las reglas son **definitions versionadas** (principio v6.1): YAML → push/promote como todo lo demás; la UI de CRUD escribe por los mismos endpoints. **Frontal:** CRUD de reglas + historial de alertas. **API/CLI:** push estándar; `GET /v1/alert-rules` para lectura. **DoD:** fallo en prod → Slack <30s con link al run; cambio de regla = evento con actor y versión.
 
-## M12b · Migradores (consolidado de v5 — ⚠️ verificar contra v5 local)
+## M12b · Migradores desde otras plataformas (7d) — *nuevo en v5 · activar por señal de demanda*
 
-> **Gate de demanda explícito:** no se construye hasta 3+ peticiones de prospectos o un deal donde la migración sea condición de cierre. Mientras tanto: **migración concierge** (la haces tú a mano con el cliente). Señales registradas hasta la fecha: 1/3 (Santander opera n8n — señal indirecta, jul-2026).
-> **Lenguaje honesto obligatorio:** best-effort con gap report de lo no convertible. La palabra "seamless" está prohibida en backlog y comunicaciones.
-> **Prioridad de plataformas:** n8n → Flowise → Make (Workato solo por deal). **v1 = importador CLI mínimo viable**; el conversor multi-plataforma completo es estado final deseable, no compromiso.
+> **Señal de activación:** ≥3 prospects/clientes pidiendo migración de forma explícita, o un deal donde la migración es condición de cierre. Hasta entonces, la migración de design partners se hace **CONCIERGE**: tú traduces sus workflows a mano — que además es el mejor research posible para escribir el importador (te da la tabla real de mapeo de nodos y la frecuencia real de uso). Orden por overlap con el ICP: **n8n → Flowise → Make**. Workato queda fuera hasta que un deal enterprise lo exija (formato cerrado, y ese perfil de cliente paga migración asistida de todos modos).
+>
+> **Principio — best-effort honesto, nunca "seamless" prometido:** cada import produce un **reporte de gaps** (nodos sin equivalente → stub explícito con TODO), las credenciales NUNCA se migran (se listan las que hay que recrear en BYOK), y el resultado es YAML Trazium normal: revisable, diffeable, versionable. La migración termina con `trazium push`, no con magia. Esto es coherente con el mensaje GitOps: el importado se lee antes de promoverse.
+>
+> **Ángulo GTM:** "migra tu n8n a un runtime auditable AI Act" es un mensaje de captación directo para el canal agencias; la tabla de mapeo n8n→Trazium publicada en docs es contenido GEO/AEO gratis. Con M12c, migrar deja de ser la única puerta: "gobierna tu n8n donde está" (gateway/SDK) y "migra cuando quieras" (importadores) son dos ofertas complementarias — la primera baja la fricción de entrada, la segunda sube el ARPU.
 
-### F-115 · IR compartida + importador n8n (CLI) `CORE`
-**Funcional:** `trazium import --from n8n <export.json>` → defs Trazium + gap report (nodos sin equivalente, listados con honestidad).
-**Técnico:** representación intermedia (IR) compartida como framework de todos los adaptadores: cada plataforma nueva solo escribe su parser → IR; IR → def Trazium es común y se escribe una vez.
-**DoD:** workflow n8n real de un prospecto importado; gap report legible; lo convertible corre.
+### F-113 · Framework de import + importador n8n (3d) `SHELL`
+**Funcional:** un cliente exporta su workflow de n8n (JSON) y obtiene un YAML Trazium ejecutable más un reporte legible de lo que no se pudo mapear — la vía de entrada del segmento más caliente del ICP (agencias que ya operan n8n).
+**Técnico:** framework interno de import (IR común + adaptadores por plataforma, base de F-114/F-115). Adaptador n8n: parser del export JSON → mapeo de nodos (webhook/cron/manual → F-022; HTTP Request → F-024; Code/Function → sandbox JS F-023; IF/Switch → branch; Slack/Sheets → acciones; nodos AI/LangChain → F-031/F-032). Nodo sin equivalente → stub `unsupported` con el config original embebido como comentario + entrada en el reporte de gaps.
+**Frontal:** n/a directo (la CLI es la superficie); docs con tabla de mapeo n8n→Trazium publicada.
+**API/CLI:** `trazium import --from n8n <file.json> [-o dir/]` → YAML local → flujo estándar push/promote (una sola ruta de escritura, como siempre); `POST /v1/import` opcional cuando exista UI de import `[post-señal ok]`.
+**DoD:** 3 workflows reales de n8n (de design partners o públicos) importados: ≥80% de nodos mapeados, gaps en reporte legible, y al menos 1 corre end-to-end tras <30 min de retoque manual.
 
-### F-116 · Adaptador Flowise `SHELL` — parser Flowise → IR. **DoD:** flujo Flowise de ejemplo importado con gap report.
-### F-117 · Adaptador Make `SHELL` — parser Make → IR. **DoD:** escenario Make de ejemplo importado con gap report.
+### F-114 · Importador Flowise (2d) `SHELL`
+**Funcional:** chatflows/agentflows de Flowise → workflows Trazium con nodos LLM/agente — captura al segmento que ya prototipa agentes y ahora necesita gobernarlos (el pitch de Trazium en una frase).
+**Técnico:** adaptador sobre el framework de F-113: chains → secuencias de F-031, agents+tools → F-032 con bloque `harness` sugerido por defecto (F-150 si ya existe), prompts extraídos a templates íntegros en el YAML. Mismo esquema de reporte de gaps.
+**API/CLI:** `trazium import --from flowise`.
+**DoD:** agentflow demo de Flowise importado ejecuta con el modelo BYOK del cliente; el prompt original íntegro y legible en el YAML resultante.
+
+### F-115 · Importador Make (2d) `SHELL`
+**Funcional:** blueprints de Make (JSON) → YAML Trazium best-effort, para el volumen de agencias que operan Make con clientes regulados.
+**Técnico:** adaptador sobre el framework: módulos comunes (HTTP, webhooks, routers → branch, iterators → loop, tools de texto → sandbox JS). El catálogo de módulos de Make es enorme: cobertura de los top-N módulos según frecuencia observada en las migraciones concierge previas, lista soportada documentada y honesta.
+**API/CLI:** `trazium import --from make`.
+**DoD:** blueprint real de una agencia importado con reporte de gaps; lista de módulos soportados v1 publicada en docs.
+
+## M12c · Governance Plane — gobernanza sobre motores externos (8d) — *nuevo en v6 · la tesis del producto · primera prioridad de fase 2 con señal*
+
+> **Qué es:** la capa regulatoria completa (log criptográfico, custodia, verify, export de evidencia, policies, oversight, kill-switch) desacoplada del motor: funciona con el motor propio, con el n8n/Make que el cliente ya tiene en producción, y con código externo (LangGraph, CrewAI, Foundry, Bedrock). El motor propio = add-on opcional, modelo Workiva.
+>
+> **Honestidad de enforcement (esto va en las ventas tal cual, sin humo):** sobre código externo, policies y kill-switch solo son REALES donde Trazium está en el camino de la llamada — el Gateway LLM (F-117): si la org está parada, la llamada al modelo no sale, y un agente sin modelo se detiene. El SDK (F-116) da custodia y evidencia completas (log encadenado, verify, export) y control *cooperativo* (checkpoints que el código del cliente consulta). La frase comercial honesta: "custodia total siempre; enforcement duro en el gateway; control cooperativo dentro de tu código".
+>
+> **Señal de activación:** primer prospect con stack propio (LangGraph/CrewAI/Foundry/Bedrock) que quiera la evidencia AI Act sin migrar — perfil muy probable en tu red de consultoría. La matriz AI Act de M16 aplica igual a runs externos: mismo log, mismos exports, mismos informes.
+>
+> **Packaging:** SKU de gobernanza standalone + motor como add-on = decisión de pricing PENDIENTE; no se toca el pricing EA/GA publicado hasta que exista el producto y un cliente que lo pida.
+
+### F-116 · Ingest API + SDK Python (3d) `CORE`
+**Funcional:** cualquier sistema externo registra sus ejecuciones en el log criptográfico de Trazium: mismo encadenado, mismo verify, mismo export de evidencia que un run nativo — custodia como servicio.
+**Técnico:** `POST /v1/ingest/runs` + `POST /v1/ingest/events` (scope `ingest`, reservado desde F-004): el servidor canonicaliza y encadena (F-010/F-011) y devuelve `event_hash` como recibo; runs `kind: external {platform, framework}`. Idempotencia por key (reintentos sin duplicados), batching. SDK Python: context manager `with trazium.run(...)`, decorador por paso, tipos de evento estándar (`step.*`, `llm.called`, `agent.decision`).
+**Frontal:** runs externos en la lista y timeline estándar con badge de origen; verify y "Export evidence" idénticos.
+**API/CLI:** la ingest API ES la superficie; `trazium verify` y `trazium export` funcionan sin cambios sobre runs externos.
+**DoD:** agente LangGraph demo registra 20 pasos → cadena verificable y export idéntico al de un run nativo; corte de red a mitad + reintento → sin huecos ni duplicados (test); un evento manipulado post-ingest → detectado por verify con seq exacto.
+
+### F-117 · Gateway LLM de gobernanza (3d) `CORE`
+**Funcional:** endpoint compatible OpenAI/Anthropic que el cliente pone como `base_url` en SU código: cada llamada al modelo queda en el log encadenado, y budget, deny_patterns y kill-switch se aplican DE VERDAD — el punto de enforcement duro sobre código que no ejecutas tú.
+**Técnico:** proxy por org+workflow-tag: auth con token Trazium → passthrough a la key BYOK (F-030); evento `llm.called {provider, model, prompt_hash, response_hash, tokens, latency}` encadenado, payloads en R2; enforcement en línea contra policies (F-110) y kill-switch jerárquico (F-153) → 403 con razón y evento `policy.blocked`. Streaming passthrough; objetivo <50ms p95 añadidos.
+**Frontal:** settings → "Gateway": endpoint+token por workflow-tag, uso y llamadas bloqueadas con la regla exacta que saltó.
+**API/CLI:** el gateway ES la superficie; métricas en `GET /v1/usage`.
+**DoD:** script CrewAI apuntando al gateway → llamadas verificables en el log; kill-switch org activado → siguiente llamada bloqueada en <1s con evento y razón; streaming funciona de punta a punta.
+
+### F-118 · Adaptadores de frameworks + docs (2d) `SHELL`
+**Funcional:** integración en minutos: paquetes para LangGraph (callbacks) y CrewAI (handlers) sobre el SDK, y receta OTLP→ingest para plataformas que ya emiten OTel (Foundry, Bedrock) — el camino inverso de F-168.
+**Técnico:** `trazium-langgraph` y `trazium-crewai` en PyPI; mapeo span→evento documentado para el camino OTLP. Cada camino documenta SUS garantías (custodia sí; enforcement solo con gateway).
+**DoD:** quickstart "gobierna tu agente LangGraph en <15 min" completado por un dev externo solo con docs; los tres caminos (SDK, gateway, OTLP) publicados con su tabla de garantías.
 
 ---
 
@@ -461,8 +501,8 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 
 | Fase | Milestones | Días ideales | Calendario aprox. |
 |---|---|---|---|
-| Sprint 1 + Sprint 2 (→ 4-nov) | selección M0-M5+M7 | ~49d (+1d F-034, absorbido) | 14-jul → 4-nov (luna de miel fuera) |
-| Fast-follow + fase 2 | resto fase 1 + M8-M12b (incl. harness/oversight y migradores) | ~50d + migradores | nov 2026→mar 2027, intercalado con ventas |
+| Sprint 1 + Sprint 2 (→ 4-nov) | selección M0-M5+M7 | ~48d | 14-jul → 4-nov (luna de miel fuera) |
+| Fast-follow + fase 2 | resto fase 1 + M8-M12c (harness/oversight; migradores y governance plane solo con señal) | ~65d | nov 2026→mar 2027, intercalado con ventas |
 | GA + Enterprise | M13-M16 (incl. Responsible AI/AI Act 22d) | ~52d | 2027, por demanda y por deal |
 
 **Las tres reglas siguen mandando:** WIP=1 · el DoD es "hecho" · M8+ no existe hasta M7 en producción. Y la métrica de salud v2 es más exigente que la v1: cada semana debe terminar con algo que un design partner **usa** — no que tú demuestras. Si una semana no lo produce, la feature era demasiado grande: pártela.

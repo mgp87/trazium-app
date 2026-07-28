@@ -42,6 +42,12 @@ typography:
     fontWeight: 400
     lineHeight: 1.62
     letterSpacing: "0"
+  control:
+    fontFamily: "Archivo, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.5
+    letterSpacing: "0"
   app-title:
     fontFamily: "Archivo, system-ui, sans-serif"
     fontSize: "1.375rem"
@@ -190,6 +196,7 @@ An oxidized-metal palette on iron-gall ink: one warm metal, two patinas, and a b
 - **Headline** (700, `clamp(1.75rem, 3.2vw, 2.75rem)`, 1.08, `wdth` 110): section-level statements.
 - **Title** (600, 1.0625rem, 1.3): entry titles and inline emphasis inside a record block.
 - **Body** (400, 1.0625rem, 1.62): prose, held to a 68ch measure.
+- **Control** (400, 1rem, 1.5): the value inside a text input, search field, select or textarea. It is deliberately larger than body on the marketing surfaces and larger than app body in the application, and it is the one step whose size is not an aesthetic decision: iOS zooms the viewport when a focused control is under 16px, and a form that jerks the page on focus is a worse defect than a half-step of type inconsistency.
 - **Wordmark** (800, 0.9375rem, `+0.18em`, uppercase, `wdth` 118): the Trazium name in the navigation bar and footer. Its own step — label size cannot anchor the bar, and display size would compete with the surface's question.
 - **Label** (Spline Sans Mono 500, 0.6875rem, `+0.13em`, uppercase): column headers, check names, record metadata, button text.
 - **Data** (Spline Sans Mono 400, 0.8125rem, 1.5, `tnum` + `zero`): every hash, sequence number, event type, timestamp, and CLI line.

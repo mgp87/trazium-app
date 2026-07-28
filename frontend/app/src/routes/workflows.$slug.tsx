@@ -100,6 +100,12 @@ function Editor() {
   const canvas = useRef<HTMLDivElement>(null)
   const flow = useReactFlow()
 
+  /* What React Flow measured for each node, kept across renders. A ref plus a
+     counter rather than state: the values are written from inside the change
+     handler and only need to trigger the one re-render that hands them back. */
+  const measured = useRef(new Map<string, { width: number; height: number }>())
+  const [measureTick, setMeasureTick] = useState(0)
+
   const sim = useSimulation(def)
   /* Phases only paint while the run pane is open. Leaving them on would make
      an ordinary edit look like a half-finished run. */
@@ -236,6 +242,8 @@ function Editor() {
         type: 'definition',
         position: { x: n.x, y: n.y },
         selected: n.id === selectedId,
+        // Handing the measurement back is what keeps the node initialised.
+        measured: measured.current.get(n.id),
         data: {
           kind: n.kind,
           config: n.config,
@@ -243,7 +251,7 @@ function Editor() {
           phase: running ? sim.phaseFor(n.id) : undefined,
         } satisfies DefNodeData,
       })),
-    [def.nodes, selectedId, problemByNode, running, sim],
+    [def.nodes, selectedId, problemByNode, running, sim, measureTick],
   )
 
   const edges: Edge[] = useMemo(
@@ -271,6 +279,33 @@ function Editor() {
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
+      /* Measurements first.
+
+         React Flow tells a controlled parent how big it rendered each node
+         through `dimensions` changes, and expects that back on the next nodes
+         array. Dropping them meant every array we handed it was, in its words,
+         "a node that is not initialized" — so while a drag re-rendered the
+         canvas thirty times a second the graph vanished, and only came back
+         once the pointer stopped and the measuring pass caught up.
+
+         The nodes still come from the definition; this is the one piece of
+         state the definition cannot hold, because how tall a box renders is
+         not part of what gets hashed and pushed. */
+      let learned = false
+      for (const change of changes) {
+        if (change.type !== 'dimensions' || !change.dimensions) continue
+        const seen = measured.current.get(change.id)
+        if (
+          seen?.width === change.dimensions.width &&
+          seen?.height === change.dimensions.height
+        ) {
+          continue
+        }
+        measured.current.set(change.id, change.dimensions)
+        learned = true
+      }
+      if (learned) setMeasureTick((tick) => tick + 1)
+
       /* Removals arrive here too — Delete on a selected node. Dropping them
          meant the key worked on edges and silently did nothing on nodes. */
       const removed = new Set(
@@ -278,6 +313,8 @@ function Editor() {
       )
       const positionChanged = changes.some((c) => c.type === 'position')
       if (removed.size === 0 && !positionChanged) return
+
+      for (const id of removed) measured.current.delete(id)
 
       const moved = applyNodeChanges(changes, nodes)
       const byId = new Map(moved.map((n) => [n.id, n.position]))

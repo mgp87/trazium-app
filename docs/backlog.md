@@ -497,12 +497,91 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 
 ---
 
+
+## M17 · Gobernanza con responsabilidad (16d) — *fase 3 · activar por deal enterprise o por exigencia de un AIMS*
+
+> **La tesis.** M16 responde "¿qué exige el AI Act y dónde está la evidencia?". M17 responde la pregunta que casi nunca se hace en las ceremonias de gobernanza: **¿quién firma?** Un comité no responde ante un regulador, no explica ante un tribunal por qué un modelo discriminó, y cuando las cosas se tuercen se disuelve en la responsabilidad diluida. Una gobernanza sin responsabilidad nominal es management disfrazado de gobierno.
+>
+> Esto no es posicionamiento: es una omisión real del modelo de datos actual. Hoy el log registra **quién aprobó un paso**, pero no existe la figura de quién **responde por el sistema**. F-130 da roles, F-133 audita acciones — ninguna de las dos pone un nombre y un apellido junto a una definición en producción.
+>
+> **Lo que M17 añade, y por qué encaja con el mecanismo existente:** cada pieza es un YAML → canon → hash, cada asignación y cada revocación es un evento encadenado, y `verify` puede comprobar el **orden** de los actos (firmar antes de promover) sin confiar en la aplicación. La responsabilidad se vuelve evidencia con la misma propiedad que todo lo demás: sobrevive al contacto con alguien que no se fía del proveedor.
+
+| Fallo habitual en gobernanza IA | Por qué ocurre | Cómo lo ataca M17 |
+|---|---|---|
+| Comité de ética sin autoridad real | Se crea para parecer que se gobierna | F-170 (nombre y apellido por definición) + F-175 (poder de veto documentado y verificado en el kill-switch) |
+| Inventario de IA incompleto | Shadow AI y herramientas SaaS con IA embebida no se detectan | F-171 (inventario que incluye lo no gobernado, con detección desde credenciales y hosts) |
+| Evaluación de impacto convertida en trámite | Se rellena post-hoc para justificar una decisión ya tomada | F-172 (gate de promoción: el orden firma→promote queda en la cadena) |
+| Solapamiento no resuelto entre marcos | Falta de integración de sistemas de gestión | F-173 (un control, N marcos, cobertura calculada del log) |
+| Falta de competencia fuera de IT | Se forma solo a tecnología | F-177 (competencia por rol, visible en el momento de aprobar) |
+| Certificación como fin en sí misma | Se persigue el sello, no la gobernanza | F-174 (evidencia de que los controles **operan**; Trazium no certifica y no lo afirma) |
+| Riesgo de modelo tratado como incidencia técnica | Se delega a IT en vez de al comité de riesgos | F-176 (riesgo operativo de primer orden, exportable a la herramienta GRC existente) |
+
+**Cobertura de marcos.** M17 es el eje que convierte la matriz AI Act de M16 en una capa única de control. Estados: ✅ evidencia generada por Trazium · 🏛️ deber organizativo del cliente donde Trazium aporta la prueba, no el proceso.
+
+| Marco | Qué reclama | Cobertura |
+|---|---|---|
+| ISO/IEC 42001 (AIMS) | Política de IA, roles y responsabilidades, gestión de riesgo e impacto, controles del Anexo A, ciclo de mejora | 🔶 F-173 + F-174 · 🏛️ la política y el sistema de gestión son del cliente |
+| AI Act | Ya mapeado en M16 | ✅ M16 + 🔶 F-172/F-177 cierran Art. 27 (orden) y Art. 4 (competencia) |
+| RGPD (arts. 5, 22, 30, 35) | Responsabilidad proactiva, decisiones automatizadas, registro de actividades, EIPD | 🔶 F-173 (el mismo evento de supervisión sirve al Art. 22) |
+| NIS2 (art. 21) | Gestión de riesgos, notificación de incidentes, responsabilidad de la dirección | 🔶 F-173 + F-176 (incidentes de F-166 con severidad operativa) |
+| DORA | Riesgo TIC, gestión de incidentes, dependencia de terceros | 🔶 F-173 + F-171 (proveedores de modelos como terceros inventariados) |
+
+### F-170 · Accountable owner por definición y entorno (2.5d) `CORE`
+**Funcional:** cada definición promovida a un entorno lleva una persona física responsable — nombre, cargo, y el acto de firma como evento encadenado. No un comité, no un buzón, no un rol vacante. Si nadie firma, no hay prod.
+**Técnico:** entidad `accountable` (persona, cargo, alcance `def_hash`×entorno, vigencia, delegación explícita con caducidad obligatoria); bloque `raci` en el YAML de la definición, canonizado y hasheado con ella — cambiar quién responde cambia el hash. `accountability.assigned` / `accountability.revoked` como eventos. Rechazado deliberadamente: accountability sobre un grupo o un rol sin titular.
+**Frontal:** cabecera del workflow con quién responde en prod y desde cuándo; "Sin responsable asignado" como estado bloqueante, no aviso en gris.
+**API/CLI:** `trazium accountable set|who`, con exit code propio cuando no hay nadie.
+**DoD:** `promote --env prod` sin accountable vigente falla nombrando al último responsable y su fecha de caducidad; `who` sobre un run de hace seis meses devuelve quien respondía **entonces**.
+
+### F-171 · Inventario de IA y Shadow AI (2d)
+**Funcional:** todos los sistemas de IA de la organización, incluidos los que Trazium no ejecuta. Un inventario que solo lista lo ya gobernado es una foto de la parte cómoda.
+**Técnico:** entidad `ai_system` (propósito, proveedor, modelo, clasificación AI Act, accountable, estado `governed`/`declared`/`detected`); importador CSV + endpoint de declaración; detección desde credenciales BYOK sin workflow asociado y hosts de API de modelos en nodos HTTP → **reportado, nunca bloqueado** (bloquear convierte el inventario en algo que la gente rodea).
+**Frontal:** "Inventory" de org con la cobertura arriba: N gobernados / M declarados / K detectados sin declarar.
+**DoD:** una credencial de proveedor LLM sin sistema declarado aparece como hallazgo fechado; inventario exportable como evidencia (F-090).
+
+### F-172 · Evaluación de impacto como gate de promoción (1.5d) `CORE`
+**Funcional:** se firma antes de producción o no hay producción. Rellenar la AIIA/FRIA post-hoc deja de ser posible porque el orden de los actos queda en la cadena y lo comprueba un tercero.
+**Técnico:** `promote --env prod` de una def de alto riesgo (F-161) exige evaluación (F-164) ligada a ese `def_hash` y firmada por el accountable vigente (F-170); el evento de firma precede al de promoción y `verify` falla con el `seq` exacto si se rompe. Cambiar la def invalida la firma. Sin excepción por rol: un admin puede cambiar quién firma, no saltarse la firma.
+**Frontal:** gate visible en el pipeline de Versions, con el tiempo que lleva pendiente — ese dato es el que destapa el trámite.
+**DoD:** firmar después de promover es imposible por construcción y el intento queda registrado.
+
+### F-173 · Capa de control convergente (3d)
+**Funcional:** AI Act, RGPD, NIS2, DORA e ISO/IEC 42001 dejan de ser cuatro proyectos con cuatro Excel. Un control se implementa una vez y responde a los marcos que lo exigen.
+**Técnico:** catálogo `control` (enunciado + evidencia que lo satisface) con mapeo N:M a requisitos de cada marco, versionado como YAML → canon → hash; **cobertura calculada desde el log real**, no declarada en una casilla. Añadir un marco es un YAML, no una release.
+**Frontal:** matriz por marco con el mismo control resaltado en todos los que lo reclaman. Hueco es hueco: sin verde optimista.
+**API/CLI:** `trazium controls coverage --framework <id> --period <p>`, con exit code para CI.
+**DoD:** un único evento de aprobación humana evidencia a la vez la supervisión del AI Act y el control equivalente de ISO/IEC 42001; si el control deja de ejecutarse, la cobertura baja sola.
+
+### F-174 · ISO/IEC 42001 evidence pack (2.5d)
+**Funcional:** el dossier que pide el auditor del AIMS, generado del log. **Trazium no certifica ni es certificable por sí solo, y no lo afirmará en ninguna superficie**: aporta la prueba de que los controles operan, que es la parte que no se improvisa la semana antes de la auditoría.
+**Técnico:** mapeo de los controles del Anexo A (sobre F-173) a evidencia existente (log, evals, oversight, risk register, inventario, accountability); export por periodo con manifiesto verificable por el verificador Apache-2.0; los controles fuera de alcance se listan como **deber organizativo, no cubierto**.
+**DoD:** dossier trimestral revisado por un auditor de AIMS que identifica sin ambigüedad qué queda fuera; ninguna afirmación sin evento que la respalde.
+
+### F-175 · Autoridad de veto documentada (1.5d)
+**Funcional:** un kill-switch sin persona con autoridad para usarlo es un botón decorativo, y una casilla marcada por quien no puede parar nada no es supervisión.
+**Técnico:** `veto_authority` por alcance (org/entorno/workflow) con titular y suplente nominales y vigencia; el kill-switch jerárquico (F-153) comprueba autoridad antes de ejecutar y graba el nombre en el evento de parada; un intento sin autoridad no para nada y queda registrado — que es evidencia de que el control funciona.
+**Frontal:** quién puede pulsar cada nivel, visible **antes** de necesitarlo; sin suplente, hueco de gobernanza señalado.
+**DoD:** una parada nombra a la persona y su autoridad vigente en ese instante, no la actual.
+
+### F-176 · Riesgo de modelo en el registro operativo (2d)
+**Funcional:** el fallo de un modelo es riesgo operativo de primer orden, misma jerarquía que un ciberataque o un incumplimiento grave — no una nota a pie de página ni un ticket a IT.
+**Técnico:** mapeo de los riesgos de F-161 a taxonomía operativa (categoría, severidad, apetito, propietario = accountable de F-170) y export CSV/JSON con esquema documentado hacia la herramienta GRC que la organización ya tiene. Los incidentes (F-166) elevan severidad como evento, no como edición silenciosa de una celda. **No construimos un módulo GRC.**
+**DoD:** el registro de un workflow de alto riesgo se importa en una hoja de riesgo operativo sin reescritura manual.
+
+### F-177 · Alfabetización por rol — Art. 4 (1d)
+**Funcional:** la formación no se cubre formando solo a IT. Competencia registrada por rol y visible justo cuando a esa persona se le pide una decisión, que es el único momento en que el dato sirve.
+**Técnico:** `competency` por persona×rol (formación, fecha, vigencia, alcance por tipo de workflow); la UI de aprobación muestra competencia vigente/caducada/no registrada. **No bloquea por defecto** — declarar es el requisito, bloquear es decisión de la org: un gate que nadie puede satisfacer el primer día se desactiva y no vuelve.
+**DoD:** aprobar un workflow de alto riesgo sin competencia registrada queda anotado en el evento y agregado en el informe del periodo.
+
+
+---
+
 ## Resumen de esfuerzo
 
 | Fase | Milestones | Días ideales | Calendario aprox. |
 |---|---|---|---|
 | Sprint 1 + Sprint 2 (→ 4-nov) | selección M0-M5+M7 | ~48d | 14-jul → 4-nov (luna de miel fuera) |
 | Fast-follow + fase 2 | resto fase 1 + M8-M12c (harness/oversight; migradores y governance plane solo con señal) | ~65d | nov 2026→mar 2027, intercalado con ventas |
-| GA + Enterprise | M13-M16 (incl. Responsible AI/AI Act 22d) | ~52d | 2027, por demanda y por deal |
+| GA + Enterprise | M13-M17 (incl. Responsible AI/AI Act 22d + Gobernanza con responsabilidad 16d) | ~68d | 2027, por demanda y por deal |
 
 **Las tres reglas siguen mandando:** WIP=1 · el DoD es "hecho" · M8+ no existe hasta M7 en producción. Y la métrica de salud v2 es más exigente que la v1: cada semana debe terminar con algo que un design partner **usa** — no que tú demuestras. Si una semana no lo produce, la feature era demasiado grande: pártela.

@@ -28,6 +28,7 @@ The mechanism a neighboring workflow tool cannot truthfully copy: **the log is t
 - Run state is a fold over an append-only, hash-chained event log — `event_hash = blake3(canon(event) || prev_hash)` — not a mutable row. The application role holds no `UPDATE` or `DELETE` on the table. Alter one bit and `verify` reports the exact `seq`.
 - Definitions are content-addressed: a workflow or policy *is* its hash. "Production" is a pointer (`ref`) to a hash; deploying moves the pointer, and who moved it is itself an event.
 - Human oversight is recorded as evidence, on the EU AI Act Art. 14 taxonomy: per-step approval, live intervention, hierarchical kill-switch.
+- **Accountability is nominal, versioned, and ordered.** A named person — not a committee, not a mailbox, not a vacant role — is accountable for each definition in each environment, and the assignment is a chained event like everything else. Because the log preserves order, `verify` can prove the impact assessment was signed *before* production, which is the one thing a post-hoc governance artifact can never claim. Governance without a name attached is management wearing the word "governance"; the product's position is that the name is part of the record or the record is incomplete.
 - Everything as code — workflows, policies, harness, boundaries, risk register, evals, alert rules are all YAML → canon → hash, pushed and promoted, changed as events.
 - The verifier ships Apache-2.0 and standalone (<500 lines, no core dependency), because evidence must be checkable without trusting us. The core is proprietary.
 
@@ -55,6 +56,10 @@ trazium verify <run_id>           # CI-friendly exit codes
 **Domains (confirmed):** the application at `trazium.app` (login at `trazium.app/login`), the marketing site at `trazium.ai`, the documentation at `trazium.dev`.
 
 **Confirmed vocabulary — use these words, they are the product:** definition, `def_hash`, ref, promote, push, run, event, `seq`, chain, chain head, `prev_hash`, verify, canon/canonicalisation, payload, replay, approval, kill-switch, harness, policy, org, tenant, BYOK, scope (`read`/`write`/`deploy`/`admin`), environment.
+
+**Governance vocabulary (M17, phase 3 — design against it, but mark it Planned on every public surface):** accountable (the named person answerable for a definition in an environment), RACI block, veto authority, AI system inventory, shadow AI, control (the unit mapped N:M onto frameworks), coverage, AIMS, competency. Frameworks named as a convergent control layer: EU AI Act, ISO/IEC 42001, GDPR, NIS2, DORA.
+
+**What Trazium does not claim about certification.** Trazium is not certified, not certifiable on its own, and does not make anyone compliant. It produces the evidence that controls actually operated. Any surface that touches ISO/IEC 42001 says this plainly — an AIMS evidence pack that implies coverage it does not have fails the same honesty test as a fabricated customer logo.
 
 **Node types:** triggers (webhook / cron / manual), logic (branch, loop, sandboxed JS transform), actions (HTTP, Slack, email, Google Sheets), LLM call (BYOK Anthropic/OpenAI/Azure), agent (bounded tool-use loop emitting `agent.decision`), approval (parks the run without holding a concurrency slot).
 

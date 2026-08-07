@@ -25,6 +25,7 @@ gh label create "M13" --repo "$REPO" --color EDEDED --description "Milestone M13
 gh label create "M14" --repo "$REPO" --color EDEDED --description "Milestone M14" --force
 gh label create "M15" --repo "$REPO" --color EDEDED --description "Milestone M15" --force
 gh label create "M16" --repo "$REPO" --color EDEDED --description "Milestone M16" --force
+gh label create "M17" --repo "$REPO" --color EDEDED --description "Milestone M17" --force
 gh label create "M2" --repo "$REPO" --color EDEDED --description "Milestone M2" --force
 gh label create "M3" --repo "$REPO" --color EDEDED --description "Milestone M3" --force
 gh label create "M4" --repo "$REPO" --color EDEDED --description "Milestone M4" --force
@@ -34,7 +35,7 @@ gh label create "M7" --repo "$REPO" --color EDEDED --description "Milestone M7" 
 gh label create "M8" --repo "$REPO" --color EDEDED --description "Milestone M8" --force
 gh label create "M9" --repo "$REPO" --color EDEDED --description "Milestone M9" --force
 
-echo "== Issues (79) =="
+echo "== Issues (87) =="
 gh issue create --repo "$REPO" --title "F-001 · Monorepo + CI interno (2d)" --label "sprint-1,M0,shell" --body-file "issue_bodies/F-001.md" > /dev/null && echo "  F-001 ok"
 gh issue create --repo "$REPO" --title "F-002 · Esquema multitenant + RLS (2d)" --label "sprint-1,M0,core" --body-file "issue_bodies/F-002.md" > /dev/null && echo "  F-002 ok"
 gh issue create --repo "$REPO" --title "F-003 · Payload store (R2/S3/fs) (1d)" --label "sprint-1,M0,core" --body-file "issue_bodies/F-003.md" > /dev/null && echo "  F-003 ok"
@@ -114,6 +115,14 @@ gh issue create --repo "$REPO" --title "F-166 · Post-market monitoring + incide
 gh issue create --repo "$REPO" --title "F-167 · Dashboards operativos (2d)" --label "phase-3,M16,shell" --body-file "issue_bodies/F-167.md" > /dev/null && echo "  F-167 ok"
 gh issue create --repo "$REPO" --title "F-168 · Export OpenTelemetry (1d)" --label "phase-3,M16,shell" --body-file "issue_bodies/F-168.md" > /dev/null && echo "  F-168 ok"
 gh issue create --repo "$REPO" --title "F-169 · Bias & fairness eval harness (3d)" --label "phase-3,M16,core" --body-file "issue_bodies/F-169.md" > /dev/null && echo "  F-169 ok"
+gh issue create --repo "$REPO" --title "F-170 · Accountable owner por definición y entorno (2.5d)" --label "phase-3,M17,core" --body-file "issue_bodies/F-170.md" > /dev/null && echo "  F-170 ok"
+gh issue create --repo "$REPO" --title "F-171 · Inventario de IA y Shadow AI (2d)" --label "phase-3,M17" --body-file "issue_bodies/F-171.md" > /dev/null && echo "  F-171 ok"
+gh issue create --repo "$REPO" --title "F-172 · Evaluación de impacto como gate de promoción (1.5d)" --label "phase-3,M17,core" --body-file "issue_bodies/F-172.md" > /dev/null && echo "  F-172 ok"
+gh issue create --repo "$REPO" --title "F-173 · Capa de control convergente (3d)" --label "phase-3,M17" --body-file "issue_bodies/F-173.md" > /dev/null && echo "  F-173 ok"
+gh issue create --repo "$REPO" --title "F-174 · ISO/IEC 42001 evidence pack (2.5d)" --label "phase-3,M17" --body-file "issue_bodies/F-174.md" > /dev/null && echo "  F-174 ok"
+gh issue create --repo "$REPO" --title "F-175 · Autoridad de veto documentada (1.5d)" --label "phase-3,M17,core" --body-file "issue_bodies/F-175.md" > /dev/null && echo "  F-175 ok"
+gh issue create --repo "$REPO" --title "F-176 · Riesgo de modelo en el registro operativo (2d)" --label "phase-3,M17,shell" --body-file "issue_bodies/F-176.md" > /dev/null && echo "  F-176 ok"
+gh issue create --repo "$REPO" --title "F-177 · Alfabetización por rol — Art. 4 (1d)" --label "phase-3,M17,shell" --body-file "issue_bodies/F-177.md" > /dev/null && echo "  F-177 ok"
 
 echo "== Project kanban =="
 OWNER="${REPO%%/*}"
@@ -125,7 +134,7 @@ echo "== Vinculando issues =="
 gh issue list --repo "$REPO" --limit 200 --json url --jq '.[].url' | while read -r u; do
   gh project item-add "$PROJECT_NUM" --owner "$OWNER" --url "$u" > /dev/null
 done
-echo "79 issues en el board."
+echo "87 issues en el board."
 echo ""
 echo "Pasos manuales finales (2 min en $PROJECT_URL):"
 echo "  1. Vista Board -> group by: Labels o filtro label:sprint-1"

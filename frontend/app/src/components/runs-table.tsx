@@ -13,6 +13,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, ChevronsUpDown, Columns3 } from 'luc
 import { useEffect, useMemo, useState } from 'react'
 import type { Run } from '#/lib/api/types'
 import { duration, money, relative } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -71,6 +72,9 @@ export function RunsTable({
   storageKey?: string
 }) {
   const locale = getLocale()
+  /* The table renders in both URL spaces; its run links stay in whichever
+     space the reader opened it from. */
+  const space = useSpace()
   const [sorting, setSorting] = useState<SortingState>([{ id: 'startedAt', desc: true }])
   const [columnVisibility, setColumnVisibility] = useStickyState<VisibilityState>(
     `trazium:${storageKey}:columns`,
@@ -88,8 +92,8 @@ export function RunsTable({
         header: () => m.common_run(),
         cell: (c) => (
           <Link
-            to="/runs/$runId"
-            params={{ runId: c.getValue() }}
+            to={space.runDetail(c.getValue()).to}
+            params={space.runDetail(c.getValue()).params as never}
             className="block px-2 sm:px-4 py-3 text-copper hover:text-copper-bright transition-colors"
           >
             {c.getValue().slice(0, 8)}
@@ -160,7 +164,7 @@ export function RunsTable({
         meta: { align: 'text-right' } satisfies ColMeta,
       }),
     ],
-    [locale],
+    [locale, space],
   )
 
   const table = useReactTable({

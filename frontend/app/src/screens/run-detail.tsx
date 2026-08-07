@@ -8,6 +8,7 @@ import { getDefinition, getRun, getStepDetail, listEvents, verifyRun } from '#/l
 import type { RunEvent } from '#/lib/api/types'
 import { absolute, bytes, duration, money, relative } from '#/lib/format'
 import { edgeTrail, stepStates } from '#/lib/path'
+import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -32,6 +33,7 @@ export function RunDetailScreen({
   verification,
   definition,
 }: Awaited<ReturnType<typeof loadRunDetail>>) {
+  const space = useSpace()
   const locale = getLocale()
   const [tab, setTab] = useState<Tab>('trace')
 
@@ -49,7 +51,8 @@ export function RunDetailScreen({
   return (
     <>
       <Link
-        to="/runs"
+        to={space.runs.to}
+        params={space.runs.params as never}
         className="app-label inline-flex items-center gap-2 text-bone-faint hover:text-copper transition-colors mb-6"
       >
         <ArrowLeft className="size-3.5" />

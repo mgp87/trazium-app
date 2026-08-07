@@ -420,6 +420,7 @@ export function Metric({
   hint,
   explain,
   to,
+  params,
   search,
   linkLabel,
 }: {
@@ -432,6 +433,8 @@ export function Metric({
   /** Where the rows behind this number live. A figure you cannot open is a
       dead end, so every metric that has a list points at it. */
   to?: string
+  /** Path params for `to`, so a metric can point inside the project space. */
+  params?: Record<string, string>
   search?: Record<string, unknown>
   linkLabel?: string
 }) {
@@ -484,6 +487,7 @@ export function Metric({
       {to ? (
         <Link
           to={to}
+          params={params as never}
           search={search as never}
           aria-label={explain ? `${label}: ${value}. ${explain}` : undefined}
           className="block transition-colors hover:text-copper focus-visible:text-copper"

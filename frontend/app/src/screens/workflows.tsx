@@ -14,6 +14,7 @@ import {
 } from '#/lib/api/client'
 import type { Project } from '#/lib/api/types'
 import { count, relative } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -42,6 +43,7 @@ export function WorkflowsScreen({
   /** The project the URL narrows to, or null in the organisation space. */
   scopedProject: Project | null
 }) {
+  const space = useSpace()
   const locale = getLocale()
   const [newOpen, setNewOpen] = useState(false)
   /* Narrows within whatever the header's scope already allows — it never
@@ -132,7 +134,11 @@ export function WorkflowsScreen({
           {workflows.map((wf) => (
             <tr key={wf.slug} className="group transition-colors hover:bg-copper/5">
               <Td className="p-0 max-w-[380px] whitespace-normal">
-                <Link to="/workflows/$slug" params={{ slug: wf.slug }} className="block px-4 py-3">
+                <Link
+                  to={space.workflow(wf.slug).to}
+                  params={space.workflow(wf.slug).params as never}
+                  className="block px-4 py-3"
+                >
                   <span className="app-data text-copper group-hover:text-copper-bright transition-colors">
                     {wf.slug}
                   </span>
@@ -181,6 +187,7 @@ function NewWorkflowDialog({
   onClose: () => void
 }) {
   const navigate = useNavigate()
+  const space = useSpace()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [templateId, setTemplateId] = useState(TEMPLATES[0].id)
@@ -204,7 +211,10 @@ function NewWorkflowDialog({
       onClose()
       setName('')
       setDescription('')
-      await navigate({ to: '/workflows/$slug', params: { slug: wf.slug } })
+      await navigate({
+        to: space.workflow(wf.slug).to,
+        params: space.workflow(wf.slug).params,
+      } as never)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {

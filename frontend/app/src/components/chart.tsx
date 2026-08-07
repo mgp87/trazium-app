@@ -51,6 +51,7 @@ export interface ColumnDatum {
   rows?: HoverCardData['rows']
   /** Where this bucket's rows live. A column you cannot open is a dead end. */
   to?: string
+  params?: Record<string, string>
   search?: Record<string, unknown>
   linkLabel?: string
 }
@@ -130,6 +131,7 @@ export function Columns({
               // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
               key={i}
               to={d.to}
+              params={d.params as never}
               search={d.search as never}
               aria-label={aria}
               className={shell}
@@ -165,6 +167,7 @@ export interface LineDatum {
   display?: string
   rows?: HoverCardData['rows']
   to?: string
+  params?: Record<string, string>
   search?: Record<string, unknown>
   linkLabel?: string
 }
@@ -248,6 +251,7 @@ export function Line({
                 // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
                 key={i}
                 to={d.to}
+                params={d.params as never}
                 search={d.search as never}
                 aria-label={aria}
                 className={shell}

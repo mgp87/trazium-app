@@ -48,6 +48,7 @@ import {
 import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
 import { fromYaml, hashDefinition, toYaml, validate } from '#/lib/canon'
 import { downloadYaml, readTextFile } from '#/lib/export'
+import { useSpace } from '#/lib/space'
 import { useNarrow } from '#/lib/use-narrow'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -90,6 +91,7 @@ const PROBLEM_TEXT = {
 type Pane = 'inspector' | 'yaml' | 'pipeline' | 'run'
 
 function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorData) {
+  const space = useSpace()
   const [def, setDef] = useState<WorkflowDefinition>(draft)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [pane, setPane] = useState<Pane>('inspector')
@@ -494,7 +496,8 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
       {/* ------------------------------------------------------- header */}
       <header className="shrink-0 border-b border-rule px-5 py-3 flex flex-wrap items-center gap-x-5 gap-y-2">
         <Link
-          to="/workflows"
+          to={space.workflows.to}
+          params={space.workflows.params as never}
           className="app-label inline-flex items-center gap-2 text-bone-faint hover:text-copper transition-colors"
         >
           <ArrowLeft className="size-3.5" />
@@ -838,6 +841,7 @@ function SaveDialog({
   onClose: () => void
   onSaveVersion: () => Promise<void>
 }) {
+  const space = useSpace()
   const navigate = useNavigate()
   const [mode, setMode] = useState<'version' | 'fork'>('version')
   const [name, setName] = useState('')
@@ -855,9 +859,9 @@ function SaveDialog({
       })
       onClose()
       await navigate({
-        to: '/workflows/$slug',
-        params: { slug: created.slug },
-      })
+        to: space.workflow(created.slug).to,
+        params: space.workflow(created.slug).params,
+      } as never)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }

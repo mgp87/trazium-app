@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { count } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 import { useHoverCard } from './hover-card'
@@ -12,6 +13,7 @@ export function ActivityStrip({
   data: { hour: number; total: number; failed: number }[]
 }) {
   const locale = getLocale()
+  const space = useSpace()
   const peak = Math.max(1, ...data.map((d) => d.total))
   const { card, bind } = useHoverCard()
 
@@ -33,8 +35,9 @@ export function ActivityStrip({
           return (
             <Link
               key={d.hour}
-              to="/runs"
-              search={{ range: '24h' }}
+              to={space.runs.to}
+              params={space.runs.params as never}
+              search={{ range: '24h' } as never}
               aria-label={`${label} · ${count(d.total, locale)} · ${count(d.failed, locale)}`}
               className="flex-1 flex flex-col justify-end h-full min-w-0 group"
               {...bind({

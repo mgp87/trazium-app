@@ -5,6 +5,7 @@ import { listApprovals, type Scope } from '#/lib/api/client'
 import type { Approval } from '#/lib/api/types'
 import { absolute, waiting } from '#/lib/format'
 import { approvalDecisionSchema } from '#/lib/schema'
+import { useSpace } from '#/lib/space'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 
@@ -31,6 +32,7 @@ export function ApprovalsScreen({ approvals }: Awaited<ReturnType<typeof loadApp
 
 function ApprovalCard({ approval }: { approval: Approval }) {
   const locale = getLocale()
+  const space = useSpace()
 
   /* The reason is the evidence. Zod owns the rule, the form owns the timing —
      validate on blur and on change once touched, so a decision cannot be
@@ -117,8 +119,8 @@ function ApprovalCard({ approval }: { approval: Approval }) {
                 {m.approvals_deny()}
               </Btn>
               <Link
-                to="/runs/$runId"
-                params={{ runId: approval.runId }}
+                to={space.runDetail(approval.runId).to}
+                params={space.runDetail(approval.runId).params as never}
                 className="app-label text-bone-dim hover:text-copper transition-colors ml-auto"
               >
                 {m.approvals_open()} →

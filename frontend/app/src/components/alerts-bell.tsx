@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { acknowledgeAlert, acknowledgeAllAlerts, clearAlerts, deleteAlert } from '#/lib/api/client'
 import type { AlertEvent } from '#/lib/api/types'
 import { relative } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -18,6 +19,7 @@ import { Btn } from './ui'
 export function AlertsBell({ alerts }: { alerts: AlertEvent[] }) {
   const router = useRouter()
   const locale = getLocale()
+  const space = useSpace()
   const [open, setOpen] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
 
@@ -154,7 +156,8 @@ export function AlertsBell({ alerts }: { alerts: AlertEvent[] }) {
               {m.alerts_delete_all()}
             </Btn>
             <Link
-              to="/alerts"
+              to={space.alerts.to}
+              params={space.alerts.params as never}
               onClick={() => setOpen(false)}
               className="app-label text-copper hover:text-copper-bright transition-colors ml-auto"
             >

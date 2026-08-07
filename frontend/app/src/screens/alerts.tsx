@@ -26,6 +26,7 @@ import {
 } from '#/lib/api/client'
 import type { AlertChannel, AlertEvent, AlertMetric } from '#/lib/api/types'
 import { relative } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -67,6 +68,7 @@ export function AlertsScreen({
   workflows,
   environments,
 }: Awaited<ReturnType<typeof loadAlerts>>) {
+  const space = useSpace()
   const router = useRouter()
   const locale = getLocale()
   const [newOpen, setNewOpen] = useState(false)
@@ -131,8 +133,8 @@ export function AlertsScreen({
 
                 {event.runId && (
                   <Link
-                    to="/runs/$runId"
-                    params={{ runId: event.runId }}
+                    to={space.runDetail(event.runId).to}
+                    params={space.runDetail(event.runId).params as never}
                     className="app-label text-copper hover:text-copper-bright transition-colors shrink-0"
                   >
                     {m.common_run()}

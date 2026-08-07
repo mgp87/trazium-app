@@ -19,6 +19,7 @@ import {
 import type { DefNode, EventType, LogLine, StepDetail } from '#/lib/api/types'
 import { downloadCsv, downloadJson, exportName } from '#/lib/export'
 import { absolute, bytes, duration } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { useNarrow } from '#/lib/use-narrow'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -281,6 +282,7 @@ function Row({
   open: boolean
   onToggle: () => void
 }) {
+  const space = useSpace()
   return (
     <div className="lg:grid lg:grid-cols-[5rem_9rem_1fr_9rem_9rem_6rem] gap-4 px-4 py-2 items-baseline flex flex-wrap">
       <button
@@ -299,8 +301,8 @@ function Row({
         {/* The type is the row's own link: the chevron opens it in place, this
             opens the page you can send to somebody. */}
         <Link
-          to="/logs/$runId/$seq"
-          params={{ runId: line.runId, seq: String(line.seq) }}
+          to={space.logDetail(line.runId, line.seq).to}
+          params={space.logDetail(line.runId, line.seq).params as never}
           className={cn(
             'app-data hover:text-copper transition-colors inline-target',
             line.recomputedHash ? 'text-vermillion' : 'text-bone',
@@ -313,8 +315,8 @@ function Row({
       </span>
 
       <Link
-        to="/runs/$runId"
-        params={{ runId: line.runId }}
+        to={space.runDetail(line.runId).to}
+        params={space.runDetail(line.runId).params as never}
         className="app-data text-copper hover:text-copper-bright transition-colors truncate"
       >
         {line.runId.slice(0, 8)}
@@ -338,6 +340,7 @@ function Row({
    came out, how long it took, and what sat either side of it. All of that is
    fetched here rather than loaded for four thousand rows nobody expands. */
 function LineDetail({ line, lines, locale }: { line: LogLine; lines: LogLine[]; locale: string }) {
+  const space = useSpace()
   const [detail, setDetail] = useState<StepDetail | null>(null)
   const [node, setNode] = useState<DefNode | null>(null)
   const [elapsedMs, setElapsedMs] = useState<number | null>(null)
@@ -444,15 +447,15 @@ function LineDetail({ line, lines, locale }: { line: LogLine; lines: LogLine[]; 
 
       <p className="lg:col-span-2 flex flex-wrap gap-x-6 gap-y-2">
         <Link
-          to="/logs/$runId/$seq"
-          params={{ runId: line.runId, seq: String(line.seq) }}
+          to={space.logDetail(line.runId, line.seq).to}
+          params={space.logDetail(line.runId, line.seq).params as never}
           className="app-label text-copper hover:text-copper-bright transition-colors"
         >
           {m.logs_open_event()}
         </Link>
         <Link
-          to="/runs/$runId"
-          params={{ runId: line.runId }}
+          to={space.runDetail(line.runId).to}
+          params={space.runDetail(line.runId).params as never}
           className="app-label text-bone-dim hover:text-copper transition-colors"
         >
           {m.logs_open_run()}

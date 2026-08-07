@@ -6,6 +6,7 @@ import { Empty, Metric, PageHeader, Panel, Stamp } from '#/components/ui'
 import { getActivity, getOverview, listApprovals, listRuns, type Scope } from '#/lib/api/client'
 import type { Project } from '#/lib/api/types'
 import { count, money, waiting } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 
@@ -33,6 +34,7 @@ export function OverviewScreen({
   project: Project | null
 }) {
   const locale = getLocale()
+  const space = useSpace()
 
   return (
     <>
@@ -59,7 +61,8 @@ export function OverviewScreen({
           label={m.overview_runs24h()}
           value={count(stats.runs24h, locale)}
           explain={m.overview_explain_runs24h()}
-          to="/runs"
+          to={space.runs.to}
+          params={space.runs.params}
           search={{ range: '24h' }}
         />
         <Metric
@@ -67,7 +70,8 @@ export function OverviewScreen({
           value={count(stats.failures24h, locale)}
           tone={stats.failures24h > 0 ? 'bad' : 'default'}
           explain={m.overview_explain_failures24h()}
-          to="/runs"
+          to={space.runs.to}
+          params={space.runs.params}
           search={{ range: '24h', state: 'failed' }}
         />
         <Metric
@@ -75,27 +79,31 @@ export function OverviewScreen({
           value={count(stats.awaitingApproval, locale)}
           tone={stats.awaitingApproval > 0 ? 'copper' : 'default'}
           explain={m.overview_explain_awaiting()}
-          to="/approvals"
+          to={space.approvals.to}
+          params={space.approvals.params}
         />
         <Metric
           label={m.overview_verified()}
           value={count(stats.verified, locale)}
           tone="ok"
           explain={m.overview_explain_verified()}
-          to="/runs"
+          to={space.runs.to}
+          params={space.runs.params}
         />
         <Metric
           label={m.overview_divergences()}
           value={count(stats.divergences, locale)}
           tone={stats.divergences > 0 ? 'bad' : 'ok'}
           explain={m.overview_explain_divergences()}
-          to="/logs"
+          to={space.logs.to}
+          params={space.logs.params}
         />
         <Metric
           label={m.overview_spend()}
           value={money(stats.spendUsd30d, locale)}
           explain={m.overview_explain_spend()}
-          to="/usage"
+          to={space.usage.to}
+          params={space.usage.params}
         />
       </div>
 
@@ -126,8 +134,8 @@ export function OverviewScreen({
               {diverged.map((run) => (
                 <li key={run.id} className="border-b border-rule last:border-b-0">
                   <Link
-                    to="/runs/$runId"
-                    params={{ runId: run.id }}
+                    to={space.runDetail(run.id).to}
+                    params={space.runDetail(run.id).params as never}
                     className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-vermillion/8 transition-colors"
                   >
                     <span className="app-data text-vermillion">{run.id.slice(0, 8)}</span>
@@ -154,7 +162,11 @@ export function OverviewScreen({
           label={m.nav_approvals()}
           meta={count(approvals.length, locale)}
           actions={
-            <Link to="/approvals" className="app-label text-copper hover:text-copper-bright">
+            <Link
+              to={space.approvals.to}
+              params={space.approvals.params as never}
+              className="app-label text-copper hover:text-copper-bright"
+            >
               {m.approvals_open()}
             </Link>
           }
@@ -167,8 +179,8 @@ export function OverviewScreen({
               {approvals.slice(0, 6).map((a) => (
                 <li key={a.runId} className="border-b border-rule last:border-b-0">
                   <Link
-                    to="/runs/$runId"
-                    params={{ runId: a.runId }}
+                    to={space.runDetail(a.runId).to}
+                    params={space.runDetail(a.runId).params as never}
                     className="flex items-baseline gap-3 px-4 py-3 hover:bg-copper/5 transition-colors"
                   >
                     <span className="app-data text-copper shrink-0">
@@ -192,7 +204,11 @@ export function OverviewScreen({
       <section>
         <div className="flex items-baseline justify-between gap-4 pb-3 border-b border-copper-deep mb-1">
           <h2 className="app-label text-bone-faint">{m.overview_recent()}</h2>
-          <Link to="/runs" className="app-label text-copper hover:text-copper-bright">
+          <Link
+            to={space.runs.to}
+            params={space.runs.params as never}
+            className="app-label text-copper hover:text-copper-bright"
+          >
             {m.overview_recent_all()}
           </Link>
         </div>

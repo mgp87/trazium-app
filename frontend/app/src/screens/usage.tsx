@@ -7,6 +7,7 @@ import { getUsage, type Scope } from '#/lib/api/client'
 import type { UsageRange, UsageReport, UsageSlice } from '#/lib/api/types'
 import { downloadCsv, downloadJson, exportName } from '#/lib/export'
 import { count, duration, money } from '#/lib/format'
+import { type Space, useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -14,11 +15,11 @@ import { getLocale } from '#/paraglide/runtime'
 const RANGES: UsageRange[] = ['24h', '7d', '30d']
 
 /* One bucket is one day, and the runs list filters on a date range, so the
-   link is that day's half-open window. */
-function dayLink(startIso: string) {
+   link is that day's half-open window — in whichever space the report renders. */
+function dayLink(space: Space, startIso: string) {
   const day = startIso.slice(0, 10)
   return {
-    to: '/runs',
+    ...space.runs,
     search: { range: 'custom' as const, from: day, to: day },
     linkLabel: m.usage_open_runs(),
   }
@@ -145,6 +146,7 @@ export function UsageScreen({
 /* ------------------------------------------------------------- executions */
 
 function Executions({ report }: { report: UsageReport }) {
+  const space = useSpace()
   const locale = getLocale()
   const labels = bucketLabels(report, locale)
 
@@ -167,7 +169,7 @@ function Executions({ report }: { report: UsageReport }) {
             ],
             /* Straight to the runs that made the column, over exactly this
                bucket's day — not "around then". */
-            ...dayLink(b.start),
+            ...dayLink(space, b.start),
           }))}
           summary={m.usage_chart_runs()}
           totalLabel={m.usage_runs()}
@@ -186,7 +188,7 @@ function Executions({ report }: { report: UsageReport }) {
                 { label: m.usage_p50(), value: duration(b.p50Ms, locale) },
                 { label: m.usage_runs(), value: count(b.runs, locale) },
               ],
-              ...dayLink(b.start),
+              ...dayLink(space, b.start),
             }))}
             summary={m.usage_chart_latency()}
             valueLabel={m.usage_p95()}
@@ -198,7 +200,7 @@ function Executions({ report }: { report: UsageReport }) {
             data={report.buckets.map((b, i) => ({
               label: labels[i],
               total: b.approvals,
-              ...dayLink(b.start),
+              ...dayLink(space, b.start),
             }))}
             summary={m.usage_chart_approvals()}
             totalLabel={m.usage_chart_approvals()}
@@ -238,6 +240,7 @@ function SliceTable({ slices }: { slices: UsageSlice[] }) {
 /* ------------------------------------------------------------------ spend */
 
 function Spend({ report }: { report: UsageReport }) {
+  const space = useSpace()
   const locale = getLocale()
   const labels = bucketLabels(report, locale)
 
@@ -256,7 +259,7 @@ function Spend({ report }: { report: UsageReport }) {
                 value: count(b.tokensIn + b.tokensOut, locale),
               },
             ],
-            ...dayLink(b.start),
+            ...dayLink(space, b.start),
           }))}
           summary={m.usage_chart_spend()}
           valueLabel={m.usage_cost()}

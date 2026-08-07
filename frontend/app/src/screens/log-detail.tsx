@@ -7,6 +7,7 @@ import { Hash, PageHeader, Panel, StateStamp } from '#/components/ui'
 import { getDefinition, getRun, getStepDetail, listLogs, NotFoundError } from '#/lib/api/client'
 import type { LogLine } from '#/lib/api/types'
 import { absolute, bytes, duration } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -55,6 +56,7 @@ export function LogDetailScreen({
   detail,
   neighbours,
 }: Awaited<ReturnType<typeof loadLogDetail>>) {
+  const space = useSpace()
   const locale = getLocale()
   const spec = node ? SPEC.get(node.kind) : undefined
   const diverged = Boolean(line.recomputedHash)
@@ -72,14 +74,15 @@ export function LogDetailScreen({
         actions={
           <>
             <Link
-              to="/runs/$runId"
-              params={{ runId: run.id }}
+              to={space.runDetail(run.id).to}
+              params={space.runDetail(run.id).params as never}
               className="app-label text-copper hover:text-copper-bright transition-colors"
             >
               {m.logs_open_run()}
             </Link>
             <Link
-              to="/logs"
+              to={space.logs.to}
+              params={space.logs.params as never}
               className="app-label text-bone-dim hover:text-copper transition-colors"
             >
               {m.logs_title()}
@@ -99,8 +102,8 @@ export function LogDetailScreen({
       <dl className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-6 gap-y-8 border-y border-rule py-6 mb-10">
         <Fact label={m.common_workflow()}>
           <Link
-            to="/workflows/$slug"
-            params={{ slug: line.workflow }}
+            to={space.workflow(line.workflow).to}
+            params={space.workflow(line.workflow).params as never}
             className="text-copper hover:text-copper-bright transition-colors"
           >
             {line.workflowName}
@@ -109,8 +112,8 @@ export function LogDetailScreen({
         <Fact label={m.common_environment()}>{line.env}</Fact>
         <Fact label={m.common_run()}>
           <Link
-            to="/runs/$runId"
-            params={{ runId: run.id }}
+            to={space.runDetail(run.id).to}
+            params={space.runDetail(run.id).params as never}
             className="text-copper hover:text-copper-bright transition-colors"
           >
             {run.id.slice(0, 8)}
@@ -195,8 +198,8 @@ export function LogDetailScreen({
             {detail.events.map((event) => (
               <li key={event.seq} className="border-b border-rule">
                 <Link
-                  to="/logs/$runId/$seq"
-                  params={{ runId: run.id, seq: String(event.seq) }}
+                  to={space.logDetail(run.id, event.seq).to}
+                  params={space.logDetail(run.id, event.seq).params as never}
                   className={cn(
                     'flex flex-wrap items-baseline gap-x-4 gap-y-1 px-1 py-3 transition-colors hover:bg-copper/5',
                     event.seq === line.seq && 'bg-copper/8',
@@ -279,6 +282,7 @@ function Neighbour({
   side: 'previous' | 'next'
   locale: string
 }) {
+  const space = useSpace()
   if (!line) {
     return (
       <div className={cn('min-w-0', side === 'next' && 'sm:text-right')}>
@@ -290,8 +294,8 @@ function Neighbour({
 
   return (
     <Link
-      to="/logs/$runId/$seq"
-      params={{ runId, seq: String(line.seq) }}
+      to={space.logDetail(runId, line.seq).to}
+      params={space.logDetail(runId, line.seq).params as never}
       className={cn(
         'min-w-0 block border border-rule px-4 py-3 transition-colors hover:border-copper hover:bg-copper/5',
         side === 'next' && 'sm:text-right',

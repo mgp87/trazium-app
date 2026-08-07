@@ -23,6 +23,7 @@ import {
   setScheduleEnabled,
 } from '#/lib/api/client'
 import { relative } from '#/lib/format'
+import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -45,6 +46,7 @@ export function SchedulesScreen({
   workflows,
   environments,
 }: Awaited<ReturnType<typeof loadSchedules>>) {
+  const space = useSpace()
   const router = useRouter()
   const locale = getLocale()
   const [newOpen, setNewOpen] = useState(false)
@@ -85,8 +87,8 @@ export function SchedulesScreen({
               >
                 <Td className="p-0 whitespace-normal max-w-[300px]">
                   <Link
-                    to="/workflows/$slug"
-                    params={{ slug: schedule.workflow }}
+                    to={space.workflow(schedule.workflow).to}
+                    params={space.workflow(schedule.workflow).params as never}
                     className="block px-4 py-3"
                   >
                     <span className="text-copper">{schedule.workflowName}</span>

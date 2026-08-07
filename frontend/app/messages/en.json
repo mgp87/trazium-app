@@ -588,7 +588,7 @@
   "sched_title": "Schedules",
   "scope_all": "All projects",
   "scope_all_meta": "Everything this organisation runs",
-  "scope_hint": "Changes what every list in the app shows — runs, logs, schedules and the overview figures.",
+  "scope_hint": "Takes you into the project’s own space — same page, that project’s record. Links there carry the project with them.",
   "scope_manage": "Manage projects",
   "scope_ribbon_clear": "Show whole organisation",
   "secrets_empty": "No secrets stored.",

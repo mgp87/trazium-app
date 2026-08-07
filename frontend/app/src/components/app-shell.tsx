@@ -197,6 +197,14 @@ export function AppShell({
     activeRef.current?.scrollIntoView({ inline: 'center', block: 'nearest' })
   }, [pathname])
 
+  /* The scope used to be a cookie. One line retires it for anyone who still
+     carries it — old scoped sessions simply land on the org views, which are
+     valid, so there is nothing to redirect. */
+  useEffect(() => {
+    // biome-ignore lint/suspicious/noDocumentCookie: a one-line expiry of the retired cookie; cookieStore is Chromium-only
+    document.cookie = 'trz_scope=; path=/; max-age=0; samesite=lax'
+  }, [])
+
   const isActive = (item: NavItem) => {
     const here = pathname.replace(/^\/(es)(?=\/|$)/, '') || '/'
     return item.exact ? here === item.href : here.startsWith(item.href)

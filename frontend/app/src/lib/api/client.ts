@@ -18,7 +18,6 @@ import {
   verifyResultSchema,
   workflowRefSchema,
 } from '../schema'
-import { getProjectScope } from '../scope'
 import * as fx from './fixtures'
 import type {
   AlertChannel,
@@ -118,32 +117,16 @@ export const listEnvironments = (): Promise<EnvironmentDef[]> =>
 export const listRefs = (slug: string): Promise<WorkflowRef[]> =>
   checked(`GET /v1/workflows/${slug}/refs`, z.array(workflowRefSchema), fx.refsFor(slug))
 
-/* The scoped slugs, or null for "everything". One helper, so no screen can
-   accidentally answer a scoped question with an org-wide list. */
-function scopedSlugs(): Set<string> | null {
-  const id = getProjectScope()
-  if (!id) return null
-  const project = fx.PROJECTS.find((p) => p.id === id)
-  return new Set(project?.workflows ?? [])
-}
-
-/** True when a workflow slug is inside the current scope. */
-export function inScope(slug: string): boolean {
-  const slugs = scopedSlugs()
-  return slugs === null || slugs.has(slug)
-}
-
 /**
  * The scope of one request. A project narrows every list to its workflows;
- * `null` is the whole organisation. `undefined` falls back to the legacy
- * cookie — transitional, until the URL is the only source of scope.
+ * `null` — or nothing — is the whole organisation. The URL decides: project
+ * routes pass their layout's project, org routes pass nothing.
  */
 export type Scope = Project | null | undefined
 
 /** The membership predicate for a scope, in the shape the fixtures take. */
 function inScopeOf(scope: Scope): (slug: string) => boolean {
-  if (scope === undefined) return inScope
-  if (scope === null) return () => true
+  if (!scope) return () => true
   const slugs = new Set(scope.workflows)
   return (slug) => slugs.has(slug)
 }

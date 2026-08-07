@@ -13,7 +13,6 @@ import {
 } from '#/lib/api/client'
 import type { Member, Project, Role } from '#/lib/api/types'
 import { count, relative } from '#/lib/format'
-import { setProjectScope } from '#/lib/scope'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -99,19 +98,16 @@ function Projects() {
                     {m.projects_assign()}
                   </Btn>
                   {/* The missing verb on this page. Edit and Assign manage a
-                      project; this one enters it — scope set, overview open,
-                      every list narrowed until the ribbon clears it. */}
-                  <Btn
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setProjectScope(project.id)
-                      void router.navigate({ to: '/' })
-                    }}
+                      project; this one enters it — a real link into the
+                      project's own URL space, so it can be shared. */}
+                  <Link
+                    to="/projects/$projectSlug"
+                    params={{ projectSlug: project.slug }}
+                    className="app-label inline-flex items-center gap-2 border border-rule px-3 py-1.5 text-bone hover:text-copper hover:border-copper transition-colors duration-150"
                   >
                     {m.projects_open()}
                     <ArrowRight className="size-3.5" />
-                  </Btn>
+                  </Link>
                 </>
               }
               bodyClassName="p-0"

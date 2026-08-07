@@ -25,9 +25,7 @@ const TWIN_TAILS = new Set([
 /** The current logical page: 'runs', 'usage', … or '' for the overview. */
 function logicalTail(pathname: string, projectSlug: string | null): string {
   const here = pathname.replace(/^\/(es)(?=\/|$)/, '') || '/'
-  const rest = projectSlug
-    ? here.replace(new RegExp(`^/projects/${projectSlug}`), '')
-    : here
+  const rest = projectSlug ? here.replace(new RegExp(`^/projects/${projectSlug}`), '') : here
   const first = rest.split('/').filter(Boolean)[0] ?? ''
   return TWIN_TAILS.has(first) ? first : ''
 }

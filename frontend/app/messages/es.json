@@ -588,7 +588,7 @@
   "sched_title": "Programaciones",
   "scope_all": "Todos los proyectos",
   "scope_all_meta": "Todo lo que ejecuta esta organización",
-  "scope_hint": "Cambia lo que muestra cada lista de la aplicación: ejecuciones, registros, programaciones y las cifras del resumen.",
+  "scope_hint": "Te lleva al espacio del proyecto: la misma página, el registro de ese proyecto. Los enlaces de allí llevan el proyecto consigo.",
   "scope_manage": "Gestionar proyectos",
   "scope_ribbon_clear": "Ver toda la organización",
   "secrets_empty": "No hay secretos guardados.",

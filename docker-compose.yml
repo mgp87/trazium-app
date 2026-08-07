@@ -1,0 +1,145 @@
+# Trazium — local dev stack.
+#
+#   docker compose up -d          # everything
+#   docker compose up -d db       # just the database
+#
+# What runs where:
+#   db       Postgres 16 with the full schema — backend/migrations/*.sql are
+#            applied by initdb on first boot of an empty volume, in filename
+#            order (the same files `sqlx migrate run` will own once crates/api
+#            is real). Wipe and re-migrate: docker compose down -v && up -d
+#   adminer  http://localhost:8081  (server: db · user: trazium · db: trazium)
+#   minio    S3-compatible payload store, http://localhost:9101 (console),
+#            bucket `trazium-payloads` created on boot. Stands in for R2; the
+#            PayloadStore trait's S3 implementation points here in dev.
+#   app      http://localhost:3000  — the application (TanStack Start, HMR).
+#            Runs on fixtures; no backend needed yet.
+#   landing  http://localhost:4321  — trazium.ai (Astro dev).
+#   docs     http://localhost:4322  — trazium.dev (Astro dev).
+#
+# The Rust backend is a cargo scaffold (hello world) — there is nothing to run
+# yet. When crates/api exists, uncomment `backend` below; the DATABASE_URL it
+# needs is already the one printed here.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: trazium
+      POSTGRES_PASSWORD: trazium
+      POSTGRES_DB: trazium
+      # App-role connection string (append-only on events, RLS-forced):
+      #   postgres://trazium_app:trazium_app@localhost:5432/trazium
+      # Migration/owner connection string:
+      #   postgres://trazium:trazium@localhost:5432/trazium
+    ports:
+      - '5432:5432'
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U trazium -d trazium']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  adminer:
+    image: adminer:latest
+    ports:
+      - '8081:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ':9001'
+    environment:
+      MINIO_ROOT_USER: trazium
+      MINIO_ROOT_PASSWORD: trazium-dev
+    ports:
+      # host 9100/9101: 9000/9001 collide with other local stacks often enough
+      - '9100:9000'
+      - '9101:9001'
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 trazium trazium-dev &&
+      mc mb --ignore-existing local/trazium-payloads &&
+      echo 'bucket ready'
+      "
+
+  app:
+    image: oven/bun:1
+    working_dir: /repo/frontend/app
+    # tty keeps interactive-looking output; --host exposes vite beyond the
+    # container.
+    tty: true
+    command: sh -c "bun install --frozen-lockfile && bun run dev --host 0.0.0.0"
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./:/repo
+      - app_modules:/repo/frontend/app/node_modules
+    environment:
+      # Not read yet — the app runs on fixtures. Here so the seam's future
+      # fetch layer finds it without a compose change.
+      VITE_API_URL: http://localhost:8080/v1
+
+  landing:
+    image: oven/bun:1
+    working_dir: /repo/frontend/landing
+    # Astro 7 backgrounds its dev server when it thinks it is non-interactive;
+    # a daemonising PID 1 kills the container. tty keeps it in the foreground.
+    tty: true
+    command: sh -c "bun install --frozen-lockfile && bun run dev --host 0.0.0.0 --port 4321"
+    ports:
+      - '4321:4321'
+    volumes:
+      - ./:/repo
+      - landing_modules:/repo/frontend/landing/node_modules
+
+  docs:
+    image: oven/bun:1
+    working_dir: /repo/frontend/docs-web
+    tty: true
+    command: sh -c "bun install --frozen-lockfile && bun run dev --host 0.0.0.0 --port 4322"
+    ports:
+      - '4322:4322'
+    volumes:
+      - ./:/repo
+      - docs_modules:/repo/frontend/docs-web/node_modules
+
+  # backend:
+  #   build: ./backend
+  #   command: cargo run -p api
+  #   environment:
+  #     DATABASE_URL: postgres://trazium_app:trazium_app@db:5432/trazium
+  #     PAYLOAD_STORE_URL: http://minio:9000
+  #     PAYLOAD_STORE_BUCKET: trazium-payloads
+  #     PAYLOAD_STORE_ACCESS_KEY: trazium
+  #     PAYLOAD_STORE_SECRET_KEY: trazium-dev
+  #   ports:
+  #     - '8080:8080'
+  #   depends_on:
+  #     db:
+  #       condition: service_healthy
+
+volumes:
+  dbdata:
+  miniodata:
+  app_modules:
+  landing_modules:
+  docs_modules:

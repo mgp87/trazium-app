@@ -1,4 +1,4 @@
-import { Link, useRouter, useRouterState } from '@tanstack/react-router'
+import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import {
   ArrowLeft,
   BarChart3,
@@ -21,7 +21,6 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
 import type { AlertEvent, Org, Project, Viewer } from '#/lib/api/types'
-import { setProjectScope, useProjectScope } from '#/lib/scope'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale, locales, setLocale } from '#/paraglide/runtime'
@@ -43,47 +42,77 @@ function Mark({ className }: { className?: string }) {
   )
 }
 
-type NavItem = { to: string; label: () => string; icon: typeof Gauge }
+type NavItem = {
+  to: string
+  /** Path params for `to`, and the resolved pathname for active-matching. */
+  params?: Record<string, string>
+  href: string
+  /** Active on exact match only — index pages, whose path prefixes everything. */
+  exact?: boolean
+  label: () => string
+  icon: typeof Gauge
+}
 type NavSection = { key: string; heading: () => string; items: NavItem[]; tone?: 'project' }
+
+const org = (to: string, label: () => string, icon: typeof Gauge, exact = false): NavItem => ({
+  to,
+  href: to,
+  exact,
+  label,
+  icon,
+})
 
 /* The project's own objects — everything whose list narrows to one project.
    Selecting a project moves these under its name; there is no organisation
    copy of the same links left behind to wonder about. */
-const PROJECT_ITEMS: NavItem[] = [
-  { to: '/', label: m.nav_overview, icon: Gauge },
-  { to: '/runs', label: m.nav_runs, icon: ScrollText },
-  { to: '/logs', label: m.nav_logs, icon: Logs },
-  { to: '/usage', label: m.nav_usage, icon: BarChart3 },
-  { to: '/approvals', label: m.nav_approvals, icon: ListChecks },
-  { to: '/alerts', label: m.nav_alerts, icon: Bell },
-  { to: '/workflows', label: m.nav_workflows, icon: FileCode2 },
-  { to: '/schedules', label: m.nav_schedules, icon: CalendarClock },
+const PAGES: { tail: string; label: () => string; icon: typeof Gauge }[] = [
+  { tail: '', label: m.nav_overview, icon: Gauge },
+  { tail: '/runs', label: m.nav_runs, icon: ScrollText },
+  { tail: '/logs', label: m.nav_logs, icon: Logs },
+  { tail: '/usage', label: m.nav_usage, icon: BarChart3 },
+  { tail: '/approvals', label: m.nav_approvals, icon: ListChecks },
+  { tail: '/alerts', label: m.nav_alerts, icon: Bell },
+  { tail: '/workflows', label: m.nav_workflows, icon: FileCode2 },
+  { tail: '/schedules', label: m.nav_schedules, icon: CalendarClock },
 ]
 
 const GOVERN_ITEMS: NavItem[] = [
-  { to: '/admin', label: m.nav_setup, icon: ShieldHalf },
-  { to: '/secrets', label: m.nav_secrets, icon: ShieldCheck },
-  { to: '/members', label: m.nav_members, icon: Users },
-  { to: '/tokens', label: m.nav_tokens, icon: KeyRound },
-  { to: '/limits', label: m.nav_limits, icon: SlidersHorizontal },
+  org('/admin', m.nav_setup, ShieldHalf),
+  org('/secrets', m.nav_secrets, ShieldCheck),
+  org('/members', m.nav_members, Users),
+  org('/tokens', m.nav_tokens, KeyRound),
+  org('/limits', m.nav_limits, SlidersHorizontal),
 ]
 
-/* Two menus, one truth. Without a project the sidebar reads as the
-   organisation: operate across everything, define, govern. With one, the top
-   section carries the project's name and its objects, and what remains below
-   is only what a project cannot own. Same routes either way — the scope
-   cookie decides what the lists hold, the menu says where you stand. */
+/* Two menus, one truth — and now one URL space each. Without a project the
+   sidebar reads as the organisation. With one, the top section carries the
+   project's name and links into /projects/$slug/…; what remains below is only
+   what a project cannot own. The URL is the scope; the menu says where you
+   stand. */
 function navSections(project: Project | null): NavSection[] {
+  /* `/projects` is exact-match: inside /projects/hiring/… the org "Projects"
+     item must not light up — the project section already carries the state. */
+  const projectsItem = org('/projects', m.nav_projects, FolderKanban, true)
+
   if (project) {
     return [
-      { key: 'project', heading: () => project.name, items: PROJECT_ITEMS, tone: 'project' },
+      {
+        key: 'project',
+        heading: () => project.name,
+        tone: 'project',
+        items: PAGES.map((p) => ({
+          to: `/projects/$projectSlug${p.tail}`,
+          params: { projectSlug: project.slug },
+          href: `/projects/${project.slug}${p.tail}`,
+          exact: p.tail === '',
+          label: p.label,
+          icon: p.icon,
+        })),
+      },
       {
         key: 'org',
         heading: m.nav_section_organisation,
-        items: [
-          { to: '/projects', label: m.nav_projects, icon: FolderKanban },
-          { to: '/environments', label: m.nav_environments, icon: GitBranch },
-        ],
+        items: [projectsItem, org('/environments', m.nav_environments, GitBranch)],
       },
       { key: 'govern', heading: m.nav_section_govern, items: GOVERN_ITEMS },
     ]
@@ -92,16 +121,22 @@ function navSections(project: Project | null): NavSection[] {
     {
       key: 'operate',
       heading: m.nav_section_operate,
-      items: PROJECT_ITEMS.slice(0, 6),
+      items: PAGES.slice(0, 6).map((p) => ({
+        to: p.tail || '/',
+        href: p.tail || '/',
+        exact: p.tail === '',
+        label: p.label,
+        icon: p.icon,
+      })),
     },
     {
       key: 'define',
       heading: m.nav_section_define,
       items: [
-        { to: '/workflows', label: m.nav_workflows, icon: FileCode2 },
-        { to: '/projects', label: m.nav_projects, icon: FolderKanban },
-        { to: '/schedules', label: m.nav_schedules, icon: CalendarClock },
-        { to: '/environments', label: m.nav_environments, icon: GitBranch },
+        org('/workflows', m.nav_workflows, FileCode2),
+        projectsItem,
+        org('/schedules', m.nav_schedules, CalendarClock),
+        org('/environments', m.nav_environments, GitBranch),
       ],
     },
     { key: 'govern', heading: m.nav_section_govern, items: GOVERN_ITEMS },
@@ -112,7 +147,6 @@ function navSections(project: Project | null): NavSection[] {
    named next to the content. On md+ the sidebar's project section already
    says it, and saying it twice is noise. */
 function ScopeRibbon({ project }: { project: Project | null }) {
-  const router = useRouter()
   if (!project) return null
 
   return (
@@ -121,17 +155,13 @@ function ScopeRibbon({ project }: { project: Project | null }) {
         <FolderKanban className="size-3.5 shrink-0" strokeWidth={1.7} />
         <span className="truncate">{project.name}</span>
       </span>
-      <button
-        type="button"
-        onClick={() => {
-          setProjectScope(null)
-          void router.invalidate()
-        }}
+      <Link
+        to="/"
         className="app-label inline-flex items-center gap-1.5 text-bone-dim hover:text-copper transition-colors ml-auto shrink-0"
       >
         <X className="size-3" />
         {m.scope_ribbon_clear()}
-      </button>
+      </Link>
     </p>
   )
 }
@@ -151,20 +181,12 @@ export function AppShell({
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const locale = getLocale()
-  const router = useRouter()
 
-  const scope = useProjectScope()
-  const project = projects.find((p) => p.id === scope) ?? null
+  /* The URL is the scope: inside /projects/$projectSlug the shell shows that
+     project's menu, and nothing else has to be remembered anywhere. */
+  const { projectSlug } = useParams({ strict: false }) as { projectSlug?: string }
+  const project = projects.find((p) => p.slug === projectSlug) ?? null
   const sections = navSections(project)
-
-  const enterProject = (id: string) => {
-    setProjectScope(id)
-    void router.navigate({ to: '/' })
-  }
-  const leaveProject = () => {
-    setProjectScope(null)
-    void router.invalidate()
-  }
 
   /* The mobile scroller is ~700px of destinations in a 336px strip, so the
      active item can sit off-screen and the operator cannot see where they
@@ -175,9 +197,9 @@ export function AppShell({
     activeRef.current?.scrollIntoView({ inline: 'center', block: 'nearest' })
   }, [pathname])
 
-  const isActive = (to: string) => {
+  const isActive = (item: NavItem) => {
     const here = pathname.replace(/^\/(es)(?=\/|$)/, '') || '/'
-    return to === '/' ? here === '/' : here.startsWith(to)
+    return item.exact ? here === item.href : here.startsWith(item.href)
   }
 
   return (
@@ -193,21 +215,22 @@ export function AppShell({
 
         <nav className="flex-1 overflow-y-auto py-6" aria-label={m.nav_main()}>
           {/* No project chosen: the projects are the first thing the menu
-              offers, each one an entrance rather than a filter. */}
+              offers, each one an entrance rather than a filter — and a real
+              link now, so it can be opened in a tab or sent to a colleague. */}
           {!project && projects.length > 0 && (
             <div className="mb-7">
               <p className="app-label text-bone-faint px-5 pb-2.5">{m.nav_section_projects()}</p>
               <ul>
                 {projects.map((p) => (
                   <li key={p.id}>
-                    <button
-                      type="button"
-                      onClick={() => enterProject(p.id)}
-                      className="w-full text-left flex items-center gap-3 px-5 py-2.5 text-bone-dim hover:text-bone hover:bg-rule/40 transition-colors duration-150"
+                    <Link
+                      to="/projects/$projectSlug"
+                      params={{ projectSlug: p.slug }}
+                      className="flex items-center gap-3 px-5 py-2.5 text-bone-dim hover:text-bone hover:bg-rule/40 transition-colors duration-150"
                     >
                       <FolderKanban className="size-4 shrink-0" strokeWidth={1.6} />
                       <span className="truncate">{p.name}</span>
-                    </button>
+                    </Link>
                   </li>
                 ))}
                 <li>
@@ -242,14 +265,18 @@ export function AppShell({
               </p>
               <ul className={cn(section.tone === 'project' && 'border-l border-copper-deep ml-5')}>
                 {section.items.map((item) => {
-                  const active = isActive(item.to)
+                  const active = isActive(item)
                   const Icon = item.icon
                   const inset = section.tone === 'project'
                   return (
-                    <li key={item.to}>
+                    <li key={item.href}>
                       <Link
                         to={item.to}
-                        aria-current={active ? 'page' : undefined}
+                        params={item.params as never}
+                        /* Link computes its own aria-current with fuzzy
+                           matching; align it with ours or the index items
+                           read as active for the whole subtree. */
+                        activeOptions={{ exact: item.exact ?? false }}
                         className={cn(
                           'relative flex items-center gap-3 py-2.5 transition-colors duration-150',
                           inset ? 'px-4' : 'px-5',
@@ -272,14 +299,13 @@ export function AppShell({
                 })}
                 {section.tone === 'project' && (
                   <li>
-                    <button
-                      type="button"
-                      onClick={leaveProject}
-                      className="w-full text-left flex items-center gap-3 px-4 py-2.5 text-bone-faint hover:text-bone hover:bg-rule/40 transition-colors duration-150"
+                    <Link
+                      to="/"
+                      className="flex items-center gap-3 px-4 py-2.5 text-bone-faint hover:text-bone hover:bg-rule/40 transition-colors duration-150"
                     >
                       <ArrowLeft className="size-4 shrink-0" strokeWidth={1.6} />
                       <span>{m.scope_all()}</span>
-                    </button>
+                    </Link>
                   </li>
                 )}
               </ul>
@@ -340,16 +366,17 @@ export function AppShell({
             .flatMap((s) => s.items)
             .map((item) => (
               <Link
-                key={item.to}
+                key={item.href}
                 to={item.to}
-                ref={isActive(item.to) ? activeRef : undefined}
-                aria-current={isActive(item.to) ? 'page' : undefined}
+                params={item.params as never}
+                ref={isActive(item) ? activeRef : undefined}
+                activeOptions={{ exact: item.exact ?? false }}
                 className={cn(
                   'app-label relative whitespace-nowrap px-3 py-2 min-h-11 flex items-center transition-colors',
-                  isActive(item.to) ? 'text-copper' : 'text-bone-dim',
+                  isActive(item) ? 'text-copper' : 'text-bone-dim',
                 )}
               >
-                {isActive(item.to) && (
+                {isActive(item) && (
                   <span
                     className="absolute inset-x-0 bottom-0 h-0.5 bg-copper"
                     aria-hidden="true"

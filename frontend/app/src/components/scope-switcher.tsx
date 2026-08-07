@@ -1,27 +1,43 @@
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { Check, ChevronDown, FolderKanban } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Project } from '#/lib/api/types'
-import { getProjectScope, setProjectScope, subscribeProjectScope } from '#/lib/scope'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 
-/* Which project the whole app is looking at.
+/* Which project the whole app is looking at — read from the URL, because the
+   URL is the scope. Switching does not flip a filter: it navigates to the
+   same logical page inside the chosen project's space, so the address bar,
+   the menu and the lists can never disagree. */
 
-   Every list downstream reads the same value, so this is the one control that
-   changes what "all runs" means. "All projects" is first and is the default:
-   an operator who has not chosen a scope should see their organisation, not an
-   arbitrary project. */
+/** The page tails that exist in both spaces. Anything deeper — a run id, a
+    workflow slug — belongs to one project's record and maps to the overview. */
+const TWIN_TAILS = new Set([
+  'runs',
+  'logs',
+  'usage',
+  'approvals',
+  'alerts',
+  'workflows',
+  'schedules',
+])
+
+/** The current logical page: 'runs', 'usage', … or '' for the overview. */
+function logicalTail(pathname: string, projectSlug: string | null): string {
+  const here = pathname.replace(/^\/(es)(?=\/|$)/, '') || '/'
+  const rest = projectSlug
+    ? here.replace(new RegExp(`^/projects/${projectSlug}`), '')
+    : here
+  const first = rest.split('/').filter(Boolean)[0] ?? ''
+  return TWIN_TAILS.has(first) ? first : ''
+}
+
 export function ScopeSwitcher({ projects }: { projects: Project[] }) {
-  const router = useRouter()
+  const navigate = useNavigate()
+  const pathname = useLocation({ select: (l) => l.pathname })
+  const { projectSlug } = useParams({ strict: false }) as { projectSlug?: string }
   const [open, setOpen] = useState(false)
-  const [scope, setScope] = useState<string | null>(getProjectScope())
   const wrapper = useRef<HTMLDivElement>(null)
-
-  /* No restore step: the scope is a cookie, so the server already rendered
-     the scoped page and `getProjectScope()` read the same value during the
-     first client render. The subscription only tracks changes made after. */
-  useEffect(() => subscribeProjectScope(() => setScope(getProjectScope())), [])
 
   useEffect(() => {
     if (!open) return
@@ -37,12 +53,19 @@ export function ScopeSwitcher({ projects }: { projects: Project[] }) {
     }
   }, [open])
 
-  const current = projects.find((p) => p.id === scope)
+  const current = projects.find((p) => p.slug === projectSlug)
 
-  const choose = (id: string | null) => {
-    setProjectScope(id)
+  const choose = (target: Project | null) => {
     setOpen(false)
-    void router.invalidate()
+    const tail = logicalTail(pathname, projectSlug ?? null)
+    if (target) {
+      void navigate({
+        to: `/projects/$projectSlug${tail ? `/${tail}` : ''}`,
+        params: { projectSlug: target.slug },
+      } as never)
+    } else {
+      void navigate({ to: tail ? `/${tail}` : '/' } as never)
+    }
   }
 
   return (
@@ -75,7 +98,7 @@ export function ScopeSwitcher({ projects }: { projects: Project[] }) {
               <ScopeOption
                 label={m.scope_all()}
                 meta={m.scope_all_meta()}
-                active={!scope}
+                active={!current}
                 onClick={() => choose(null)}
               />
             </li>
@@ -86,8 +109,8 @@ export function ScopeSwitcher({ projects }: { projects: Project[] }) {
                   meta={m.projects_workflow_count({
                     count: String(project.workflows.length),
                   })}
-                  active={scope === project.id}
-                  onClick={() => choose(project.id)}
+                  active={current?.id === project.id}
+                  onClick={() => choose(project)}
                 />
               </li>
             ))}

@@ -18,12 +18,13 @@ import { Route as LimitsRouteImport } from './routes/limits'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as MembersRouteImport } from './routes/members'
 import { Route as ProfileRouteImport } from './routes/profile'
-import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as SchedulesRouteImport } from './routes/schedules'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as TokensRouteImport } from './routes/tokens'
 import { Route as UsageRouteImport } from './routes/usage'
+import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
+import { Route as ProjectsProjectSlugRouteImport } from './routes/projects.$projectSlug'
 import { Route as RunsIndexRouteImport } from './routes/runs.index'
 import { Route as RunsRunIdRouteImport } from './routes/runs.$runId'
 import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
@@ -32,6 +33,17 @@ import { Route as ApiAuthCallbackRouteImport } from './routes/api/auth/callback'
 import { Route as ApiAuthSignInRouteImport } from './routes/api/auth/sign-in'
 import { Route as ApiAuthSignUpRouteImport } from './routes/api/auth/sign-up'
 import { Route as LogsRunIdSeqRouteImport } from './routes/logs_.$runId.$seq'
+import { Route as ProjectsProjectSlugIndexRouteImport } from './routes/projects.$projectSlug.index'
+import { Route as ProjectsProjectSlugAlertsRouteImport } from './routes/projects.$projectSlug.alerts'
+import { Route as ProjectsProjectSlugApprovalsRouteImport } from './routes/projects.$projectSlug.approvals'
+import { Route as ProjectsProjectSlugLogsRouteImport } from './routes/projects.$projectSlug.logs'
+import { Route as ProjectsProjectSlugSchedulesRouteImport } from './routes/projects.$projectSlug.schedules'
+import { Route as ProjectsProjectSlugUsageRouteImport } from './routes/projects.$projectSlug.usage'
+import { Route as ProjectsProjectSlugRunsIndexRouteImport } from './routes/projects.$projectSlug.runs.index'
+import { Route as ProjectsProjectSlugRunsRunIdRouteImport } from './routes/projects.$projectSlug.runs.$runId'
+import { Route as ProjectsProjectSlugWorkflowsIndexRouteImport } from './routes/projects.$projectSlug.workflows.index'
+import { Route as ProjectsProjectSlugWorkflowsSlugRouteImport } from './routes/projects.$projectSlug.workflows.$slug'
+import { Route as ProjectsProjectSlugLogsRunIdSeqRouteImport } from './routes/projects.$projectSlug.logs_.$runId.$seq'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -78,11 +90,6 @@ const ProfileRoute = ProfileRouteImport.update({
   path: '/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ProjectsRoute = ProjectsRouteImport.update({
-  id: '/projects',
-  path: '/projects',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SchedulesRoute = SchedulesRouteImport.update({
   id: '/schedules',
   path: '/schedules',
@@ -106,6 +113,16 @@ const TokensRoute = TokensRouteImport.update({
 const UsageRoute = UsageRouteImport.update({
   id: '/usage',
   path: '/usage',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
+  id: '/projects/',
+  path: '/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsProjectSlugRoute = ProjectsProjectSlugRouteImport.update({
+  id: '/projects/$projectSlug',
+  path: '/projects/$projectSlug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RunsIndexRoute = RunsIndexRouteImport.update({
@@ -148,6 +165,71 @@ const LogsRunIdSeqRoute = LogsRunIdSeqRouteImport.update({
   path: '/logs/$runId/$seq',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProjectsProjectSlugIndexRoute =
+  ProjectsProjectSlugIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugAlertsRoute =
+  ProjectsProjectSlugAlertsRouteImport.update({
+    id: '/alerts',
+    path: '/alerts',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugApprovalsRoute =
+  ProjectsProjectSlugApprovalsRouteImport.update({
+    id: '/approvals',
+    path: '/approvals',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugLogsRoute = ProjectsProjectSlugLogsRouteImport.update({
+  id: '/logs',
+  path: '/logs',
+  getParentRoute: () => ProjectsProjectSlugRoute,
+} as any)
+const ProjectsProjectSlugSchedulesRoute =
+  ProjectsProjectSlugSchedulesRouteImport.update({
+    id: '/schedules',
+    path: '/schedules',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugUsageRoute =
+  ProjectsProjectSlugUsageRouteImport.update({
+    id: '/usage',
+    path: '/usage',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugRunsIndexRoute =
+  ProjectsProjectSlugRunsIndexRouteImport.update({
+    id: '/runs/',
+    path: '/runs/',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugRunsRunIdRoute =
+  ProjectsProjectSlugRunsRunIdRouteImport.update({
+    id: '/runs/$runId',
+    path: '/runs/$runId',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugWorkflowsIndexRoute =
+  ProjectsProjectSlugWorkflowsIndexRouteImport.update({
+    id: '/workflows/',
+    path: '/workflows/',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugWorkflowsSlugRoute =
+  ProjectsProjectSlugWorkflowsSlugRouteImport.update({
+    id: '/workflows/$slug',
+    path: '/workflows/$slug',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
+const ProjectsProjectSlugLogsRunIdSeqRoute =
+  ProjectsProjectSlugLogsRunIdSeqRouteImport.update({
+    id: '/logs_/$runId/$seq',
+    path: '/logs/$runId/$seq',
+    getParentRoute: () => ProjectsProjectSlugRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -159,20 +241,32 @@ export interface FileRoutesByFullPath {
   '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
   '/profile': typeof ProfileRoute
-  '/projects': typeof ProjectsRoute
   '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
+  '/projects/$projectSlug': typeof ProjectsProjectSlugRouteWithChildren
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/runs/': typeof RunsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
   '/logs/$runId/$seq': typeof LogsRunIdSeqRoute
+  '/projects/$projectSlug/alerts': typeof ProjectsProjectSlugAlertsRoute
+  '/projects/$projectSlug/approvals': typeof ProjectsProjectSlugApprovalsRoute
+  '/projects/$projectSlug/logs': typeof ProjectsProjectSlugLogsRoute
+  '/projects/$projectSlug/schedules': typeof ProjectsProjectSlugSchedulesRoute
+  '/projects/$projectSlug/usage': typeof ProjectsProjectSlugUsageRoute
+  '/projects/$projectSlug/': typeof ProjectsProjectSlugIndexRoute
+  '/projects/$projectSlug/runs/$runId': typeof ProjectsProjectSlugRunsRunIdRoute
+  '/projects/$projectSlug/workflows/$slug': typeof ProjectsProjectSlugWorkflowsSlugRoute
+  '/projects/$projectSlug/runs/': typeof ProjectsProjectSlugRunsIndexRoute
+  '/projects/$projectSlug/workflows/': typeof ProjectsProjectSlugWorkflowsIndexRoute
+  '/projects/$projectSlug/logs/$runId/$seq': typeof ProjectsProjectSlugLogsRunIdSeqRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -184,7 +278,6 @@ export interface FileRoutesByTo {
   '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
   '/profile': typeof ProfileRoute
-  '/projects': typeof ProjectsRoute
   '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
@@ -192,12 +285,24 @@ export interface FileRoutesByTo {
   '/usage': typeof UsageRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
+  '/projects': typeof ProjectsIndexRoute
   '/runs': typeof RunsIndexRoute
   '/workflows': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
   '/logs/$runId/$seq': typeof LogsRunIdSeqRoute
+  '/projects/$projectSlug/alerts': typeof ProjectsProjectSlugAlertsRoute
+  '/projects/$projectSlug/approvals': typeof ProjectsProjectSlugApprovalsRoute
+  '/projects/$projectSlug/logs': typeof ProjectsProjectSlugLogsRoute
+  '/projects/$projectSlug/schedules': typeof ProjectsProjectSlugSchedulesRoute
+  '/projects/$projectSlug/usage': typeof ProjectsProjectSlugUsageRoute
+  '/projects/$projectSlug': typeof ProjectsProjectSlugIndexRoute
+  '/projects/$projectSlug/runs/$runId': typeof ProjectsProjectSlugRunsRunIdRoute
+  '/projects/$projectSlug/workflows/$slug': typeof ProjectsProjectSlugWorkflowsSlugRoute
+  '/projects/$projectSlug/runs': typeof ProjectsProjectSlugRunsIndexRoute
+  '/projects/$projectSlug/workflows': typeof ProjectsProjectSlugWorkflowsIndexRoute
+  '/projects/$projectSlug/logs/$runId/$seq': typeof ProjectsProjectSlugLogsRunIdSeqRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -210,20 +315,32 @@ export interface FileRoutesById {
   '/logs': typeof LogsRoute
   '/members': typeof MembersRoute
   '/profile': typeof ProfileRoute
-  '/projects': typeof ProjectsRoute
   '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
+  '/projects/$projectSlug': typeof ProjectsProjectSlugRouteWithChildren
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
+  '/projects/': typeof ProjectsIndexRoute
   '/runs/': typeof RunsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
   '/logs_/$runId/$seq': typeof LogsRunIdSeqRoute
+  '/projects/$projectSlug/alerts': typeof ProjectsProjectSlugAlertsRoute
+  '/projects/$projectSlug/approvals': typeof ProjectsProjectSlugApprovalsRoute
+  '/projects/$projectSlug/logs': typeof ProjectsProjectSlugLogsRoute
+  '/projects/$projectSlug/schedules': typeof ProjectsProjectSlugSchedulesRoute
+  '/projects/$projectSlug/usage': typeof ProjectsProjectSlugUsageRoute
+  '/projects/$projectSlug/': typeof ProjectsProjectSlugIndexRoute
+  '/projects/$projectSlug/runs/$runId': typeof ProjectsProjectSlugRunsRunIdRoute
+  '/projects/$projectSlug/workflows/$slug': typeof ProjectsProjectSlugWorkflowsSlugRoute
+  '/projects/$projectSlug/runs/': typeof ProjectsProjectSlugRunsIndexRoute
+  '/projects/$projectSlug/workflows/': typeof ProjectsProjectSlugWorkflowsIndexRoute
+  '/projects/$projectSlug/logs_/$runId/$seq': typeof ProjectsProjectSlugLogsRunIdSeqRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -237,20 +354,32 @@ export interface FileRouteTypes {
     | '/logs'
     | '/members'
     | '/profile'
-    | '/projects'
     | '/schedules'
     | '/secrets'
     | '/signup'
     | '/tokens'
     | '/usage'
+    | '/projects/$projectSlug'
     | '/runs/$runId'
     | '/workflows/$slug'
+    | '/projects/'
     | '/runs/'
     | '/workflows/'
     | '/api/auth/callback'
     | '/api/auth/sign-in'
     | '/api/auth/sign-up'
     | '/logs/$runId/$seq'
+    | '/projects/$projectSlug/alerts'
+    | '/projects/$projectSlug/approvals'
+    | '/projects/$projectSlug/logs'
+    | '/projects/$projectSlug/schedules'
+    | '/projects/$projectSlug/usage'
+    | '/projects/$projectSlug/'
+    | '/projects/$projectSlug/runs/$runId'
+    | '/projects/$projectSlug/workflows/$slug'
+    | '/projects/$projectSlug/runs/'
+    | '/projects/$projectSlug/workflows/'
+    | '/projects/$projectSlug/logs/$runId/$seq'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -262,7 +391,6 @@ export interface FileRouteTypes {
     | '/logs'
     | '/members'
     | '/profile'
-    | '/projects'
     | '/schedules'
     | '/secrets'
     | '/signup'
@@ -270,12 +398,24 @@ export interface FileRouteTypes {
     | '/usage'
     | '/runs/$runId'
     | '/workflows/$slug'
+    | '/projects'
     | '/runs'
     | '/workflows'
     | '/api/auth/callback'
     | '/api/auth/sign-in'
     | '/api/auth/sign-up'
     | '/logs/$runId/$seq'
+    | '/projects/$projectSlug/alerts'
+    | '/projects/$projectSlug/approvals'
+    | '/projects/$projectSlug/logs'
+    | '/projects/$projectSlug/schedules'
+    | '/projects/$projectSlug/usage'
+    | '/projects/$projectSlug'
+    | '/projects/$projectSlug/runs/$runId'
+    | '/projects/$projectSlug/workflows/$slug'
+    | '/projects/$projectSlug/runs'
+    | '/projects/$projectSlug/workflows'
+    | '/projects/$projectSlug/logs/$runId/$seq'
   id:
     | '__root__'
     | '/'
@@ -287,20 +427,32 @@ export interface FileRouteTypes {
     | '/logs'
     | '/members'
     | '/profile'
-    | '/projects'
     | '/schedules'
     | '/secrets'
     | '/signup'
     | '/tokens'
     | '/usage'
+    | '/projects/$projectSlug'
     | '/runs/$runId'
     | '/workflows/$slug'
+    | '/projects/'
     | '/runs/'
     | '/workflows/'
     | '/api/auth/callback'
     | '/api/auth/sign-in'
     | '/api/auth/sign-up'
     | '/logs_/$runId/$seq'
+    | '/projects/$projectSlug/alerts'
+    | '/projects/$projectSlug/approvals'
+    | '/projects/$projectSlug/logs'
+    | '/projects/$projectSlug/schedules'
+    | '/projects/$projectSlug/usage'
+    | '/projects/$projectSlug/'
+    | '/projects/$projectSlug/runs/$runId'
+    | '/projects/$projectSlug/workflows/$slug'
+    | '/projects/$projectSlug/runs/'
+    | '/projects/$projectSlug/workflows/'
+    | '/projects/$projectSlug/logs_/$runId/$seq'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -313,14 +465,15 @@ export interface RootRouteChildren {
   LogsRoute: typeof LogsRoute
   MembersRoute: typeof MembersRoute
   ProfileRoute: typeof ProfileRoute
-  ProjectsRoute: typeof ProjectsRoute
   SchedulesRoute: typeof SchedulesRoute
   SecretsRoute: typeof SecretsRoute
   SignupRoute: typeof SignupRoute
   TokensRoute: typeof TokensRoute
   UsageRoute: typeof UsageRoute
+  ProjectsProjectSlugRoute: typeof ProjectsProjectSlugRouteWithChildren
   RunsRunIdRoute: typeof RunsRunIdRoute
   WorkflowsSlugRoute: typeof WorkflowsSlugRoute
+  ProjectsIndexRoute: typeof ProjectsIndexRoute
   RunsIndexRoute: typeof RunsIndexRoute
   WorkflowsIndexRoute: typeof WorkflowsIndexRoute
   ApiAuthCallbackRoute: typeof ApiAuthCallbackRoute
@@ -394,13 +547,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/projects': {
-      id: '/projects'
-      path: '/projects'
-      fullPath: '/projects'
-      preLoaderRoute: typeof ProjectsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/schedules': {
       id: '/schedules'
       path: '/schedules'
@@ -434,6 +580,20 @@ declare module '@tanstack/react-router' {
       path: '/usage'
       fullPath: '/usage'
       preLoaderRoute: typeof UsageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/': {
+      id: '/projects/'
+      path: '/projects'
+      fullPath: '/projects/'
+      preLoaderRoute: typeof ProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects/$projectSlug': {
+      id: '/projects/$projectSlug'
+      path: '/projects/$projectSlug'
+      fullPath: '/projects/$projectSlug'
+      preLoaderRoute: typeof ProjectsProjectSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/runs/': {
@@ -492,8 +652,117 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LogsRunIdSeqRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/projects/$projectSlug/': {
+      id: '/projects/$projectSlug/'
+      path: '/'
+      fullPath: '/projects/$projectSlug/'
+      preLoaderRoute: typeof ProjectsProjectSlugIndexRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/alerts': {
+      id: '/projects/$projectSlug/alerts'
+      path: '/alerts'
+      fullPath: '/projects/$projectSlug/alerts'
+      preLoaderRoute: typeof ProjectsProjectSlugAlertsRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/approvals': {
+      id: '/projects/$projectSlug/approvals'
+      path: '/approvals'
+      fullPath: '/projects/$projectSlug/approvals'
+      preLoaderRoute: typeof ProjectsProjectSlugApprovalsRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/logs': {
+      id: '/projects/$projectSlug/logs'
+      path: '/logs'
+      fullPath: '/projects/$projectSlug/logs'
+      preLoaderRoute: typeof ProjectsProjectSlugLogsRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/schedules': {
+      id: '/projects/$projectSlug/schedules'
+      path: '/schedules'
+      fullPath: '/projects/$projectSlug/schedules'
+      preLoaderRoute: typeof ProjectsProjectSlugSchedulesRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/usage': {
+      id: '/projects/$projectSlug/usage'
+      path: '/usage'
+      fullPath: '/projects/$projectSlug/usage'
+      preLoaderRoute: typeof ProjectsProjectSlugUsageRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/runs/': {
+      id: '/projects/$projectSlug/runs/'
+      path: '/runs'
+      fullPath: '/projects/$projectSlug/runs/'
+      preLoaderRoute: typeof ProjectsProjectSlugRunsIndexRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/runs/$runId': {
+      id: '/projects/$projectSlug/runs/$runId'
+      path: '/runs/$runId'
+      fullPath: '/projects/$projectSlug/runs/$runId'
+      preLoaderRoute: typeof ProjectsProjectSlugRunsRunIdRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/workflows/': {
+      id: '/projects/$projectSlug/workflows/'
+      path: '/workflows'
+      fullPath: '/projects/$projectSlug/workflows/'
+      preLoaderRoute: typeof ProjectsProjectSlugWorkflowsIndexRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/workflows/$slug': {
+      id: '/projects/$projectSlug/workflows/$slug'
+      path: '/workflows/$slug'
+      fullPath: '/projects/$projectSlug/workflows/$slug'
+      preLoaderRoute: typeof ProjectsProjectSlugWorkflowsSlugRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
+    '/projects/$projectSlug/logs_/$runId/$seq': {
+      id: '/projects/$projectSlug/logs_/$runId/$seq'
+      path: '/logs/$runId/$seq'
+      fullPath: '/projects/$projectSlug/logs/$runId/$seq'
+      preLoaderRoute: typeof ProjectsProjectSlugLogsRunIdSeqRouteImport
+      parentRoute: typeof ProjectsProjectSlugRoute
+    }
   }
 }
+
+interface ProjectsProjectSlugRouteChildren {
+  ProjectsProjectSlugAlertsRoute: typeof ProjectsProjectSlugAlertsRoute
+  ProjectsProjectSlugApprovalsRoute: typeof ProjectsProjectSlugApprovalsRoute
+  ProjectsProjectSlugLogsRoute: typeof ProjectsProjectSlugLogsRoute
+  ProjectsProjectSlugSchedulesRoute: typeof ProjectsProjectSlugSchedulesRoute
+  ProjectsProjectSlugUsageRoute: typeof ProjectsProjectSlugUsageRoute
+  ProjectsProjectSlugIndexRoute: typeof ProjectsProjectSlugIndexRoute
+  ProjectsProjectSlugRunsRunIdRoute: typeof ProjectsProjectSlugRunsRunIdRoute
+  ProjectsProjectSlugWorkflowsSlugRoute: typeof ProjectsProjectSlugWorkflowsSlugRoute
+  ProjectsProjectSlugRunsIndexRoute: typeof ProjectsProjectSlugRunsIndexRoute
+  ProjectsProjectSlugWorkflowsIndexRoute: typeof ProjectsProjectSlugWorkflowsIndexRoute
+  ProjectsProjectSlugLogsRunIdSeqRoute: typeof ProjectsProjectSlugLogsRunIdSeqRoute
+}
+
+const ProjectsProjectSlugRouteChildren: ProjectsProjectSlugRouteChildren = {
+  ProjectsProjectSlugAlertsRoute: ProjectsProjectSlugAlertsRoute,
+  ProjectsProjectSlugApprovalsRoute: ProjectsProjectSlugApprovalsRoute,
+  ProjectsProjectSlugLogsRoute: ProjectsProjectSlugLogsRoute,
+  ProjectsProjectSlugSchedulesRoute: ProjectsProjectSlugSchedulesRoute,
+  ProjectsProjectSlugUsageRoute: ProjectsProjectSlugUsageRoute,
+  ProjectsProjectSlugIndexRoute: ProjectsProjectSlugIndexRoute,
+  ProjectsProjectSlugRunsRunIdRoute: ProjectsProjectSlugRunsRunIdRoute,
+  ProjectsProjectSlugWorkflowsSlugRoute: ProjectsProjectSlugWorkflowsSlugRoute,
+  ProjectsProjectSlugRunsIndexRoute: ProjectsProjectSlugRunsIndexRoute,
+  ProjectsProjectSlugWorkflowsIndexRoute:
+    ProjectsProjectSlugWorkflowsIndexRoute,
+  ProjectsProjectSlugLogsRunIdSeqRoute: ProjectsProjectSlugLogsRunIdSeqRoute,
+}
+
+const ProjectsProjectSlugRouteWithChildren =
+  ProjectsProjectSlugRoute._addFileChildren(ProjectsProjectSlugRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -505,14 +774,15 @@ const rootRouteChildren: RootRouteChildren = {
   LogsRoute: LogsRoute,
   MembersRoute: MembersRoute,
   ProfileRoute: ProfileRoute,
-  ProjectsRoute: ProjectsRoute,
   SchedulesRoute: SchedulesRoute,
   SecretsRoute: SecretsRoute,
   SignupRoute: SignupRoute,
   TokensRoute: TokensRoute,
   UsageRoute: UsageRoute,
+  ProjectsProjectSlugRoute: ProjectsProjectSlugRouteWithChildren,
   RunsRunIdRoute: RunsRunIdRoute,
   WorkflowsSlugRoute: WorkflowsSlugRoute,
+  ProjectsIndexRoute: ProjectsIndexRoute,
   RunsIndexRoute: RunsIndexRoute,
   WorkflowsIndexRoute: WorkflowsIndexRoute,
   ApiAuthCallbackRoute: ApiAuthCallbackRoute,

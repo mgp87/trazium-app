@@ -48,7 +48,7 @@ const ROLE_LABEL: Record<Role, () => string> = {
   auditor: m.role_auditor,
 }
 
-export const Route = createFileRoute('/projects')({
+export const Route = createFileRoute('/projects/')({
   loader: async () => ({
     projects: await listProjects(),
     members: await listMembers(),

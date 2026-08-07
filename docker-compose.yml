@@ -12,7 +12,7 @@
 #   minio    S3-compatible payload store, http://localhost:9101 (console),
 #            bucket `trazium-payloads` created on boot. Stands in for R2; the
 #            PayloadStore trait's S3 implementation points here in dev.
-#   app      http://localhost:3000  — the application (TanStack Start, HMR).
+#   app      http://localhost:3001  — the application (TanStack Start, HMR).
 #            Runs on fixtures; no backend needed yet.
 #   landing  http://localhost:4321  — trazium.ai (Astro dev).
 #   docs     http://localhost:4322  — trazium.dev (Astro dev).
@@ -87,12 +87,17 @@ services:
     # tty keeps interactive-looking output; --host exposes vite beyond the
     # container.
     tty: true
+    restart: unless-stopped
     command: sh -c "bun install --frozen-lockfile && bun run dev --host 0.0.0.0"
     ports:
-      - '3000:3000'
+      # host 3001: 3000 is a common squat on dev machines
+      - '3001:3000'
     volumes:
       - ./:/repo
       - app_modules:/repo/frontend/app/node_modules
+      # Shared package cache: a registry hiccup on one service does not
+      # re-download the world on the next try.
+      - buncache:/root/.bun/install/cache
     environment:
       # Not read yet — the app runs on fixtures. Here so the seam's future
       # fetch layer finds it without a compose change.
@@ -104,23 +109,31 @@ services:
     # Astro 7 backgrounds its dev server when it thinks it is non-interactive;
     # a daemonising PID 1 kills the container. tty keeps it in the foreground.
     tty: true
+    restart: unless-stopped
     command: sh -c "bun install --frozen-lockfile && bun run dev --host 0.0.0.0 --port 4321"
     ports:
       - '4321:4321'
     volumes:
       - ./:/repo
       - landing_modules:/repo/frontend/landing/node_modules
+      # Shared package cache: a registry hiccup on one service does not
+      # re-download the world on the next try.
+      - buncache:/root/.bun/install/cache
 
   docs:
     image: oven/bun:1
     working_dir: /repo/frontend/docs-web
     tty: true
+    restart: unless-stopped
     command: sh -c "bun install --frozen-lockfile && bun run dev --host 0.0.0.0 --port 4322"
     ports:
       - '4322:4322'
     volumes:
       - ./:/repo
       - docs_modules:/repo/frontend/docs-web/node_modules
+      # Shared package cache: a registry hiccup on one service does not
+      # re-download the world on the next try.
+      - buncache:/root/.bun/install/cache
 
   # backend:
   #   build: ./backend
@@ -138,6 +151,7 @@ services:
   #       condition: service_healthy
 
 volumes:
+  buncache:
   dbdata:
   miniodata:
   app_modules:

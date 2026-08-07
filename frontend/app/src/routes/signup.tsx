@@ -1,5 +1,5 @@
-import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
 import { Btn } from '#/components/ui'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -25,15 +25,14 @@ function SignUp() {
     const payload = encodeURIComponent(
       JSON.stringify({ version: TERMS_VERSION, at: new Date().toISOString() }),
     )
+    // biome-ignore lint/suspicious/noDocumentCookie: cookieStore is Chromium-only; this is a 30-minute client gate, not the record
     document.cookie = `trz_terms=${payload}; path=/; max-age=1800; samesite=lax`
     window.location.href = '/api/auth/sign-up'
   }
 
   return (
     <div className="max-w-xl mx-auto py-10 md:py-16">
-      <p className="app-label text-copper pb-4 border-b border-copper-deep">
-        {m.signup_eyebrow()}
-      </p>
+      <p className="app-label text-copper pb-4 border-b border-copper-deep">{m.signup_eyebrow()}</p>
 
       <h1 className="app-title text-bone mt-7">{m.signup_title()}</h1>
       <p className="text-bone-dim mt-3 max-w-[60ch]">{m.signup_lede()}</p>
@@ -76,7 +75,10 @@ function SignUp() {
         <Btn variant="primary" disabled={!accepted} onClick={proceed}>
           {m.signup_continue()}
         </Btn>
-        <a href="/api/auth/sign-in" className="app-label self-center text-bone-dim hover:text-copper transition-colors px-2">
+        <a
+          href="/api/auth/sign-in"
+          className="app-label self-center text-bone-dim hover:text-copper transition-colors px-2"
+        >
           {m.signup_have_account()}
         </a>
       </div>

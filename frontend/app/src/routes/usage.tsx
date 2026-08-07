@@ -1,15 +1,15 @@
-import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { Download, FileJson, Printer } from 'lucide-react'
-import { getUsage } from '#/lib/api/client'
-import { Btn, Metric, PageHeader, Panel, Table, Td, Th } from '#/components/ui'
+import { useState } from 'react'
 import { ChartFrame, Columns, Line, Shares } from '#/components/chart'
-import { count, duration, money } from '#/lib/format'
+import { Btn, Metric, PageHeader, Panel, Table, Td, Th } from '#/components/ui'
+import { getUsage } from '#/lib/api/client'
+import type { UsageRange, UsageReport, UsageSlice } from '#/lib/api/types'
 import { downloadCsv, downloadJson, exportName } from '#/lib/export'
+import { count, duration, money } from '#/lib/format'
+import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { UsageRange, UsageReport, UsageSlice } from '#/lib/api/types'
-import { cn } from '#/lib/utils'
 
 const RANGES: UsageRange[] = ['24h', '7d', '30d']
 
@@ -58,7 +58,8 @@ function Usage() {
         subtitle={m.usage_subtitle()}
         actions={
           <>
-            <div className="flex border border-rule" role="group" aria-label={m.usage_range()}>
+            <fieldset className="flex border border-rule m-0 p-0 min-w-0">
+              <legend className="sr-only">{m.usage_range()}</legend>
               {RANGES.map((r) => (
                 <button
                   key={r}
@@ -73,7 +74,7 @@ function Usage() {
                   {m[`usage_range_${r}` as 'usage_range_24h']()}
                 </button>
               ))}
-            </div>
+            </fieldset>
             <ExportMenu report={report} tab={tab} />
           </>
         }
@@ -89,7 +90,11 @@ function Usage() {
         />
         <Metric label={m.usage_p50()} value={duration(report.totals.p50Ms, locale)} />
         <Metric label={m.usage_p95()} value={duration(report.totals.p95Ms, locale)} />
-        <Metric label={m.usage_spend()} value={money(report.totals.costUsd, locale)} tone="copper" />
+        <Metric
+          label={m.usage_spend()}
+          value={money(report.totals.costUsd, locale)}
+          tone="copper"
+        />
         <Metric
           label={m.usage_divergences()}
           value={count(report.totals.divergences, locale)}
@@ -140,7 +145,9 @@ function Executions({ report }: { report: UsageReport }) {
     <div className="grid gap-6">
       <ChartFrame
         title={m.usage_chart_runs()}
-        meta={m.usage_chart_runs_meta({ grain: report.grain === 'hour' ? m.usage_hourly() : m.usage_daily() })}
+        meta={m.usage_chart_runs_meta({
+          grain: report.grain === 'hour' ? m.usage_hourly() : m.usage_daily(),
+        })}
       >
         <Columns
           data={report.buckets.map((b, i) => ({
@@ -249,7 +256,12 @@ function Spend({ report }: { report: UsageReport }) {
         />
       </ChartFrame>
 
-      <Panel label={m.usage_projection()} meta={m.usage_projection_meta({ days: String(report.projection.basisDays) })}>
+      <Panel
+        label={m.usage_projection()}
+        meta={m.usage_projection_meta({
+          days: String(report.projection.basisDays),
+        })}
+      >
         <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-8">
           <Metric label={m.usage_mtd()} value={money(report.projection.monthToDateUsd, locale)} />
           <Metric
@@ -260,7 +272,10 @@ function Spend({ report }: { report: UsageReport }) {
           <Metric label={m.usage_projected_runs()} value={count(report.projection.runs, locale)} />
           <Metric
             label={m.usage_per_run()}
-            value={money(report.totals.runs ? report.totals.costUsd / report.totals.runs : 0, locale)}
+            value={money(
+              report.totals.runs ? report.totals.costUsd / report.totals.runs : 0,
+              locale,
+            )}
           />
         </div>
         <p className="app-micro text-bone-faint mt-6 max-w-[70ch]">{m.usage_projection_note()}</p>
@@ -300,7 +315,7 @@ function Models({ report }: { report: UsageReport }) {
   const locale = getLocale()
   const totalModelCost = report.models.reduce((a, x) => a + x.costUsd, 0)
   const saved = report.models.reduce((a, x) => a + (x.uncachedCostUsd - x.costUsd), 0)
-  const tokens = (n: number) => count(Math.round(n / 1000), locale) + 'k'
+  const tokens = (n: number) => `${count(Math.round(n / 1000), locale)}k`
 
   return (
     <div className="grid gap-6">
@@ -337,7 +352,10 @@ function Models({ report }: { report: UsageReport }) {
               <Td className="text-right">{count(mo.calls, locale)}</Td>
               <Td className="text-right">
                 {tokens(mo.tokensIn)}
-                <span className="text-bone-faint"> · {tokens(mo.cachedTokensIn)} {m.usage_cached()}</span>
+                <span className="text-bone-faint">
+                  {' '}
+                  · {tokens(mo.cachedTokensIn)} {m.usage_cached()}
+                </span>
               </Td>
               <Td className="text-right">{tokens(mo.tokensOut)}</Td>
               <Td className="text-right">
@@ -401,7 +419,10 @@ function ExportMenu({ report, tab }: { report: UsageReport; tab: Tab }) {
     downloadCsv(
       name('csv'),
       [
-        { key: 'bucket_start', get: (b: UsageReport['buckets'][number]) => b.start },
+        {
+          key: 'bucket_start',
+          get: (b: UsageReport['buckets'][number]) => b.start,
+        },
         { key: 'runs', get: (b) => b.runs },
         { key: 'failed', get: (b) => b.failed },
         { key: 'approvals', get: (b) => b.approvals },
@@ -439,7 +460,9 @@ function ExportMenu({ report, tab }: { report: UsageReport; tab: Tab }) {
 function bucketLabels(report: UsageReport, locale: string): string[] {
   const fmt = new Intl.DateTimeFormat(
     locale,
-    report.grain === 'hour' ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' },
+    report.grain === 'hour'
+      ? { hour: '2-digit', minute: '2-digit' }
+      : { day: 'numeric', month: 'short' },
   )
   return report.buckets.map((b) => fmt.format(new Date(b.start)))
 }

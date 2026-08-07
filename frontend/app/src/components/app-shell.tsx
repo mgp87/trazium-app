@@ -1,29 +1,31 @@
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import {
   BarChart3,
   Bell,
   CalendarClock,
   FileCode2,
   FolderKanban,
-  GitBranch,
   Gauge,
+  GitBranch,
   KeyRound,
-  Logs,
   ListChecks,
+  Logs,
   ScrollText,
   ShieldCheck,
   ShieldHalf,
   SlidersHorizontal,
   Users,
+  X,
 } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import type { AlertEvent, Org, Project, Viewer } from '#/lib/api/types'
-import { AlertsBell } from './alerts-bell'
-import { ScopeSwitcher } from './scope-switcher'
-import { UserMenu } from './user-menu'
+import { setProjectScope, useProjectScope } from '#/lib/scope'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale, locales, setLocale } from '#/paraglide/runtime'
+import { AlertsBell } from './alerts-bell'
+import { ScopeSwitcher } from './scope-switcher'
+import { UserMenu } from './user-menu'
 
 /** The Trazium mark, from the brand asset set. */
 function Mark({ className }: { className?: string }) {
@@ -40,6 +42,53 @@ function Mark({ className }: { className?: string }) {
 }
 
 type NavItem = { to: string; label: () => string; icon: typeof Gauge }
+
+/* The screens whose lists narrow to the project scope. Environments, secrets,
+   members, tokens and limits are organisation-level — telling the reader
+   those are "filtered" would be the opposite of clarity. */
+const SCOPED_ROUTES = new Set([
+  '/',
+  '/runs',
+  '/logs',
+  '/usage',
+  '/approvals',
+  '/alerts',
+  '/workflows',
+  '/schedules',
+])
+
+/* One line, under the header, on every screen the scope narrows: which
+   project you are looking at, and the way back out. The switcher pill alone
+   was easy to miss — an operator on /runs saw twelve runs with nothing on the
+   page saying why the rest were gone. */
+function ScopeRibbon({ projects, pathname }: { projects: Project[]; pathname: string }) {
+  const router = useRouter()
+  const scope = useProjectScope()
+  const project = projects.find((p) => p.id === scope)
+  const route = `/${pathname.replace(/^\/(es)(?=\/|$)/, '').split('/')[1] ?? ''}`
+  if (!project || !SCOPED_ROUTES.has(route)) return null
+
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-copper-deep bg-copper/6 px-5 md:px-8 py-2">
+      <span className="app-label text-copper inline-flex items-center gap-2 min-w-0">
+        <FolderKanban className="size-3.5 shrink-0" strokeWidth={1.7} />
+        <span className="truncate">{project.name}</span>
+      </span>
+      <span className="app-micro text-bone-faint hidden sm:inline">{m.scope_ribbon_note()}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setProjectScope(null)
+          void router.invalidate()
+        }}
+        className="app-label inline-flex items-center gap-1.5 text-bone-dim hover:text-copper transition-colors ml-auto shrink-0"
+      >
+        <X className="size-3" />
+        {m.scope_ribbon_clear()}
+      </button>
+    </p>
+  )
+}
 
 const SECTIONS: { heading: () => string; items: NavItem[] }[] = [
   {
@@ -94,6 +143,7 @@ export function AppShell({
      active item can sit off-screen and the operator cannot see where they
      are. Scroll it into view on navigation. */
   const activeRef = useRef<HTMLAnchorElement>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `pathname` is the trigger, not a capture — the effect must re-run on navigation and the body has nothing else to depend on
   useEffect(() => {
     activeRef.current?.scrollIntoView({ inline: 'center', block: 'nearest' })
   }, [pathname])
@@ -150,10 +200,6 @@ export function AppShell({
             </div>
           ))}
         </nav>
-
-        <div className="border-t border-rule px-5 py-4 shrink-0">
-          <p className="app-micro text-bone-faint leading-snug">{m.common_synthetic()}</p>
-        </div>
       </aside>
 
       {/* -------------------------------------------------------- content */}
@@ -172,7 +218,11 @@ export function AppShell({
             <AlertsBell alerts={alerts} />
           </div>
 
-          <div className="flex items-center gap-1" role="group" aria-label={m.common_language()}>
+          {/* A real fieldset rather than role="group": same grouping for a
+              screen reader, one less ARIA attribute to keep honest. Its
+              default border and padding are reset, not overridden. */}
+          <fieldset className="flex items-center gap-1 m-0 p-0 border-0 min-w-0">
+            <legend className="sr-only">{m.common_language()}</legend>
             {locales.map((l) => (
               <button
                 key={l}
@@ -189,7 +239,7 @@ export function AppShell({
                 {l.toUpperCase()}
               </button>
             ))}
-          </div>
+          </fieldset>
 
           <UserMenu viewer={viewer} />
         </header>
@@ -219,7 +269,17 @@ export function AppShell({
           ))}
         </nav>
 
+        <ScopeRibbon projects={projects} pathname={pathname} />
+
         <main className="flex-1 px-5 md:px-8 py-8 min-w-0">{children}</main>
+
+        {/* This notice used to live in the sidebar, which is `hidden md:flex` —
+            so on a phone every number on screen was presented as real with
+            nothing saying otherwise. It sits under the content instead, where
+            it survives at every width. */}
+        <footer className="border-t border-rule px-5 md:px-8 py-4">
+          <p className="app-micro text-bone-faint leading-snug">{m.common_synthetic()}</p>
+        </footer>
       </div>
     </div>
   )

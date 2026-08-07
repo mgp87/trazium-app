@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react'
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useDebouncedValue } from '@tanstack/react-pacer'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
-import { listEnvironments, listRuns, listWorkflows } from '#/lib/api/client'
+import { useEffect, useState } from 'react'
 import { RunsTable } from '#/components/runs-table'
 import { Btn, Empty, PageHeader, Select } from '#/components/ui'
+import { listEnvironments, listRuns, listWorkflows } from '#/lib/api/client'
+import type { RunState } from '#/lib/api/types'
 import { count } from '#/lib/format'
+import { RANGE_KEYS, type RangeKey } from '#/lib/range'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { RunState } from '#/lib/api/types'
-import { RANGE_KEYS, type RangeKey } from '#/lib/range'
 
-type Search = {
+type RunsSearch = {
   workflow?: string
   env?: string
   state?: string
@@ -49,7 +49,7 @@ const STATE_LABEL: Record<RunState, () => string> = {
 }
 
 export const Route = createFileRoute('/runs/')({
-  validateSearch: (s: Record<string, unknown>): Search => ({
+  validateSearch: (s: Record<string, unknown>): RunsSearch => ({
     workflow: typeof s.workflow === 'string' ? s.workflow : undefined,
     env: typeof s.env === 'string' ? s.env : undefined,
     state: typeof s.state === 'string' ? s.state : undefined,
@@ -81,7 +81,7 @@ function Runs() {
   const navigate = useNavigate({ from: Route.fullPath })
   const locale = getLocale()
 
-  const set = (patch: Search) =>
+  const set = (patch: RunsSearch) =>
     navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true })
 
   /* Typing drives a router navigation and a loader run, so the field is local
@@ -89,9 +89,9 @@ function Runs() {
   const [draftQuery, setDraftQuery] = useState(search.q ?? '')
   const [debouncedQuery] = useDebouncedValue(draftQuery, { wait: 250 })
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `debouncedQuery` is the trigger; depending on `search` or `set` would push a URL update on every render
   useEffect(() => {
     if ((search.q ?? '') !== debouncedQuery) set({ q: debouncedQuery || undefined })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery])
 
   useEffect(() => {
@@ -108,7 +108,11 @@ function Runs() {
       <PageHeader
         title={m.runs_title()}
         subtitle={m.runs_subtitle()}
-        actions={<span className="app-label text-bone-faint">{m.runs_count({ count: count(runs.length, locale) })}</span>}
+        actions={
+          <span className="app-label text-bone-faint">
+            {m.runs_count({ count: count(runs.length, locale) })}
+          </span>
+        }
       />
 
       <div className="flex flex-wrap items-center gap-3 mb-6">
@@ -127,7 +131,9 @@ function Runs() {
         <Select
           value={range}
           onChange={(e) =>
-            set({ range: e.target.value === 'all' ? undefined : (e.target.value as RangeKey) })
+            set({
+              range: e.target.value === 'all' ? undefined : (e.target.value as RangeKey),
+            })
           }
           aria-label={m.runs_range()}
           title={m.runs_range_hint()}
@@ -167,10 +173,16 @@ function Runs() {
 
         <Select
           value={search.workflow ?? 'all'}
-          onChange={(e) => set({ workflow: e.target.value === 'all' ? undefined : e.target.value })}
+          onChange={(e) =>
+            set({
+              workflow: e.target.value === 'all' ? undefined : e.target.value,
+            })
+          }
           aria-label={m.common_workflow()}
         >
-          <option value="all">{m.common_workflow()} · {m.common_all()}</option>
+          <option value="all">
+            {m.common_workflow()} · {m.common_all()}
+          </option>
           {workflows.map((w) => (
             <option key={w.slug} value={w.slug}>
               {w.name}
@@ -195,10 +207,16 @@ function Runs() {
 
         <Select
           value={search.state ?? 'all'}
-          onChange={(e) => set({ state: e.target.value === 'all' ? undefined : e.target.value })}
+          onChange={(e) =>
+            set({
+              state: e.target.value === 'all' ? undefined : e.target.value,
+            })
+          }
           aria-label={m.common_state()}
         >
-          <option value="all">{m.common_state()} · {m.common_all()}</option>
+          <option value="all">
+            {m.common_state()} · {m.common_all()}
+          </option>
           {STATES.map((s) => (
             <option key={s} value={s}>
               {STATE_LABEL[s]()}
@@ -207,11 +225,7 @@ function Runs() {
         </Select>
 
         {filtered && (
-          <Btn
-            variant="quiet"
-            size="sm"
-            onClick={() => navigate({ search: {}, replace: true })}
-          >
+          <Btn variant="quiet" size="sm" onClick={() => navigate({ search: {}, replace: true })}>
             {m.common_clear_filters()}
           </Btn>
         )}

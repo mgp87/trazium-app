@@ -1,21 +1,21 @@
 /* The system's primitives, in the ledger vocabulary: rules and tone-steps,
    never cards or shadows. See /DESIGN.md at the repo root. */
 
+import { Link } from '@tanstack/react-router'
+import { Check, Copy, HelpCircle, X } from 'lucide-react'
 import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
   useEffect,
   useId,
   useRef,
   useState,
-  type ReactNode,
-  type SelectHTMLAttributes,
-  type InputHTMLAttributes,
 } from 'react'
-import { Check, Copy, HelpCircle, X } from 'lucide-react'
-import { useHoverCard } from './hover-card'
-import { Link } from '@tanstack/react-router'
-import { cn } from '#/lib/utils'
 import type { RunState } from '#/lib/api/types'
+import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
+import { useHoverCard } from './hover-card'
 
 /* --------------------------------------------------------------- buttons */
 
@@ -39,8 +39,7 @@ export function Btn({ variant = 'ghost', size = 'md', className, children, ...re
           'bg-transparent text-bone border-rule hover:text-copper hover:border-copper',
         variant === 'danger' &&
           'bg-transparent text-vermillion border-vermillion/60 hover:border-vermillion hover:bg-vermillion/10',
-        variant === 'quiet' &&
-          'bg-transparent text-bone-dim border-transparent hover:text-copper',
+        variant === 'quiet' && 'bg-transparent text-bone-dim border-transparent hover:text-copper',
         className,
       )}
       {...rest}
@@ -254,9 +253,9 @@ const STATE_LABEL: Record<RunState, () => string> = {
   waiting_approval: m.state_waiting_approval,
 }
 
-export function StateStamp({ state }: { state: RunState }) {
+export function StateStamp({ state, className }: { state: RunState; className?: string }) {
   return (
-    <Stamp tone={STATE_TONE[state]}>
+    <Stamp tone={STATE_TONE[state]} className={className}>
       {state === 'running' && (
         <span className="size-1.5 bg-copper animate-pulse" aria-hidden="true" />
       )}
@@ -335,16 +334,24 @@ export function Panel({
   return (
     <section
       className={cn(
-        'border',
+        /* `min-w-0` because a panel is nearly always a grid item, and a grid
+           item's automatic minimum is its min-content — here the header's
+           nowrap label plus its stamp, which measured 421px inside a 350px
+           phone and pushed the whole page into a sideways scroll. With the
+           floor at zero the header truncates as it was always meant to. */
+        'border min-w-0',
         tone === 'fail' ? 'border-vermillion' : 'border-rule',
         tone === 'raised' ? 'bg-ink-raised' : 'bg-ink-raised',
         className,
       )}
     >
+      {/* `flex-wrap`, twice: a panel with three actions was the widest
+          unshrinkable thing on a 390px screen, and `shrink-0` alone forced
+          the page sideways. Actions drop to their own line instead. */}
       {(label || actions) && (
         <header
           className={cn(
-            'app-label flex items-center justify-between gap-4 px-4 py-3 border-b',
+            'app-label flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 border-b',
             tone === 'fail' ? 'border-vermillion text-vermillion' : 'border-rule text-bone-faint',
           )}
         >
@@ -352,7 +359,7 @@ export function Panel({
             <span className="truncate">{label}</span>
             {meta && <span className="text-bone-faint truncate">{meta}</span>}
           </span>
-          {actions && <span className="flex items-center gap-2 shrink-0">{actions}</span>}
+          {actions && <span className="flex flex-wrap items-center gap-2">{actions}</span>}
         </header>
       )}
       <div className={cn('p-4', bodyClassName)}>{children}</div>
@@ -432,9 +439,13 @@ export function Metric({
 
   const figure = (
     <>
-      <p className="app-label text-bone-faint flex items-center gap-1.5">
-        <span className="truncate">{label}</span>
-        {explain && <HelpCircle className="size-3 shrink-0 opacity-50" aria-hidden="true" />}
+      {/* Two lines reserved, wrapping rather than truncating: "Awaiting
+          approval" clipped to "AWAITING APPROV…" in the six-column row, and a
+          metric whose name is cut is a metric nobody can name. The reserved
+          height keeps the figures on one baseline across the row. */}
+      <p className="app-label text-bone-faint flex items-start gap-1.5 min-h-[2.4em]">
+        <span className="[overflow-wrap:anywhere]">{label}</span>
+        {explain && <HelpCircle className="size-3 shrink-0 opacity-50 mt-px" aria-hidden="true" />}
       </p>
       <p
         className={cn(
@@ -481,8 +492,13 @@ export function Metric({
           {figure}
         </Link>
       ) : (
-        <span className="block" aria-label={explain ? `${label}: ${value}. ${explain}` : undefined} {...hover}>
+        /* A plain span has no role that supports aria-label, so the
+           explanation is real text instead — read in order after the label and
+           the figure, and available to a screen reader that never gets the
+           hover card. */
+        <span className="block" {...hover}>
           {figure}
+          {explain && <span className="sr-only">. {explain}</span>}
         </span>
       )}
       {card}
@@ -505,6 +521,7 @@ export function Field({
 }) {
   const messageId = `${useId()}-message`
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: the control arrives as `children`, so the rule cannot see it from here
     <label className="block">
       <span className="app-label text-bone-faint">{label}</span>
       {/* The message is wired to the control by id, so a screen reader reads
@@ -539,11 +556,7 @@ export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputEleme
   )
 }
 
-export function Select({
-  className,
-  children,
-  ...rest
-}: SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       className={cn(
@@ -563,22 +576,26 @@ export function Select({
 
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className="overflow-x-auto">
+    /* `relative` so this box is the containing block for anything absolutely
+       positioned inside it. Without it the `sr-only` labels in a wide table
+       resolve against an ancestor, escape this element's clip, and land at
+       document coordinates past the viewport — which is how a 1px invisible
+       span gave the whole page a horizontal scrollbar. */
+    <div className="relative overflow-x-auto">
       <table className={cn('w-full app-data text-bone', className)}>{children}</table>
     </div>
   )
 }
 
-export function Th({
-  children,
-  className,
-  ...rest
-}: React.ThHTMLAttributes<HTMLTableCellElement>) {
+export function Th({ children, className, ...rest }: React.ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
       scope="col"
       className={cn(
-        'app-label text-bone-faint text-left px-4 pb-3 border-b border-copper-deep whitespace-nowrap',
+        /* Narrow gutters below `sm`: with six columns at 16px either side the
+           row outruns a 390px viewport and the last column — the verdict —
+           is the one that falls off. */
+        'app-label text-bone-faint text-left px-2 sm:px-4 pb-3 border-b border-copper-deep whitespace-nowrap',
         className,
       )}
       {...rest}
@@ -588,14 +605,13 @@ export function Th({
   )
 }
 
-export function Td({
-  children,
-  className,
-  ...rest
-}: React.TdHTMLAttributes<HTMLTableCellElement>) {
+export function Td({ children, className, ...rest }: React.TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={cn('px-4 py-3 border-b border-rule align-middle whitespace-nowrap', className)}
+      className={cn(
+        'px-2 sm:px-4 py-3 border-b border-rule align-middle whitespace-nowrap',
+        className,
+      )}
       {...rest}
     >
       {children}

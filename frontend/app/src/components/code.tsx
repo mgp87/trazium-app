@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
 import { highlightToHtml, normalizeLanguage } from '@tanstack/highlight'
+import { useMemo } from 'react'
 import { cn } from '#/lib/utils'
 
 /* Syntax highlighting for the artefacts the app shows: the YAML a user will
@@ -18,15 +18,12 @@ export function Code({
   lang?: string
   className?: string
 }) {
-  const html = useMemo(
-    () => highlightToHtml(code, { lang: normalizeLanguage(lang) }),
-    [code, lang],
-  )
+  const html = useMemo(() => highlightToHtml(code, { lang: normalizeLanguage(lang) }), [code, lang])
 
   return (
     <div
       className={cn('overflow-x-auto', className)}
-      // Output of the highlighter, which escapes the input it is given.
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: highlighter output; it escapes the input it is given, and this is the only way to render its spans
       dangerouslySetInnerHTML={{ __html: html }}
     />
   )

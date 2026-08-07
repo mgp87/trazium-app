@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 import { cn } from '#/lib/utils'
-import { useHoverCard, type HoverCardData } from './hover-card'
+import { m } from '#/paraglide/messages'
+import { type HoverCardData, useHoverCard } from './hover-card'
 
 /* Charts as ruled registers.
 
@@ -70,15 +71,27 @@ export function Columns({
   const peak = Math.max(1, ...data.map((d) => d.total))
   const { card, bind } = useHoverCard()
 
+  /* The figure beside the bar: a quantity readable only from a mark's length
+     is unreadable on touch, where there is no hover to open. Few enough
+     buckets carry their own figure and the columns give up the top 12% to
+     make room; a dense strip carries the peak on the axis instead. */
+  const perColumn = data.length <= 14
+  const ceiling = perColumn ? 88 : 100
+
   return (
     <div>
       <div className={cn('flex items-end gap-px', height)} role="img" aria-label={summary}>
         {data.map((d, i) => {
-          const h = (d.total / peak) * 100
+          const h = (d.total / peak) * ceiling
           const badH = d.total ? ((d.bad ?? 0) / d.total) * h : 0
 
           const mark = (
             <>
+              {perColumn && (
+                <span className="app-data block text-center text-[0.625rem] leading-none text-bone-faint pb-1 group-hover:text-copper transition-colors">
+                  {d.total}
+                </span>
+              )}
               {(d.bad ?? 0) > 0 && (
                 <div className="w-full bg-vermillion" style={{ height: `${Math.max(badH, 2)}%` }} />
               )}
@@ -94,7 +107,13 @@ export function Columns({
             rows: [
               { label: totalLabel, value: String(d.total) },
               ...((d.bad ?? 0) > 0
-                ? [{ label: badLabel, value: String(d.bad), tone: 'bad' as const }]
+                ? [
+                    {
+                      label: badLabel,
+                      value: String(d.bad),
+                      tone: 'bad' as const,
+                    },
+                  ]
                 : []),
               ...(d.rows ?? []),
             ],
@@ -119,14 +138,17 @@ export function Columns({
               {mark}
             </Link>
           ) : (
+            /* No aria-label here: the wrapper above is `role="img"`, which
+               screen readers treat as a leaf, so a label on a plain div inside
+               it was never reachable. The bucket's figure is on screen now. */
             // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
-            <div key={i} className={shell} aria-label={aria} {...hover}>
+            <div key={i} className={shell} {...hover}>
               {mark}
             </div>
           )
         })}
       </div>
-      <Axis data={data} />
+      <Axis data={data} note={perColumn ? undefined : m.chart_peak({ value: String(peak) })} />
       {card}
     </div>
   )
@@ -157,6 +179,12 @@ export function Line({
   valueLabel: string
 }) {
   const peak = Math.max(1, ...data.map((d) => d.value))
+  /* A line has no bars to label, so its two retrievable figures — the highest
+     point and where it ended — are stated on the axis. Without them the whole
+     panel is a slope nobody can put a number to on a phone. */
+  const top = data.reduce((a, b) => (b.value > a.value ? b : a), data[0])
+  const last = data[data.length - 1]
+  const read = (d?: LineDatum) => d?.display ?? String(d?.value ?? '')
   const step = data.length > 1 ? 100 / (data.length - 1) : 0
   const y = (v: number) => 100 - (v / peak) * 92 - 4
   const points = data.map((d, i) => `${i * step},${y(d.value)}`)
@@ -199,10 +227,7 @@ export function Line({
           {data.map((d, i) => {
             const hover = bind({
               title: d.label,
-              rows: [
-                { label: valueLabel, value: d.display ?? String(d.value) },
-                ...(d.rows ?? []),
-              ],
+              rows: [{ label: valueLabel, value: d.display ?? String(d.value) }, ...(d.rows ?? [])],
               linkLabel: d.to ? d.linkLabel : undefined,
             })
             const aria = `${d.label} · ${valueLabel} ${d.display ?? d.value}`
@@ -210,6 +235,7 @@ export function Line({
               'flex-1 min-w-0 relative group before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-copper before:opacity-0 hover:before:opacity-40 before:transition-opacity'
 
             const dot = (
+              // biome-ignore lint/correctness/useJsxKeyInIterable: the keyed element is the Link or div below; this is its decoration
               <span
                 className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 size-1.5 bg-copper opacity-0 group-hover:opacity-100 transition-opacity"
                 style={{ top: `${y(d.value)}%` }}
@@ -230,8 +256,10 @@ export function Line({
                 {dot}
               </Link>
             ) : (
+              /* Same as the columns: the svg above owns `role="img"`, so a
+                 label here is unreachable rather than helpful. */
               // biome-ignore lint/suspicious/noArrayIndexKey: buckets are positional
-              <div key={i} className={shell} aria-label={aria} {...hover}>
+              <div key={i} className={shell} {...hover}>
                 {dot}
               </div>
             )
@@ -239,17 +267,21 @@ export function Line({
         </div>
       </div>
 
-      <Axis data={data} />
+      <Axis
+        data={data}
+        note={`${m.chart_peak({ value: read(top) })} · ${m.chart_last({ value: read(last) })}`}
+      />
       {card}
     </div>
   )
 }
 
-/** First and last bucket labels. Everything between is legible from the tooltip. */
-function Axis({ data }: { data: { label: string }[] }) {
+/** First and last bucket labels, plus the figure the marks alone cannot give. */
+function Axis({ data, note }: { data: { label: string }[]; note?: ReactNode }) {
   return (
-    <div className="flex justify-between border-t border-rule pt-2 mt-2 gap-4">
+    <div className="flex items-baseline justify-between border-t border-rule pt-2 mt-2 gap-4">
       <span className="app-micro text-bone-faint">{data[0]?.label}</span>
+      {note && <span className="app-data text-[0.6875rem] text-bone-faint truncate">{note}</span>}
       <span className="app-micro text-bone-faint">{data[data.length - 1]?.label}</span>
     </div>
   )
@@ -262,7 +294,14 @@ function Axis({ data }: { data: { label: string }[] }) {
 export function Shares({
   rows,
 }: {
-  rows: { key: string; label: string; share: number; value: string; note?: string; bad?: boolean }[]
+  rows: {
+    key: string
+    label: string
+    share: number
+    value: string
+    note?: string
+    bad?: boolean
+  }[]
 }) {
   return (
     <ol>

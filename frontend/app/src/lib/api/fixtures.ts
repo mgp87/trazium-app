@@ -7,102 +7,134 @@
    and a seeded PRNG keyed by a stable string. */
 
 import type {
+  AlertEvent,
+  AlertRule,
   ApiToken,
-  EnvironmentDef,
-  WorkflowRef,
   Approval,
   Definition,
   Environment,
+  EnvironmentDef,
+  LogLine,
+  LogQuery,
   Member,
+  ModelUsage,
+  NodeKind,
   Org,
   OverviewStats,
+  PermissionMatrix,
+  Project,
   Run,
   RunEvent,
   RunState,
+  Schedule,
   Secret,
   TenantLimits,
   TriggerKind,
-  VerifyResult,
-  Workflow,
-  WorkflowDefinition,
-  LogLine,
-  LogQuery,
-  ModelUsage,
   UsageBucket,
   UsageRange,
   UsageReport,
   UsageSlice,
-  NodeKind,
+  VerifyResult,
   Viewer,
-  AlertEvent,
-  AlertRule,
-  PermissionMatrix,
-  Project,
-  Schedule,
-} from './types';
+  Workflow,
+  WorkflowDefinition,
+  WorkflowRef,
+} from './types'
 
 /** The "now" every relative timestamp is measured from. */
-export const EPOCH = Date.parse('2026-07-28T14:00:00.000Z');
+export const EPOCH = Date.parse('2026-07-28T14:00:00.000Z')
 
-const iso = (msAgo: number) => new Date(EPOCH - msAgo).toISOString();
-const MIN = 60_000;
-const HOUR = 60 * MIN;
-const DAY = 24 * HOUR;
+const iso = (msAgo: number) => new Date(EPOCH - msAgo).toISOString()
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
 
 /* --------------------------------------------------------------- entropy */
 
 /** xmur3 string hash → 32-bit seed. */
 function seedFrom(str: string): number {
-  let h = 1779033703 ^ str.length;
+  let h = 1779033703 ^ str.length
   for (let i = 0; i < str.length; i++) {
-    h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
+    h = Math.imul(h ^ str.charCodeAt(i), 3432918353)
+    h = (h << 13) | (h >>> 19)
   }
-  return (h ^= h >>> 16) >>> 0;
+  h ^= h >>> 16
+  return h >>> 0
 }
 
 /** mulberry32 — small, fast, good enough for fixtures. */
 function rng(seed: string) {
-  let a = seedFrom(seed);
+  let a = seedFrom(seed)
   return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
 }
 
-const HEX = '0123456789abcdef';
+const HEX = '0123456789abcdef'
 
 /** A truncated digest in the shape the UI shows: "b41f…9d2a". */
 export function fakeHash(seed: string): string {
-  const r = rng(seed);
-  const chunk = () =>
-    Array.from({ length: 4 }, () => HEX[Math.floor(r() * 16)]).join('');
-  return `${chunk()}…${chunk()}`;
+  const r = rng(seed)
+  const chunk = () => Array.from({ length: 4 }, () => HEX[Math.floor(r() * 16)]).join('')
+  return `${chunk()}…${chunk()}`
 }
 
-const pick = <T,>(r: () => number, xs: readonly T[]): T =>
-  xs[Math.floor(r() * xs.length)];
+const pick = <T>(r: () => number, xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]
 
-const int = (r: () => number, lo: number, hi: number) =>
-  lo + Math.floor(r() * (hi - lo + 1));
+const int = (r: () => number, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1))
 
 /* ------------------------------------------------------------------- org */
 
 export const ORGS: Org[] = [
-  { id: 'org_9fk2', name: 'Northwind Talent', slug: 'northwind', plan: 'Early access' },
-  { id: 'org_3ba7', name: 'Meridian Data', slug: 'meridian', plan: 'Early access' },
-];
+  {
+    id: 'org_9fk2',
+    name: 'Northwind Talent',
+    slug: 'northwind',
+    plan: 'Early access',
+  },
+  {
+    id: 'org_3ba7',
+    name: 'Meridian Data',
+    slug: 'meridian',
+    plan: 'Early access',
+  },
+]
 
 const PEOPLE = [
-  { name: 'Daniela Okoye', email: 'd.okoye@northwind.example', role: 'owner' as const },
-  { name: 'Miguel Girón', email: 'm.giron@northwind.example', role: 'admin' as const },
-  { name: 'Priya Raman', email: 'p.raman@northwind.example', role: 'developer' as const },
-  { name: 'Tomas Lindqvist', email: 't.lindqvist@northwind.example', role: 'developer' as const },
-  { name: 'Aisha Bakr', email: 'a.bakr@northwind.example', role: 'auditor' as const },
-  { name: 'Ruth Vermeer', email: 'r.vermeer@ext-audit.example', role: 'auditor' as const },
-];
+  {
+    name: 'Daniela Okoye',
+    email: 'd.okoye@northwind.example',
+    role: 'owner' as const,
+  },
+  {
+    name: 'Miguel Girón',
+    email: 'm.giron@northwind.example',
+    role: 'admin' as const,
+  },
+  {
+    name: 'Priya Raman',
+    email: 'p.raman@northwind.example',
+    role: 'developer' as const,
+  },
+  {
+    name: 'Tomas Lindqvist',
+    email: 't.lindqvist@northwind.example',
+    role: 'developer' as const,
+  },
+  {
+    name: 'Aisha Bakr',
+    email: 'a.bakr@northwind.example',
+    role: 'auditor' as const,
+  },
+  {
+    name: 'Ruth Vermeer',
+    email: 'r.vermeer@ext-audit.example',
+    role: 'auditor' as const,
+  },
+]
 
 export const MEMBERS: Member[] = PEOPLE.map((p, i) => ({
   id: `mem_${i}`,
@@ -111,7 +143,7 @@ export const MEMBERS: Member[] = PEOPLE.map((p, i) => ({
   role: p.role,
   lastActive: iso(int(rng(`active${i}`), 3, 400) * MIN),
   status: i === 5 ? 'invited' : 'active',
-}));
+}))
 
 export const TOKENS: ApiToken[] = [
   {
@@ -144,7 +176,7 @@ export const TOKENS: ApiToken[] = [
     lastUsedAt: null,
     expiresAt: iso(-27 * DAY),
   },
-];
+]
 
 /* ---------------------------------------------------------- environments */
 
@@ -153,17 +185,66 @@ export const TOKENS: ApiToken[] = [
    than the obvious three — but the count, the names and the order are all
    editable, and only `draft` and `prod` are required to exist. */
 export const ENVIRONMENTS: EnvironmentDef[] = [
-  { slug: 'draft', name: 'Draft', rank: 0, kind: 'draft', mandatory: true, description: 'Where every workflow starts. The working copy in the editor; holds no pointer.' },
-  { slug: 'dev', name: 'Development', rank: 1, kind: 'standard', mandatory: false, description: 'Whatever is being worked on.' },
-  { slug: 'qa', name: 'QA', rank: 2, kind: 'standard', mandatory: false, description: 'Automated suites run here.' },
-  { slug: 'staging', name: 'Staging', rank: 3, kind: 'standard', mandatory: false, description: 'Production-shaped data, production-shaped limits.' },
-  { slug: 'uat', name: 'UAT', rank: 4, kind: 'standard', mandatory: false, description: 'Where the business signs off.' },
-  { slug: 'preprod', name: 'Pre-production', rank: 5, kind: 'protected', mandatory: false, description: 'Final rehearsal. Promotion requires confirmation.' },
-  { slug: 'prod', name: 'Production', rank: 6, kind: 'protected', mandatory: true, description: 'Live. Promotion requires confirmation.' },
-];
+  {
+    slug: 'draft',
+    name: 'Draft',
+    rank: 0,
+    kind: 'draft',
+    mandatory: true,
+    description: 'Where every workflow starts. The working copy in the editor; holds no pointer.',
+  },
+  {
+    slug: 'dev',
+    name: 'Development',
+    rank: 1,
+    kind: 'standard',
+    mandatory: false,
+    description: 'Whatever is being worked on.',
+  },
+  {
+    slug: 'qa',
+    name: 'QA',
+    rank: 2,
+    kind: 'standard',
+    mandatory: false,
+    description: 'Automated suites run here.',
+  },
+  {
+    slug: 'staging',
+    name: 'Staging',
+    rank: 3,
+    kind: 'standard',
+    mandatory: false,
+    description: 'Production-shaped data, production-shaped limits.',
+  },
+  {
+    slug: 'uat',
+    name: 'UAT',
+    rank: 4,
+    kind: 'standard',
+    mandatory: false,
+    description: 'Where the business signs off.',
+  },
+  {
+    slug: 'preprod',
+    name: 'Pre-production',
+    rank: 5,
+    kind: 'protected',
+    mandatory: false,
+    description: 'Final rehearsal. Promotion requires confirmation.',
+  },
+  {
+    slug: 'prod',
+    name: 'Production',
+    rank: 6,
+    kind: 'protected',
+    mandatory: true,
+    description: 'Live. Promotion requires confirmation.',
+  },
+]
 
 /** Promotable environments, in configured order. Draft is the source, never a target. */
-export const PIPELINE = ENVIRONMENTS.filter((e) => e.kind !== 'draft');
+export const PIPELINE = ENVIRONMENTS.filter((e) => e.kind !== 'draft')
 
 /**
  * The next environment a definition can be promoted into: the first stage in
@@ -171,27 +252,28 @@ export const PIPELINE = ENVIRONMENTS.filter((e) => e.kind !== 'draft');
  * follows the order the customer set, so this is computed, never hardcoded.
  */
 export function nextTarget(refs: WorkflowRef[], hash: string): EnvironmentDef | undefined {
-  const holds = new Set(refs.filter((r) => r.hash === hash).map((r) => r.env));
-  return PIPELINE.find((env) => !holds.has(env.slug));
+  const holds = new Set(refs.filter((r) => r.hash === hash).map((r) => r.env))
+  return PIPELINE.find((env) => !holds.has(env.slug))
 }
 
 /* ------------------------------------------------------------- workflows */
 
 type WfSeed = {
-  slug: string;
-  name: string;
-  description: string;
-  trigger: TriggerKind;
-  envs: Environment[];
-  runs: number;
-  fails: number;
-};
+  slug: string
+  name: string
+  description: string
+  trigger: TriggerKind
+  envs: Environment[]
+  runs: number
+  fails: number
+}
 
 const WF_SEEDS: WfSeed[] = [
   {
     slug: 'recruiting-screen',
     name: 'Recruiting screen',
-    description: 'Scores an inbound application against the role brief, then parks for a recruiter decision.',
+    description:
+      'Scores an inbound application against the role brief, then parks for a recruiter decision.',
     trigger: 'webhook',
     envs: ['dev', 'qa', 'staging', 'uat', 'preprod', 'prod'],
     runs: 148,
@@ -200,7 +282,8 @@ const WF_SEEDS: WfSeed[] = [
   {
     slug: 'invoice-triage',
     name: 'Invoice triage',
-    description: 'Extracts totals and counterparties from supplier PDFs and files them into the ledger sheet.',
+    description:
+      'Extracts totals and counterparties from supplier PDFs and files them into the ledger sheet.',
     trigger: 'cron',
     envs: ['dev', 'qa', 'staging', 'prod'],
     runs: 96,
@@ -209,7 +292,8 @@ const WF_SEEDS: WfSeed[] = [
   {
     slug: 'support-escalation',
     name: 'Support escalation',
-    description: 'Classifies inbound tickets and escalates anything matching the regulated-customer policy.',
+    description:
+      'Classifies inbound tickets and escalates anything matching the regulated-customer policy.',
     trigger: 'webhook',
     envs: ['dev', 'qa', 'staging', 'uat', 'preprod', 'prod'],
     runs: 212,
@@ -218,7 +302,8 @@ const WF_SEEDS: WfSeed[] = [
   {
     slug: 'contract-review',
     name: 'Contract review',
-    description: 'Agent loop over a clause library; every recommendation requires counsel approval before it lands.',
+    description:
+      'Agent loop over a clause library; every recommendation requires counsel approval before it lands.',
     trigger: 'manual',
     envs: ['dev', 'qa', 'staging'],
     runs: 24,
@@ -242,12 +327,12 @@ const WF_SEEDS: WfSeed[] = [
     runs: 7,
     fails: 0,
   },
-];
+]
 
 export const WORKFLOWS: Workflow[] = WF_SEEDS.map((w) => {
-  const r = rng(`wf${w.slug}`);
-  const refs: Partial<Record<Environment, string>> = {};
-  for (const env of w.envs) refs[env] = fakeHash(`${w.slug}:${env}`);
+  const r = rng(`wf${w.slug}`)
+  const refs: Partial<Record<Environment, string>> = {}
+  for (const env of w.envs) refs[env] = fakeHash(`${w.slug}:${env}`)
   return {
     slug: w.slug,
     name: w.name,
@@ -262,11 +347,11 @@ export const WORKFLOWS: Workflow[] = WF_SEEDS.map((w) => {
     updatedAt: iso(int(r, 1, 40) * DAY),
     _totalRuns: w.runs,
     _totalFails: w.fails,
-  } as Workflow & { _totalRuns: number; _totalFails: number };
-});
+  } as Workflow & { _totalRuns: number; _totalFails: number }
+})
 
 export const DEFINITIONS: Definition[] = WF_SEEDS.flatMap((w) => {
-  const r = rng(`def${w.slug}`);
+  const r = rng(`def${w.slug}`)
   return Array.from({ length: 3 }, (_, v) => ({
     hash: v === 0 ? fakeHash(`${w.slug}:prod`) : fakeHash(`${w.slug}:v${v}`),
     kind: 'workflow' as const,
@@ -275,20 +360,20 @@ export const DEFINITIONS: Definition[] = WF_SEEDS.flatMap((w) => {
     createdAt: iso((v * 9 + int(r, 1, 6)) * DAY),
     refs: v === 0 ? (w.envs.slice(0, 1) as Environment[]) : [],
     nodeCount: int(r, 4, 9),
-  }));
-});
+  }))
+})
 
 /** The full pipeline for one workflow: every stage, whether or not it holds a
     pointer, so the UI can show the gaps rather than hiding them. */
 export function refsFor(workflowSlug: string): WorkflowRef[] {
-  const seed = WF_SEEDS.find((w) => w.slug === workflowSlug);
-  const r = rng(`refs${workflowSlug}`);
-  const deployed = new Set(seed?.envs ?? []);
+  const seed = WF_SEEDS.find((w) => w.slug === workflowSlug)
+  const r = rng(`refs${workflowSlug}`)
+  const deployed = new Set(seed?.envs ?? [])
 
   /* The newest definition sits at the lowest deployed rank; everything above
      it is that many promotions behind. */
-  const ranks = PIPELINE.filter((e) => deployed.has(e.slug)).map((e) => e.rank);
-  const newestRank = ranks.length ? Math.min(...ranks) : Number.POSITIVE_INFINITY;
+  const ranks = PIPELINE.filter((e) => deployed.has(e.slug)).map((e) => e.rank)
+  const newestRank = ranks.length ? Math.min(...ranks) : Number.POSITIVE_INFINITY
 
   return PIPELINE.map((env) => {
     if (!deployed.has(env.slug)) {
@@ -299,14 +384,13 @@ export function refsFor(workflowSlug: string): WorkflowRef[] {
         updatedBy: null,
         updatedAt: null,
         behind: 0,
-      };
+      }
     }
     const behind = Math.max(
       0,
-      PIPELINE.filter(
-        (e) => deployed.has(e.slug) && e.rank >= newestRank && e.rank < env.rank,
-      ).length,
-    );
+      PIPELINE.filter((e) => deployed.has(e.slug) && e.rank >= newestRank && e.rank < env.rank)
+        .length,
+    )
     return {
       env: env.slug,
       hash: fakeHash(`${workflowSlug}:${env.slug}`),
@@ -314,8 +398,8 @@ export function refsFor(workflowSlug: string): WorkflowRef[] {
       updatedBy: pick(r, ['m.giron', 'p.raman', 'd.okoye', 't.lindqvist']),
       updatedAt: iso(int(r, 1, 30) * DAY),
       behind,
-    };
-  });
+    }
+  })
 }
 
 /* ------------------------------------------------------------------ runs */
@@ -327,39 +411,39 @@ const STATE_WEIGHTS: [RunState, number][] = [
   ['running', 0.07],
   ['cancelled', 0.04],
   ['pending', 0.02],
-];
+]
 
 function stateFor(r: () => number): RunState {
-  const x = r();
-  let acc = 0;
+  const x = r()
+  let acc = 0
   for (const [s, w] of STATE_WEIGHTS) {
-    acc += w;
-    if (x < acc) return s;
+    acc += w
+    if (x < acc) return s
   }
-  return 'completed';
+  return 'completed'
 }
 
-const ULID = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const ULID = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 function runId(seed: string): string {
-  const r = rng(seed);
-  return Array.from({ length: 16 }, () => ULID[Math.floor(r() * 32)]).join('');
+  const r = rng(seed)
+  return Array.from({ length: 16 }, () => ULID[Math.floor(r() * 32)]).join('')
 }
 
 /** Runs whose chain has been tampered with — the whole point of the product. */
-const DIVERGENT = new Set([4, 37]);
+const DIVERGENT = new Set([4, 37])
 
 export const RUNS: Run[] = Array.from({ length: 64 }, (_, i) => {
-  const r = rng(`run${i}`);
-  const wf = WF_SEEDS[Math.floor(r() * WF_SEEDS.length)];
-  const state = i === 0 ? 'running' : DIVERGENT.has(i) ? 'completed' : stateFor(r);
-  const startedMsAgo = int(r, 5, 60 * 24 * 6) * MIN;
+  const r = rng(`run${i}`)
+  const wf = WF_SEEDS[Math.floor(r() * WF_SEEDS.length)]
+  const state = i === 0 ? 'running' : DIVERGENT.has(i) ? 'completed' : stateFor(r)
+  const startedMsAgo = int(r, 5, 60 * 24 * 6) * MIN
   const durationMs =
     state === 'running' || state === 'pending' || state === 'waiting_approval'
       ? null
-      : int(r, 900, 240_000);
-  const verified = r() < 0.55 || DIVERGENT.has(i);
-  const id = runId(`run${i}`);
+      : int(r, 900, 240_000)
+  const verified = r() < 0.55 || DIVERGENT.has(i)
+  const id = runId(`run${i}`)
   return {
     id,
     workflow: wf.slug,
@@ -376,16 +460,16 @@ export const RUNS: Run[] = Array.from({ length: 64 }, (_, i) => {
     divergesAt: DIVERGENT.has(i) ? 144 : null,
     costUsd: Math.round(r() * 340) / 100,
     tokens: int(r, 400, 48_000),
-  };
-});
+  }
+})
 
 /* ---------------------------------------------------------------- events */
 
 /** Events are derived from the run, so a run id always yields the same chain. */
 export function eventsFor(run: Run): RunEvent[] {
-  const out: RunEvent[] = [];
-  const base = 139;
-  const startMs = Date.parse(run.startedAt);
+  const out: RunEvent[] = []
+  const base = 139
+  const startMs = Date.parse(run.startedAt)
 
   const push = (
     type: RunEvent['type'],
@@ -394,9 +478,9 @@ export function eventsFor(run: Run): RunEvent[] {
     offsetMs: number,
     bytes: number,
   ) => {
-    const seq = base + out.length;
-    const prev = out.length === 0 ? '—' : out[out.length - 1].eventHash;
-    const eventHash = fakeHash(`${run.id}:${seq}`);
+    const seq = base + out.length
+    const prev = out.length === 0 ? '—' : out[out.length - 1].eventHash
+    const eventHash = fakeHash(`${run.id}:${seq}`)
     out.push({
       seq,
       runId: run.id,
@@ -409,64 +493,69 @@ export function eventsFor(run: Run): RunEvent[] {
       createdAt: new Date(startMs + offsetMs).toISOString(),
       payloadBytes: bytes,
       payload: samplePayload(type, run, seq),
-    });
-  };
+    })
+  }
 
-  push('run.started', `trigger:${run.trigger}`, null, 0, 214);
-  push('node.started', 'runtime', 'fetch_application', 120, 96);
-  push('http.request', 'node:fetch_application', 'fetch_application', 180, 512);
-  push('http.response', 'node:fetch_application', 'fetch_application', 940, 8_412);
-  push('llm.request', 'node:screen', 'screen', 1_100, 4_209);
-  push('llm.response', 'provider:anthropic', 'screen', 4_380, 2_884);
-  push('agent.decision', 'node:screen', 'screen', 4_420, 1_002);
+  push('run.started', `trigger:${run.trigger}`, null, 0, 214)
+  push('node.started', 'runtime', 'fetch_application', 120, 96)
+  push('http.request', 'node:fetch_application', 'fetch_application', 180, 512)
+  push('http.response', 'node:fetch_application', 'fetch_application', 940, 8_412)
+  push('llm.request', 'node:screen', 'screen', 1_100, 4_209)
+  push('llm.response', 'provider:anthropic', 'screen', 4_380, 2_884)
+  push('agent.decision', 'node:screen', 'screen', 4_420, 1_002)
 
   if (run.state === 'waiting_approval') {
-    push('approval.requested', 'node:approve', 'approve', 4_600, 640);
-    return out;
+    push('approval.requested', 'node:approve', 'approve', 4_600, 640)
+    return out
   }
 
   if (run.state === 'cancelled') {
-    push('run.cancelled', 'user:m.giron', null, 5_000, 180);
-    return out;
+    push('run.cancelled', 'user:m.giron', null, 5_000, 180)
+    return out
   }
 
-  push('approval.requested', 'node:approve', 'approve', 4_600, 640);
-  push('approval.granted', 'user:d.okoye', 'approve', 128_400, 712);
-  push('secret.resolved', 'runtime', 'notify_recruiter', 128_600, 88);
-  push('node.started', 'runtime', 'notify_recruiter', 128_700, 96);
+  push('approval.requested', 'node:approve', 'approve', 4_600, 640)
+  push('approval.granted', 'user:d.okoye', 'approve', 128_400, 712)
+  push('secret.resolved', 'runtime', 'notify_recruiter', 128_600, 88)
+  push('node.started', 'runtime', 'notify_recruiter', 128_700, 96)
 
   if (run.state === 'failed') {
-    push('run.failed', 'runtime', 'notify_recruiter', 129_900, 402);
+    push('run.failed', 'runtime', 'notify_recruiter', 129_900, 402)
   } else if (run.state !== 'running' && run.state !== 'pending') {
-    push('run.completed', 'runtime', null, 130_400, 264);
+    push('run.completed', 'runtime', null, 130_400, 264)
   }
 
   // The tamper: one stored hash no longer matches its recomputed value.
   if (run.divergesAt !== null) {
-    const target = out.find((e) => e.type === 'approval.granted');
-    if (target) target.recomputedHash = fakeHash(`${run.id}:recomputed`);
+    const target = out.find((e) => e.type === 'approval.granted')
+    if (target) target.recomputedHash = fakeHash(`${run.id}:recomputed`)
   }
 
-  return out;
+  return out
 }
 
-function samplePayload(
-  type: RunEvent['type'],
-  run: Run,
-  seq: number,
-): Record<string, unknown> {
+function samplePayload(type: RunEvent['type'], run: Run, seq: number): Record<string, unknown> {
   switch (type) {
     case 'run.started':
-      return { run_id: run.id, workflow: run.workflow, env: run.env, def_hash: run.defHash };
+      return {
+        run_id: run.id,
+        workflow: run.workflow,
+        env: run.env,
+        def_hash: run.defHash,
+      }
     case 'http.response':
-      return { status: 200, bytes: 8412, url: 'https://api.example/applications/8841' };
+      return {
+        status: 200,
+        bytes: 8412,
+        url: 'https://api.example/applications/8841',
+      }
     case 'llm.request':
       return {
         model: 'claude-sonnet-4-5',
         max_tokens: 2048,
         prompt_hash: fakeHash(`${run.id}:prompt`),
         tools: ['clause_lookup'],
-      };
+      }
     case 'llm.response':
       return {
         model_returned: 'claude-sonnet-4-5-20260514',
@@ -474,31 +563,39 @@ function samplePayload(
         output_tokens: 604,
         latency_ms: 3280,
         response_hash: fakeHash(`${run.id}:resp`),
-      };
+      }
     case 'agent.decision':
       return {
         iteration: 2,
         tool: 'score_candidate',
         args_hash: fakeHash(`${run.id}:args`),
-        rationale: 'Role brief requires 3 years of regulated-sector delivery; CV evidences 11 months.',
-      };
+        rationale:
+          'Role brief requires 3 years of regulated-sector delivery; CV evidences 11 months.',
+      }
     case 'approval.granted':
       return {
         step: 'approve',
         actor: 'user:d.okoye',
         reason: 'Transcript reviewed; outcome consistent with the role brief.',
-      };
+      }
     case 'secret.resolved':
-      return { reference: '{{secrets.slack_bot_token}}', resolved: '[redacted]' };
+      return {
+        reference: '{{secrets.slack_bot_token}}',
+        resolved: '[redacted]',
+      }
     case 'run.failed':
-      return { reason: 'limit_exceeded', limit: 'max_step_payload_mb', value: 11.4 };
+      return {
+        reason: 'limit_exceeded',
+        limit: 'max_step_payload_mb',
+        value: 11.4,
+      }
     default:
-      return { seq };
+      return { seq }
   }
 }
 
 export function verifyFor(run: Run): VerifyResult {
-  const failed = run.chainOk === false;
+  const failed = run.chainOk === false
   return {
     runId: run.id,
     chainHead: fakeHash(`${run.id}:head`),
@@ -512,42 +609,81 @@ export function verifyFor(run: Run): VerifyResult {
           ? `Recomputed hash at seq ${run.divergesAt} does not match the stored value.`
           : 'Every hash recomputes from the first event forward.',
       },
-      { name: 'definition.resolve', verdict: 'pass', detail: `Definition ${run.defHash} resolved.` },
-      { name: 'oversight.attest', verdict: 'pass', detail: 'All human decisions carry an actor and a reason.' },
-      { name: 'secrets.redact', verdict: 'pass', detail: 'No secret value appears in any payload.' },
-      { name: 'export.manifest', verdict: 'pass', detail: 'Manifest digests agree with the payload store.' },
+      {
+        name: 'definition.resolve',
+        verdict: 'pass',
+        detail: `Definition ${run.defHash} resolved.`,
+      },
+      {
+        name: 'oversight.attest',
+        verdict: 'pass',
+        detail: 'All human decisions carry an actor and a reason.',
+      },
+      {
+        name: 'secrets.redact',
+        verdict: 'pass',
+        detail: 'No secret value appears in any payload.',
+      },
+      {
+        name: 'export.manifest',
+        verdict: 'pass',
+        detail: 'Manifest digests agree with the payload store.',
+      },
     ],
-  };
+  }
 }
 
 /* ------------------------------------------------------------- approvals */
 
-const QUESTIONS = [
-  'Reject this candidate and send the templated response?',
-  'File this invoice against the disputed-supplier ledger?',
-  'Escalate this ticket to the regulated-customer queue?',
-  'Send the drafted clause amendment to counsel?',
-];
+/* Question and rationale travel together. They were split before, so an
+   invoice-filing decision was justified with a candidate's interview score —
+   the one thing an approval screen must never do is show a reason that belongs
+   to a different decision. */
+const DECISIONS = [
+  {
+    question: 'Reject this candidate and send the templated response?',
+    summary:
+      'Agent scored 41/100 against the role brief. Cited 11 months regulated-sector delivery against a 3-year requirement.',
+  },
+  {
+    question: 'File this invoice against the disputed-supplier ledger?',
+    summary:
+      'Extracted total is €48,210 against a €31,000 purchase order. The supplier is flagged in an open dispute opened 34 days ago.',
+  },
+  {
+    question: 'Escalate this ticket to the regulated-customer queue?',
+    summary:
+      'Classifier matched the regulated-customer policy on two of three signals. The account tier could not be confirmed from the payload.',
+  },
+  {
+    question: 'Send the drafted clause amendment to counsel?',
+    summary:
+      'The agent rewrote the liability cap from unlimited to 12 months of fees. Every recommendation in this workflow requires counsel approval before it lands.',
+  },
+]
 
 export const APPROVALS: Approval[] = RUNS.filter((r) => r.state === 'waiting_approval').map(
   (run, i) => {
-    const r = rng(`ap${run.id}`);
-    const waitingMs = int(r, 4, 2600) * MIN;
+    const r = rng(`ap${run.id}`)
+    const waitingMs = int(r, 4, 2600) * MIN
+    const decision = DECISIONS[i % DECISIONS.length]
     return {
       runId: run.id,
-      seq: 147,
+      /* The approval sits at the run's own step count, not at a constant: two
+         runs of different lengths parking at the same `seq` is not a thing the
+         log can produce. */
+      seq: run.steps,
       workflow: run.workflow,
       workflowName: run.workflowName,
       env: run.env,
       node: 'approve',
-      question: QUESTIONS[i % QUESTIONS.length],
+      question: decision.question,
       requestedAt: iso(waitingMs),
       waitingMs,
-      summary:
-        'Agent scored 41/100 against the role brief. Cited 11 months regulated-sector delivery against a 3-year requirement.',
-    };
+      summary: decision.summary,
+    }
   },
-);
+)
 
 /* --------------------------------------------------------------- secrets */
 
@@ -609,7 +745,7 @@ export const SECRETS: Secret[] = [
     referencedBy: [],
     setIn: [],
   },
-];
+]
 
 export const LIMITS: TenantLimits = {
   concurrency: { used: 3, limit: 10 },
@@ -618,16 +754,16 @@ export const LIMITS: TenantLimits = {
   maxRunMinutes: 30,
   maxStepPayloadMb: 10,
   maxSteps: 500,
-};
+}
 
 /* --------------------------------------------------------------- derived */
 
 export function overview(inScope: (slug: string) => boolean = () => true): OverviewStats {
-  const since = EPOCH - DAY;
+  const since = EPOCH - DAY
   /* Folded from the same rows the tables below the figures render, so a scoped
      overview can never disagree with the scoped list underneath it. */
-  const runs = RUNS.filter((r) => inScope(r.workflow));
-  const recent = runs.filter((r) => Date.parse(r.startedAt) >= since);
+  const runs = RUNS.filter((r) => inScope(r.workflow))
+  const recent = runs.filter((r) => Date.parse(r.startedAt) >= since)
   return {
     runs24h: recent.length,
     failures24h: recent.filter((r) => r.state === 'failed').length,
@@ -635,7 +771,7 @@ export function overview(inScope: (slug: string) => boolean = () => true): Overv
     verified: runs.filter((r) => r.chainOk === true).length,
     divergences: runs.filter((r) => r.chainOk === false).length,
     spendUsd30d: Math.round(runs.reduce((a, r) => a + r.costUsd, 0) * 100) / 100,
-  };
+  }
 }
 
 /** Runs per hour over the last 24h, for the activity strip. */
@@ -643,19 +779,19 @@ export function activity(
   inScope: (slug: string) => boolean = () => true,
 ): { hour: number; total: number; failed: number }[] {
   return Array.from({ length: 24 }, (_, i) => {
-    const hi = EPOCH - i * HOUR;
-    const lo = hi - HOUR;
+    const hi = EPOCH - i * HOUR
+    const lo = hi - HOUR
     const inBucket = RUNS.filter((r) => {
-      if (!inScope(r.workflow)) return false;
-      const t = Date.parse(r.startedAt);
-      return t > lo && t <= hi;
-    });
+      if (!inScope(r.workflow)) return false
+      const t = Date.parse(r.startedAt)
+      return t > lo && t <= hi
+    })
     return {
       hour: 23 - i,
       total: inBucket.length,
       failed: inBucket.filter((r) => r.state === 'failed').length,
-    };
-  }).reverse();
+    }
+  }).reverse()
 }
 
 /* ---------------------------------------------------------------- usage
@@ -668,48 +804,82 @@ export function activity(
 
 /** Dollars per million tokens, as billed by each provider. */
 const MODEL_CATALOGUE = [
-  { model: 'claude-sonnet-4-5', provider: 'Anthropic', priceIn: 3, priceOut: 15, weight: 0.44 },
-  { model: 'claude-haiku-4-5', provider: 'Anthropic', priceIn: 1, priceOut: 5, weight: 0.24 },
-  { model: 'gpt-4.1-mini', provider: 'OpenAI', priceIn: 0.4, priceOut: 1.6, weight: 0.16 },
-  { model: 'gemini-2.5-flash', provider: 'Google', priceIn: 0.3, priceOut: 2.5, weight: 0.1 },
-  { model: 'llama-3.3-70b', provider: 'Groq', priceIn: 0.59, priceOut: 0.79, weight: 0.06 },
-];
+  {
+    model: 'claude-sonnet-4-5',
+    provider: 'Anthropic',
+    priceIn: 3,
+    priceOut: 15,
+    weight: 0.44,
+  },
+  {
+    model: 'claude-haiku-4-5',
+    provider: 'Anthropic',
+    priceIn: 1,
+    priceOut: 5,
+    weight: 0.24,
+  },
+  {
+    model: 'gpt-4.1-mini',
+    provider: 'OpenAI',
+    priceIn: 0.4,
+    priceOut: 1.6,
+    weight: 0.16,
+  },
+  {
+    model: 'gemini-2.5-flash',
+    provider: 'Google',
+    priceIn: 0.3,
+    priceOut: 2.5,
+    weight: 0.1,
+  },
+  {
+    model: 'llama-3.3-70b',
+    provider: 'Groq',
+    priceIn: 0.59,
+    priceOut: 0.79,
+    weight: 0.06,
+  },
+]
 
 const RANGE_SPEC: Record<UsageRange, { buckets: number; step: number; grain: 'hour' | 'day' }> = {
   '24h': { buckets: 24, step: HOUR, grain: 'hour' },
   '7d': { buckets: 7, step: DAY, grain: 'day' },
   '30d': { buckets: 30, step: DAY, grain: 'day' },
-};
+}
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+const round2 = (n: number) => Math.round(n * 100) / 100
 
 /** Percentile over a sorted array, nearest-rank. Small arrays, so no interpolation. */
 function percentile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  const i = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
-  return sorted[i];
+  if (sorted.length === 0) return 0
+  const i = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)
+  return sorted[i]
 }
 
-export function usage(range: UsageRange = '7d'): UsageReport {
-  const { buckets: n, step, grain } = RANGE_SPEC[range];
-  const to = EPOCH;
-  const from = to - n * step;
-  const perBucket = grain === 'hour' ? 1 : 24;
+export function usage(
+  range: UsageRange = '7d',
+  scoped: (slug: string) => boolean = () => true,
+): UsageReport {
+  const { buckets: n, step, grain } = RANGE_SPEC[range]
+  const to = EPOCH
+  const from = to - n * step
+  const perBucket = grain === 'hour' ? 1 : 24
 
   const buckets: UsageBucket[] = Array.from({ length: n }, (_, i) => {
-    const r = rng(`usage:${range}:${i}`);
-    const start = from + i * step;
+    const r = rng(`usage:${range}:${i}`)
+    const start = from + i * step
     /* Weekday shape: weekends run roughly a third of a weekday's traffic, and
        the load climbs across the working day. Without it every bucket is the
        same height and the chart says nothing. */
-    const d = new Date(start);
-    const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
-    const hourly = grain === 'hour' ? 0.45 + 0.55 * Math.sin((Math.PI * ((d.getUTCHours() + 20) % 24)) / 24) : 1;
-    const base = (weekend ? 0.34 : 1) * hourly * perBucket * int(r, 26, 44);
-    const runs = Math.max(1, Math.round(base * (0.85 + r() * 0.3)));
-    const failed = Math.round(runs * (0.012 + r() * 0.03));
-    const tokensIn = Math.round(runs * int(r, 900, 2600));
-    const tokensOut = Math.round(tokensIn * (0.22 + r() * 0.18));
+    const d = new Date(start)
+    const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6
+    const hourly =
+      grain === 'hour' ? 0.45 + 0.55 * Math.sin((Math.PI * ((d.getUTCHours() + 20) % 24)) / 24) : 1
+    const base = (weekend ? 0.34 : 1) * hourly * perBucket * int(r, 26, 44)
+    const runs = Math.max(1, Math.round(base * (0.85 + r() * 0.3)))
+    const failed = Math.round(runs * (0.012 + r() * 0.03))
+    const tokensIn = Math.round(runs * int(r, 900, 2600))
+    const tokensOut = Math.round(tokensIn * (0.22 + r() * 0.18))
     return {
       start: new Date(start).toISOString(),
       runs,
@@ -720,28 +890,25 @@ export function usage(range: UsageRange = '7d'): UsageReport {
       costUsd: round2((tokensIn / 1e6) * 2.1 + (tokensOut / 1e6) * 9.4 + runs * 0.0016),
       tokensIn,
       tokensOut,
-    };
-  });
+    }
+  })
 
-  const sum = (f: (b: UsageBucket) => number) => buckets.reduce((a, b) => a + f(b), 0);
-  const p50s = buckets.map((b) => b.p50Ms).sort((a, b) => a - b);
-  const p95s = buckets.map((b) => b.p95Ms).sort((a, b) => a - b);
-  const totalRuns = sum((b) => b.runs);
-  const totalCost = round2(sum((b) => b.costUsd));
+  const sum = (f: (b: UsageBucket) => number) => buckets.reduce((a, b) => a + f(b), 0)
+  const p50s = buckets.map((b) => b.p50Ms).sort((a, b) => a - b)
+  const p95s = buckets.map((b) => b.p95Ms).sort((a, b) => a - b)
+  const totalRuns = sum((b) => b.runs)
+  const totalCost = round2(sum((b) => b.costUsd))
 
   /* Slices are shares of the same totals, so the parts add up to the whole —
      a breakdown that does not reconcile with the headline is worse than none. */
-  const slice = (
-    seed: string,
-    entries: { key: string; label: string }[],
-  ): UsageSlice[] => {
-    const r = rng(`slice:${range}:${seed}`);
-    const weights = entries.map(() => 0.2 + r());
-    const total = weights.reduce((a, w) => a + w, 0);
+  const slice = (seed: string, entries: { key: string; label: string }[]): UsageSlice[] => {
+    const r = rng(`slice:${range}:${seed}`)
+    const weights = entries.map(() => 0.2 + r())
+    const total = weights.reduce((a, w) => a + w, 0)
     return entries
       .map((e, i) => {
-        const share = weights[i] / total;
-        const runs = Math.round(totalRuns * share);
+        const share = weights[i] / total
+        const runs = Math.round(totalRuns * share)
         return {
           key: e.key,
           label: e.label,
@@ -750,24 +917,24 @@ export function usage(range: UsageRange = '7d'): UsageReport {
           p95Ms: int(r, 6000, 30_000),
           costUsd: round2(totalCost * share),
           share,
-        };
+        }
       })
-      .sort((a, b) => b.costUsd - a.costUsd);
-  };
+      .sort((a, b) => b.costUsd - a.costUsd)
+  }
 
   const models: ModelUsage[] = MODEL_CATALOGUE.map((mdl, i) => {
-    const r = rng(`model:${range}:${mdl.model}`);
-    const tokensIn = Math.round(sum((b) => b.tokensIn) * mdl.weight);
-    const tokensOut = Math.round(sum((b) => b.tokensOut) * mdl.weight);
-    const cachedTokensIn = Math.round(tokensIn * (0.18 + r() * 0.4));
-    const calls = Math.max(1, Math.round(totalRuns * mdl.weight * (0.6 + r() * 1.4)));
+    const r = rng(`model:${range}:${mdl.model}`)
+    const tokensIn = Math.round(sum((b) => b.tokensIn) * mdl.weight)
+    const tokensOut = Math.round(sum((b) => b.tokensOut) * mdl.weight)
+    const cachedTokensIn = Math.round(tokensIn * (0.18 + r() * 0.4))
+    const calls = Math.max(1, Math.round(totalRuns * mdl.weight * (0.6 + r() * 1.4)))
     /* Cached input tokens bill at a tenth of the list rate on every provider
        here, which is why the saving is worth showing next to the spend. */
     const costUsd =
       ((tokensIn - cachedTokensIn) / 1e6) * mdl.priceIn +
       (cachedTokensIn / 1e6) * mdl.priceIn * 0.1 +
-      (tokensOut / 1e6) * mdl.priceOut;
-    const uncachedCostUsd = (tokensIn / 1e6) * mdl.priceIn + (tokensOut / 1e6) * mdl.priceOut;
+      (tokensOut / 1e6) * mdl.priceOut
+    const uncachedCostUsd = (tokensIn / 1e6) * mdl.priceIn + (tokensOut / 1e6) * mdl.priceOut
     return {
       model: mdl.model,
       provider: mdl.provider,
@@ -781,51 +948,96 @@ export function usage(range: UsageRange = '7d'): UsageReport {
       uncachedCostUsd: round2(uncachedCostUsd),
       avgOutPerCall: Math.round(tokensOut / calls),
       _i: i,
-    };
-  }).map(({ _i, ...m }) => m);
+    }
+  }).map(({ _i, ...m }) => m)
 
   /* Month to date, then straight line to month end at the observed daily rate.
      One multiplication, reproducible by hand from the two numbers shown. */
-  const day = new Date(EPOCH);
-  const daysElapsed = day.getUTCDate();
-  const daysInMonth = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
-  const basisDays = Math.max(1, (n * step) / DAY);
-  const dailyCost = totalCost / basisDays;
-  const dailyRuns = totalRuns / basisDays;
+  const day = new Date(EPOCH)
+  const daysElapsed = day.getUTCDate()
+  const daysInMonth = new Date(
+    Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0),
+  ).getUTCDate()
+  const basisDays = Math.max(1, (n * step) / DAY)
+  const dailyCost = totalCost / basisDays
+  const dailyRuns = totalRuns / basisDays
+
+  /* Scope. Every other list in the app narrows to the project scope; a spend
+     figure that silently kept counting the whole organisation would be the
+     one screen that lies. The workflow slices are the ground truth: drop the
+     out-of-scope rows, and their combined share scales the buckets, the
+     models and the projection, so the breakdown still reconciles with the
+     headline it sits under. */
+  const wfAll = slice(
+    'wf',
+    WF_SEEDS.map((w) => ({ key: w.slug, label: w.name })),
+  )
+  const wfKept = wfAll.filter((s) => scoped(s.key))
+  const share = wfKept.reduce((a, s) => a + s.share, 0) || 1
+  const at = (v: number) => Math.round(v * share)
+  const at2 = (v: number) => round2(v * share)
+
+  const scopedBuckets = buckets.map((b) => ({
+    ...b,
+    runs: at(b.runs),
+    failed: at(b.failed),
+    approvals: at(b.approvals),
+    costUsd: at2(b.costUsd),
+    tokensIn: at(b.tokensIn),
+    tokensOut: at(b.tokensOut),
+  }))
 
   return {
     range,
     from: new Date(from).toISOString(),
     to: new Date(to).toISOString(),
     grain,
-    buckets,
+    buckets: scopedBuckets,
     totals: {
-      runs: totalRuns,
-      failed: sum((b) => b.failed),
-      approvals: sum((b) => b.approvals),
-      costUsd: totalCost,
-      tokensIn: sum((b) => b.tokensIn),
-      tokensOut: sum((b) => b.tokensOut),
+      runs: at(totalRuns),
+      failed: at(sum((b) => b.failed)),
+      approvals: at(sum((b) => b.approvals)),
+      costUsd: at2(totalCost),
+      tokensIn: at(sum((b) => b.tokensIn)),
+      tokensOut: at(sum((b) => b.tokensOut)),
       p50Ms: percentile(p50s, 50),
       p95Ms: percentile(p95s, 95),
-      verified: Math.round(totalRuns * 0.82),
-      divergences: RUNS.filter((r) => r.chainOk === false).length,
+      verified: at(Math.round(totalRuns * 0.82)),
+      divergences: RUNS.filter((r) => r.chainOk === false && scoped(r.workflow)).length,
     },
-    byWorkflow: slice('wf', WF_SEEDS.map((w) => ({ key: w.slug, label: w.name }))),
-    byEnvironment: slice('env', PIPELINE.map((e) => ({ key: e.slug, label: e.name }))),
+    byWorkflow: wfKept.map((s) => ({ ...s, share: s.share / share })),
+    byEnvironment: slice(
+      'env',
+      PIPELINE.map((e) => ({ key: e.slug, label: e.name })),
+    ).map((s) => ({ ...s, runs: at(s.runs), failed: at(s.failed), costUsd: at2(s.costUsd) })),
     byTrigger: slice('trg', [
       { key: 'webhook', label: 'webhook' },
       { key: 'cron', label: 'cron' },
       { key: 'manual', label: 'manual' },
-    ]),
-    models: models.sort((a, b) => b.costUsd - a.costUsd),
+    ]).map((s) => ({ ...s, runs: at(s.runs), failed: at(s.failed), costUsd: at2(s.costUsd) })),
+    models: models
+      .map((mdl) => {
+        const calls = Math.max(1, at(mdl.calls))
+        const tokensOut = at(mdl.tokensOut)
+        return {
+          ...mdl,
+          calls,
+          tokensIn: at(mdl.tokensIn),
+          tokensOut,
+          cachedTokensIn: at(mdl.cachedTokensIn),
+          costUsd: at2(mdl.costUsd),
+          uncachedCostUsd: at2(mdl.uncachedCostUsd),
+          avgOutPerCall: Math.round(tokensOut / calls),
+        }
+      })
+      .sort((a, b) => b.costUsd - a.costUsd),
     projection: {
-      costUsd: round2(dailyCost * daysInMonth),
-      runs: Math.round(dailyRuns * daysInMonth),
+      costUsd: at2(dailyCost * daysInMonth),
+      runs: at(dailyRuns * daysInMonth),
       basisDays,
-      monthToDateUsd: round2(dailyCost * daysElapsed),
+      monthToDateUsd: at2(dailyCost * daysElapsed),
     },
-  };
+  }
 }
 
 /* ------------------------------------------------------------ definitions
@@ -840,15 +1052,15 @@ export function usage(range: UsageRange = '7d'): UsageReport {
  * hash; the real endpoint resolves the hash.
  */
 export function definitionFor(_hash: string): WorkflowDefinition {
-  return STARTER_DEFINITION;
+  return STARTER_DEFINITION
 }
 
 /** One step's payloads and events. Loaded when a step is opened, never before. */
 export function stepDetail(run: Run, node: string) {
-  const events = eventsFor(run).filter((e) => e.node === node);
+  const events = eventsFor(run).filter((e) => e.node === node)
   const inputEvent = events.find(
     (e) => e.type === 'node.started' || e.type === 'http.request' || e.type === 'llm.request',
-  );
+  )
   const outputEvent = [...events]
     .reverse()
     .find(
@@ -857,13 +1069,13 @@ export function stepDetail(run: Run, node: string) {
         e.type === 'http.response' ||
         e.type === 'llm.response' ||
         e.type === 'agent.decision',
-    );
+    )
   return {
     node,
     input: inputEvent?.payload ?? null,
     output: outputEvent?.payload ?? null,
     events,
-  };
+  }
 }
 
 /* ----------------------------------------------------------------- logs */
@@ -871,35 +1083,35 @@ export function stepDetail(run: Run, node: string) {
 /** Every event across every run, newest first. The backend paginates; here the
     whole set is small enough to filter in place. */
 export function logLines(query: LogQuery = {}): LogLine[] {
-  const q = query.q?.trim().toLowerCase();
-  const out: LogLine[] = [];
+  const q = query.q?.trim().toLowerCase()
+  const out: LogLine[] = []
 
   for (const run of RUNS) {
-    if (query.workflow && run.workflow !== query.workflow) continue;
-    if (query.env && run.env !== query.env) continue;
-    if (query.divergedOnly && run.chainOk !== false) continue;
+    if (query.workflow && run.workflow !== query.workflow) continue
+    if (query.env && run.env !== query.env) continue
+    if (query.divergedOnly && run.chainOk !== false) continue
 
     for (const ev of eventsFor(run)) {
-      if (query.type && ev.type !== query.type) continue;
+      if (query.type && ev.type !== query.type) continue
       if (
         q &&
         !`${ev.type} ${ev.node ?? ''} ${ev.actor} ${run.id} ${run.workflowName}`
           .toLowerCase()
           .includes(q)
       )
-        continue;
+        continue
       out.push({
         ...ev,
         workflow: run.workflow,
         workflowName: run.workflowName,
         env: run.env,
         runState: run.state,
-      });
+      })
     }
   }
 
-  out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  return query.limit ? out.slice(0, query.limit) : out;
+  out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+  return query.limit ? out.slice(0, query.limit) : out
 }
 
 /* ----------------------------------------------------- editor definition */
@@ -908,13 +1120,68 @@ export const STARTER_DEFINITION: WorkflowDefinition = {
   version: 1,
   name: 'recruiting-screen',
   nodes: [
-    { id: 'inbound', kind: 'trigger.webhook', x: 0, y: 120, config: { path: '/hooks/applications', hmac: true } },
-    { id: 'fetch_application', kind: 'connection.http', x: 260, y: 120, config: { method: 'GET', url: 'https://api.example/applications/{{trigger.id}}', timeout_ms: 8000, retries: 2 } },
-    { id: 'screen', kind: 'model.agent', x: 520, y: 120, config: { model: 'claude-sonnet-4-5', max_iterations: 6, budget_usd: 0.5, tools: ['score_candidate', 'clause_lookup'] } },
-    { id: 'gate', kind: 'logic.branch', x: 780, y: 120, config: { expression: 'score < 50' } },
-    { id: 'approve', kind: 'approval', x: 1040, y: 24, config: { assignee: 'recruiting@northwind.example', question: 'Reject this candidate?' } },
-    { id: 'notify_recruiter', kind: 'connection.slack', x: 1300, y: 24, config: { token: '{{secrets.slack_bot_token}}', channel: '#hiring-ops' } },
-    { id: 'advance', kind: 'connection.email', x: 1040, y: 232, config: { to: '{{application.email}}', template: 'interview-invite' } },
+    {
+      id: 'inbound',
+      kind: 'trigger.webhook',
+      x: 0,
+      y: 120,
+      config: { path: '/hooks/applications', hmac: true },
+    },
+    {
+      id: 'fetch_application',
+      kind: 'connection.http',
+      x: 260,
+      y: 120,
+      config: {
+        method: 'GET',
+        url: 'https://api.example/applications/{{trigger.id}}',
+        timeout_ms: 8000,
+        retries: 2,
+      },
+    },
+    {
+      id: 'screen',
+      kind: 'model.agent',
+      x: 520,
+      y: 120,
+      config: {
+        model: 'claude-sonnet-4-5',
+        max_iterations: 6,
+        budget_usd: 0.5,
+        tools: ['score_candidate', 'clause_lookup'],
+      },
+    },
+    {
+      id: 'gate',
+      kind: 'logic.branch',
+      x: 780,
+      y: 120,
+      config: { expression: 'score < 50' },
+    },
+    {
+      id: 'approve',
+      kind: 'approval',
+      x: 1040,
+      y: 24,
+      config: {
+        assignee: 'recruiting@northwind.example',
+        question: 'Reject this candidate?',
+      },
+    },
+    {
+      id: 'notify_recruiter',
+      kind: 'connection.slack',
+      x: 1300,
+      y: 24,
+      config: { token: '{{secrets.slack_bot_token}}', channel: '#hiring-ops' },
+    },
+    {
+      id: 'advance',
+      kind: 'connection.email',
+      x: 1040,
+      y: 232,
+      config: { to: '{{application.email}}', template: 'interview-invite' },
+    },
   ],
   edges: [
     { id: 'e1', source: 'inbound', target: 'fetch_application' },
@@ -924,7 +1191,7 @@ export const STARTER_DEFINITION: WorkflowDefinition = {
     { id: 'e5', source: 'gate', target: 'advance', label: 'false' },
     { id: 'e6', source: 'approve', target: 'notify_recruiter' },
   ],
-};
+}
 
 /* ------------------------------------------------------------- projects */
 
@@ -949,7 +1216,8 @@ export const PROJECTS: Project[] = [
   {
     id: 'prj_finance',
     name: 'Finance operations',
-    description: 'Ledger-adjacent automation. Every promotion into production needs a second pair of eyes.',
+    description:
+      'Ledger-adjacent automation. Every promotion into production needs a second pair of eyes.',
     tag: 'Finance',
     members: [
       { memberId: 'mem_1', role: 'admin', title: 'Tech lead' },
@@ -966,7 +1234,8 @@ export const PROJECTS: Project[] = [
   {
     id: 'prj_platform',
     name: 'Platform',
-    description: 'Shared workflows the other projects depend on, plus the nightly evaluation suite.',
+    description:
+      'Shared workflows the other projects depend on, plus the nightly evaluation suite.',
     tag: 'Platform',
     members: [
       { memberId: 'mem_1', role: 'owner', title: 'Architect' },
@@ -980,7 +1249,7 @@ export const PROJECTS: Project[] = [
     updatedBy: 't.lindqvist',
     updatedAt: iso(16 * HOUR),
   },
-];
+]
 
 /* --------------------------------------------------------------- alerts */
 
@@ -1049,7 +1318,7 @@ export const ALERT_RULES: AlertRule[] = [
     lastFiredAt: iso(6 * DAY),
     firedCount: 2,
   },
-];
+]
 
 export const ALERT_EVENTS: AlertEvent[] = [
   {
@@ -1088,7 +1357,7 @@ export const ALERT_EVENTS: AlertEvent[] = [
     firedAt: iso(6 * DAY),
     acknowledgedBy: 'm.giron',
   },
-];
+]
 
 /* ------------------------------------------------------------ schedules */
 
@@ -1129,7 +1398,7 @@ export const SCHEDULES: Schedule[] = [
     nextRunAt: iso(-13 * HOUR),
     createdBy: 'p.raman',
   },
-];
+]
 
 /* ---------------------------------------------------------- permissions */
 
@@ -1148,7 +1417,7 @@ export const PERMISSIONS: PermissionMatrix = {
   'member.manage': ['owner', 'admin'],
   'token.manage': ['owner', 'admin'],
   'project.manage': ['owner', 'admin'],
-};
+}
 
 /* ----------------------------------------------------------- draft store
 
@@ -1159,13 +1428,13 @@ export const PERMISSIONS: PermissionMatrix = {
 const DRAFTS = new Map<string, WorkflowDefinition>([
   [STARTER_DEFINITION.name, STARTER_DEFINITION],
   ['recruiting-screen', STARTER_DEFINITION],
-]);
+])
 
 const TRIGGER_KIND: Record<TriggerKind, NodeKind> = {
   webhook: 'trigger.webhook',
   cron: 'trigger.cron',
   manual: 'trigger.manual',
-};
+}
 
 export function blankDefinition(name: string, trigger: TriggerKind): WorkflowDefinition {
   return {
@@ -1173,20 +1442,20 @@ export function blankDefinition(name: string, trigger: TriggerKind): WorkflowDef
     name,
     nodes: [{ id: 'start', kind: TRIGGER_KIND[trigger], x: 80, y: 160, config: {} }],
     edges: [],
-  };
+  }
 }
 
 export function draftFor(slug: string): WorkflowDefinition {
-  const existing = DRAFTS.get(slug);
-  if (existing) return existing;
-  const wf = WORKFLOWS.find((w) => w.slug === slug);
-  const fresh = blankDefinition(wf?.name ?? slug, wf?.trigger ?? 'manual');
-  DRAFTS.set(slug, fresh);
-  return fresh;
+  const existing = DRAFTS.get(slug)
+  if (existing) return existing
+  const wf = WORKFLOWS.find((w) => w.slug === slug)
+  const fresh = blankDefinition(wf?.name ?? slug, wf?.trigger ?? 'manual')
+  DRAFTS.set(slug, fresh)
+  return fresh
 }
 
 export function setDraft(slug: string, def: WorkflowDefinition): void {
-  DRAFTS.set(slug, def);
+  DRAFTS.set(slug, def)
 }
 
 /* ----------------------------------------------------------------- viewer */
@@ -1206,4 +1475,4 @@ export const VIEWER: Viewer = {
   locale: 'en',
   joinedAt: iso(210 * DAY),
   lastActive: iso(4 * MIN),
-};
+}

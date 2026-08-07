@@ -1,27 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, createFileRoute } from '@tanstack/react-router'
-import { useVirtualizer } from '@tanstack/react-virtual'
 import { useDebouncedValue } from '@tanstack/react-pacer'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { AlertTriangle, ChevronRight, Download, Search } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Code } from '#/components/code'
+import { ConfigList } from '#/components/flow/config-list'
+import { SPEC } from '#/components/flow/node-kinds'
+import { Btn, Empty, Hash, PageHeader, Select, Stamp } from '#/components/ui'
 import {
   getDefinition,
   getRun,
   getStepDetail,
-  listLogs,
   listEnvironments,
+  listLogs,
   listWorkflows,
 } from '#/lib/api/client'
-import { Btn, Empty, Hash, PageHeader, Select, Stamp } from '#/components/ui'
-import { Code } from '#/components/code'
-import { SPEC } from '#/components/flow/node-kinds'
-import { ConfigList } from '#/components/flow/config-list'
-import { absolute, bytes, duration } from '#/lib/format'
+import type { DefNode, EventType, LogLine, StepDetail } from '#/lib/api/types'
 import { downloadCsv, downloadJson, exportName } from '#/lib/export'
+import { absolute, bytes, duration } from '#/lib/format'
+import { useNarrow } from '#/lib/use-narrow'
+import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { DefNode, EventType, LogLine, StepDetail } from '#/lib/api/types'
-import { cn } from '#/lib/utils'
-import { useNarrow } from '#/lib/use-narrow'
 
 export const Route = createFileRoute('/logs')({
   loader: async () => ({
@@ -55,10 +55,7 @@ function Logs() {
   const [type, setType] = useState<EventType | ''>('')
   const [divergedOnly, setDivergedOnly] = useState(false)
 
-  const types = useMemo(
-    () => [...new Set(lines.map((l) => l.type))].sort(),
-    [lines],
-  )
+  const types = useMemo(() => [...new Set(lines.map((l) => l.type))].sort(), [lines])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -152,7 +149,11 @@ function Logs() {
           />
         </label>
 
-        <Select value={workflow} onChange={(e) => setWorkflow(e.target.value)} aria-label={m.common_workflow()}>
+        <Select
+          value={workflow}
+          onChange={(e) => setWorkflow(e.target.value)}
+          aria-label={m.common_workflow()}
+        >
           <option value="">{m.logs_all_workflows()}</option>
           {workflows.map((w) => (
             <option key={w.slug} value={w.slug}>
@@ -161,7 +162,11 @@ function Logs() {
           ))}
         </Select>
 
-        <Select value={env} onChange={(e) => setEnv(e.target.value)} aria-label={m.common_environment()}>
+        <Select
+          value={env}
+          onChange={(e) => setEnv(e.target.value)}
+          aria-label={m.common_environment()}
+        >
           <option value="">{m.logs_all_envs()}</option>
           {environments
             .filter((e) => e.kind !== 'draft')
@@ -196,7 +201,10 @@ function Logs() {
         </Btn>
 
         <span className="app-micro text-bone-faint ml-auto">
-          {m.logs_count({ shown: String(filtered.length), total: String(lines.length) })}
+          {m.logs_count({
+            shown: String(filtered.length),
+            total: String(lines.length),
+          })}
         </span>
       </div>
 
@@ -207,13 +215,19 @@ function Logs() {
         <div className="border border-rule">
           {/* The column head is outside the scroller so it stays put. */}
           <div className="hidden lg:grid grid-cols-[5rem_9rem_1fr_9rem_9rem_6rem] gap-4 border-b border-rule px-4 py-2 bg-ink-raised">
-            {[m.logs_col_seq(), m.logs_col_time(), m.logs_col_event(), m.logs_col_run(), m.logs_col_hash(), m.logs_col_size()].map(
-              (h, i) => (
-                <span key={i} className={cn('app-label text-bone-faint', i >= 4 && 'text-right')}>
-                  {h}
-                </span>
-              ),
-            )}
+            {[
+              m.logs_col_seq(),
+              m.logs_col_time(),
+              m.logs_col_event(),
+              m.logs_col_run(),
+              m.logs_col_hash(),
+              m.logs_col_size(),
+            ].map((h, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a fixed header row; the index is the column
+              <span key={i} className={cn('app-label text-bone-faint', i >= 4 && 'text-right')}>
+                {h}
+              </span>
+            ))}
           </div>
 
           <div ref={scroller} className="h-[62vh] overflow-auto">
@@ -233,10 +247,7 @@ function Logs() {
                       width: '100%',
                       transform: `translateY(${v.start}px)`,
                     }}
-                    className={cn(
-                      'border-b border-rule',
-                      line.recomputedHash && 'bg-vermillion/6',
-                    )}
+                    className={cn('border-b border-rule', line.recomputedHash && 'bg-vermillion/6')}
                   >
                     <Row
                       line={line}
@@ -244,9 +255,7 @@ function Logs() {
                       open={openKey === key}
                       onToggle={() => setOpenKey((prev) => (prev === key ? null : key))}
                     />
-                    {openKey === key && (
-                      <LineDetail line={line} lines={filtered} locale={locale} />
-                    )}
+                    {openKey === key && <LineDetail line={line} lines={filtered} locale={locale} />}
                   </div>
                 )
               })}
@@ -312,7 +321,9 @@ function Row({
         <Hash value={line.eventHash} tone={line.recomputedHash ? 'bad' : 'default'} />
       </span>
 
-      <span className="app-data text-bone-faint lg:text-right">{bytes(line.payloadBytes, locale)}</span>
+      <span className="app-data text-bone-faint lg:text-right">
+        {bytes(line.payloadBytes, locale)}
+      </span>
     </div>
   )
 }
@@ -323,15 +334,7 @@ function Row({
    always the same — what was this node configured to do, what went in, what
    came out, how long it took, and what sat either side of it. All of that is
    fetched here rather than loaded for four thousand rows nobody expands. */
-function LineDetail({
-  line,
-  lines,
-  locale,
-}: {
-  line: LogLine
-  lines: LogLine[]
-  locale: string
-}) {
+function LineDetail({ line, lines, locale }: { line: LogLine; lines: LogLine[]; locale: string }) {
   const [detail, setDetail] = useState<StepDetail | null>(null)
   const [node, setNode] = useState<DefNode | null>(null)
   const [elapsedMs, setElapsedMs] = useState<number | null>(null)
@@ -366,9 +369,7 @@ function LineDetail({
 
   /* Neighbours within the same run, in chain order — not the rows that happen
      to sit next to this one after filtering. */
-  const sameRun = lines
-    .filter((l) => l.runId === line.runId)
-    .sort((a, b) => a.seq - b.seq)
+  const sameRun = lines.filter((l) => l.runId === line.runId).sort((a, b) => a.seq - b.seq)
   const at = sameRun.findIndex((l) => l.seq === line.seq)
   const previous = at > 0 ? sameRun[at - 1] : null
   const next = at >= 0 && at < sameRun.length - 1 ? sameRun[at + 1] : null
@@ -424,8 +425,18 @@ function LineDetail({
       {line.payload && !detail?.output && <Block title={m.logs_output()} value={line.payload} />}
 
       <div className="lg:col-span-2 grid sm:grid-cols-2 gap-4 border-t border-rule pt-4">
-        <Neighbour label={m.logs_prev_step()} line={previous} empty={m.logs_no_prev()} locale={locale} />
-        <Neighbour label={m.logs_next_step()} line={next} empty={m.logs_no_next()} locale={locale} />
+        <Neighbour
+          label={m.logs_prev_step()}
+          line={previous}
+          empty={m.logs_no_prev()}
+          locale={locale}
+        />
+        <Neighbour
+          label={m.logs_next_step()}
+          line={next}
+          empty={m.logs_no_next()}
+          locale={locale}
+        />
       </div>
 
       <p className="lg:col-span-2 flex flex-wrap gap-x-6 gap-y-2">

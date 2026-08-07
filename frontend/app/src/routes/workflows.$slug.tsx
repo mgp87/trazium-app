@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useHotkeys } from '@tanstack/react-hotkeys'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import {
+  applyNodeChanges,
   Background,
   BackgroundVariant,
-  Controls,
-  ReactFlow,
-  ReactFlowProvider,
-  applyNodeChanges,
-  useReactFlow,
   type Connection,
+  Controls,
   type Edge,
   type Node,
   type NodeChange,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
 } from '@xyflow/react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import '@xyflow/react/dist/style.css'
 import {
   AlertTriangle,
@@ -26,31 +26,31 @@ import {
   Save,
   UploadCloud,
 } from 'lucide-react'
-import {
-  createWorkflow,
-  getWorkflow,
-  getDefinitionDraft,
-  listRuns,
-  listSecrets,
-  listEnvironments,
-  listRefs,
-  saveDefinitionDraft,
-} from '#/lib/api/client'
-import { fromYaml, hashDefinition, toYaml, validate } from '#/lib/canon'
-import { downloadYaml, readTextFile } from '#/lib/export'
-import { nodeTypes, type DefNodeData } from '#/components/flow/nodes'
-import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
-import { Inspector } from '#/components/flow/inspector'
-import { RunConsole, useSimulation } from '#/components/flow/run-console'
-import { SPEC, defaultConfig } from '#/components/flow/node-kinds'
-import { Btn, Field, Input, Modal, Stamp } from '#/components/ui'
-import { useHoverCard } from '#/components/hover-card'
 import { Code } from '#/components/code'
 import { EnvironmentPipeline } from '#/components/environment-pipeline'
-import { cn } from '#/lib/utils'
-import { useNarrow } from '#/lib/use-narrow'
-import { m } from '#/paraglide/messages'
+import { Inspector } from '#/components/flow/inspector'
+import { defaultConfig, SPEC } from '#/components/flow/node-kinds'
+import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
+import { type DefNodeData, nodeTypes } from '#/components/flow/nodes'
+import { RunConsole, useSimulation } from '#/components/flow/run-console'
+import { useHoverCard } from '#/components/hover-card'
+import { Btn, Field, Input, Modal, Stamp } from '#/components/ui'
+import {
+  createWorkflow,
+  getDefinitionDraft,
+  getWorkflow,
+  listEnvironments,
+  listRefs,
+  listRuns,
+  listSecrets,
+  saveDefinitionDraft,
+} from '#/lib/api/client'
 import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
+import { fromYaml, hashDefinition, toYaml, validate } from '#/lib/canon'
+import { downloadYaml, readTextFile } from '#/lib/export'
+import { useNarrow } from '#/lib/use-narrow'
+import { cn } from '#/lib/utils'
+import { m } from '#/paraglide/messages'
 
 export const Route = createFileRoute('/workflows/$slug')({
   loader: async ({ params }) => ({
@@ -117,6 +117,7 @@ function Editor() {
      — and on first paint the three-column grid has not settled, so the graph
      landed under the palette and looked like it had vanished. Re-fit after
      layout, and again whenever the canvas is actually resized. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the fit depends on the definition as a whole, not on `def.nodes.length` or `def.nodes.map` — narrowing it would re-fit the viewport on every node edit
   useEffect(() => {
     const el = canvas.current
     if (!el) return
@@ -237,6 +238,7 @@ function Editor() {
     return map
   }, [problems])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `measureTick` is a deliberate trigger — it is what re-runs this memo after a measurement pass, and dropping it blanks the canvas on drag again
   const nodes: Node[] = useMemo(
     () =>
       def.nodes.map((n) => ({
@@ -297,10 +299,7 @@ function Editor() {
       for (const change of changes) {
         if (change.type !== 'dimensions' || !change.dimensions) continue
         const seen = measured.current.get(change.id)
-        if (
-          seen?.width === change.dimensions.width &&
-          seen?.height === change.dimensions.height
-        ) {
+        if (seen?.width === change.dimensions.width && seen?.height === change.dimensions.height) {
           continue
         }
         measured.current.set(change.id, change.dimensions)
@@ -310,9 +309,7 @@ function Editor() {
 
       /* Removals arrive here too — Delete on a selected node. Dropping them
          meant the key worked on edges and silently did nothing on nodes. */
-      const removed = new Set(
-        changes.filter((c) => c.type === 'remove').map((c) => c.id),
-      )
+      const removed = new Set(changes.filter((c) => c.type === 'remove').map((c) => c.id))
       const positionChanged = changes.some((c) => c.type === 'position')
       if (removed.size === 0 && !positionChanged) return
 
@@ -329,9 +326,7 @@ function Editor() {
             const p = byId.get(n.id)
             return p ? { ...n, x: p.x, y: p.y } : n
           }),
-        edges: def.edges.filter(
-          (e) => !removed.has(e.source) && !removed.has(e.target),
-        ),
+        edges: def.edges.filter((e) => !removed.has(e.source) && !removed.has(e.target)),
       })
       if (selectedId && removed.has(selectedId)) setSelectedId(null)
     },
@@ -350,7 +345,12 @@ function Editor() {
         ...def,
         edges: [
           ...def.edges,
-          { id: edgeId(conn.source, conn.target, label), source: conn.source, target: conn.target, label },
+          {
+            id: edgeId(conn.source, conn.target, label),
+            source: conn.source,
+            target: conn.target,
+            label,
+          },
         ],
       })
     },
@@ -455,7 +455,12 @@ function Editor() {
               ...incoming.edges.map((e) => {
                 const source = renamed.get(e.source) ?? e.source
                 const target = renamed.get(e.target) ?? e.target
-                return { ...e, source, target, id: edgeId(source, target, e.label) }
+                return {
+                  ...e,
+                  source,
+                  target,
+                  id: edgeId(source, target, e.label),
+                }
               }),
             ],
           })
@@ -497,7 +502,9 @@ function Editor() {
         <span className="flex items-center gap-2">
           <span className="app-label text-bone-faint">{m.common_definition()}</span>
           <span className="app-data text-copper">{hash}</span>
-          <span className="app-label text-bone-faint">{m.editor_revision({ n: String(revision) })}</span>
+          <span className="app-label text-bone-faint">
+            {m.editor_revision({ n: String(revision) })}
+          </span>
           {dirty ? (
             <Stamp tone="wait">{m.editor_unsaved()}</Stamp>
           ) : saved ? (
@@ -509,12 +516,7 @@ function Editor() {
         </span>
 
         <span className="flex flex-wrap items-center gap-2 lg:ml-auto">
-          <Btn
-            variant="ghost"
-            size="sm"
-            className="lg:hidden"
-            onClick={() => setPickerOpen(true)}
-          >
+          <Btn variant="ghost" size="sm" className="lg:hidden" onClick={() => setPickerOpen(true)}>
             <Plus className="size-3.5" />
             {m.editor_quick_add()}
           </Btn>
@@ -602,6 +604,7 @@ function Editor() {
         </aside>
 
         {/* ------------------------------------------------------ canvas */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a drop target, not a control — the same node is added by clicking or pressing Enter in the picker beside it */}
         <div
           ref={canvas}
           className="relative min-h-[240px] lg:min-h-[420px]"
@@ -629,7 +632,10 @@ function Editor() {
             }}
             onPaneClick={() => setSelectedId(null)}
             onEdgesDelete={(removed) =>
-              edit({ ...def, edges: def.edges.filter((e) => !removed.some((r) => r.id === e.id)) })
+              edit({
+                ...def,
+                edges: def.edges.filter((e) => !removed.some((r) => r.id === e.id)),
+              })
             }
             /* Both keys, because half the people who reach for "remove this"
                reach for Backspace and the other half for Delete. */
@@ -675,7 +681,10 @@ function Editor() {
                 )}
               >
                 {pane === key && (
-                  <span className="absolute inset-x-0 -bottom-px h-0.5 bg-copper" aria-hidden="true" />
+                  <span
+                    className="absolute inset-x-0 -bottom-px h-0.5 bg-copper"
+                    aria-hidden="true"
+                  />
                 )}
                 {label}
               </button>
@@ -708,9 +717,7 @@ function Editor() {
                     selected &&
                     edit({
                       ...def,
-                      nodes: def.nodes.map((n) =>
-                        n.id === selected.id ? { ...n, config } : n,
-                      ),
+                      nodes: def.nodes.map((n) => (n.id === selected.id ? { ...n, config } : n)),
                     })
                   }
                   onRename={renameNode}
@@ -843,7 +850,10 @@ function SaveDialog({
         definition: def,
       })
       onClose()
-      await navigate({ to: '/workflows/$slug', params: { slug: created.slug } })
+      await navigate({
+        to: '/workflows/$slug',
+        params: { slug: created.slug },
+      })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -874,7 +884,11 @@ function SaveDialog({
       <div className="grid gap-px bg-rule border border-rule">
         {(
           [
-            ['version', m.editor_save_version({ n: String(nextRevision) }), m.editor_save_version_hint()],
+            [
+              'version',
+              m.editor_save_version({ n: String(nextRevision) }),
+              m.editor_save_version_hint(),
+            ],
             ['fork', m.editor_save_fork(), m.editor_save_fork_hint()],
           ] as const
         ).map(([value, label, hint]) => (

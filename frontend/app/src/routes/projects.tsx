@@ -1,6 +1,7 @@
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import { ArrowRight, Pencil, Plus, Users } from 'lucide-react'
 import { useState } from 'react'
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
-import { Pencil, Plus, Users } from 'lucide-react'
+import { Btn, Empty, Field, Input, Modal, PageHeader, Panel, Select, Stamp } from '#/components/ui'
 import {
   createProject,
   deleteProject,
@@ -10,22 +11,12 @@ import {
   setProjectMembers,
   updateProject,
 } from '#/lib/api/client'
-import {
-  Btn,
-  Empty,
-  Field,
-  Input,
-  Modal,
-  PageHeader,
-  Panel,
-  Select,
-  Stamp,
-} from '#/components/ui'
+import type { Member, Project, Role } from '#/lib/api/types'
 import { count, relative } from '#/lib/format'
+import { setProjectScope } from '#/lib/scope'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { Member, Project, Role } from '#/lib/api/types'
 
 /* Starting points, not a taxonomy. Whatever the organisation types becomes a
    suggestion for the next project through the datalist. */
@@ -86,11 +77,7 @@ function Projects() {
 
   return (
     <>
-      <PageHeader
-        title={m.projects_title()}
-        subtitle={m.projects_subtitle()}
-        actions={newButton}
-      />
+      <PageHeader title={m.projects_title()} subtitle={m.projects_subtitle()} actions={newButton} />
 
       {projects.length === 0 ? (
         <Empty title={m.projects_empty()} hint={m.projects_empty_hint()} action={newButton} />
@@ -110,6 +97,20 @@ function Projects() {
                   <Btn variant="quiet" size="sm" onClick={() => setAssigning(project)}>
                     <Users className="size-3.5" />
                     {m.projects_assign()}
+                  </Btn>
+                  {/* The missing verb on this page. Edit and Assign manage a
+                      project; this one enters it — scope set, overview open,
+                      every list narrowed until the ribbon clears it. */}
+                  <Btn
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setProjectScope(project.id)
+                      void router.navigate({ to: '/' })
+                    }}
+                  >
+                    {m.projects_open()}
+                    <ArrowRight className="size-3.5" />
                   </Btn>
                 </>
               }
@@ -356,43 +357,43 @@ function AssignDialog({
           return (
             <li key={member.id} className="grid gap-2 px-4 py-3">
               <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-3 flex-1 min-w-0">
-                <input
-                  type="checkbox"
-                  checked={Boolean(grant)}
+                <label className="flex items-center gap-3 flex-1 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(grant)}
+                    onChange={(e) =>
+                      setDraft((prev) =>
+                        e.target.checked
+                          ? [...prev, { memberId: member.id, role: member.role }]
+                          : prev.filter((g) => g.memberId !== member.id),
+                      )
+                    }
+                    className="size-4 accent-copper shrink-0"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-bone truncate font-sans">{member.name}</span>
+                    <span className="app-micro text-bone-faint truncate block">{member.email}</span>
+                  </span>
+                </label>
+
+                <Select
+                  value={grant?.role ?? member.role}
+                  disabled={!grant}
                   onChange={(e) =>
                     setDraft((prev) =>
-                      e.target.checked
-                        ? [...prev, { memberId: member.id, role: member.role }]
-                        : prev.filter((g) => g.memberId !== member.id),
+                      prev.map((g) =>
+                        g.memberId === member.id ? { ...g, role: e.target.value as Role } : g,
+                      ),
                     )
                   }
-                  className="size-4 accent-copper shrink-0"
-                />
-                <span className="min-w-0">
-                  <span className="block text-bone truncate font-sans">{member.name}</span>
-                  <span className="app-micro text-bone-faint truncate block">{member.email}</span>
-                </span>
-              </label>
-
-              <Select
-                value={grant?.role ?? member.role}
-                disabled={!grant}
-                onChange={(e) =>
-                  setDraft((prev) =>
-                    prev.map((g) =>
-                      g.memberId === member.id ? { ...g, role: e.target.value as Role } : g,
-                    ),
-                  )
-                }
-                className={cn('shrink-0', !grant && 'opacity-40')}
-              >
-                {(Object.keys(ROLE_LABEL) as Role[]).map((role) => (
-                  <option key={role} value={role}>
-                    {ROLE_LABEL[role]()}
-                  </option>
-                ))}
-              </Select>
+                  className={cn('shrink-0', !grant && 'opacity-40')}
+                >
+                  {(Object.keys(ROLE_LABEL) as Role[]).map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABEL[role]()}
+                    </option>
+                  ))}
+                </Select>
               </div>
 
               {/* The title carries no permission. It is here because "who is

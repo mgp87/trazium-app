@@ -3,10 +3,19 @@
    is the part that has to be right. */
 
 import assert from 'node:assert/strict'
+import { eventsFor, RUNS, STARTER_DEFINITION } from './api/fixtures'
 import { edgeTrail, pathFor, stepStates } from './path'
-import { RUNS, STARTER_DEFINITION, eventsFor } from './api/fixtures'
 
-const run = RUNS.find((r) => r.state === 'completed')!
+/** Assert-and-narrow: a missing fixture is a test failure, not a crash. */
+function must<T>(value: T | undefined, what: string): T {
+  assert.ok(value !== undefined, what)
+  return value
+}
+
+const run = must(
+  RUNS.find((r) => r.state === 'completed'),
+  'fixtures include a completed run',
+)
 const events = eventsFor(run)
 
 /* Every step folds real chain positions, in order, and ends on the hash of its
@@ -17,17 +26,17 @@ for (const step of path) {
   assert.ok(step.seqs.length > 0, `${step.node} folds at least one event`)
   assert.equal(step.firstSeq, step.seqs[0])
   assert.equal(step.lastSeq, step.seqs[step.seqs.length - 1])
-  const last = events.find((e) => e.seq === step.lastSeq)!
+  const last = must(
+    events.find((e) => e.seq === step.lastSeq),
+    `${step.node} lastSeq exists in the log`,
+  )
   assert.equal(step.eventHash, last.eventHash, `${step.node} ends on its last event's hash`)
 }
 
 /* One state per node in the definition, and never one for a node outside it. */
 const steps = stepStates(run, STARTER_DEFINITION, events)
 assert.equal(steps.length, STARTER_DEFINITION.nodes.length)
-assert.deepEqual(
-  steps.map((s) => s.node).sort(),
-  STARTER_DEFINITION.nodes.map((n) => n.id).sort(),
-)
+assert.deepEqual(steps.map((s) => s.node).sort(), STARTER_DEFINITION.nodes.map((n) => n.id).sort())
 
 /* A finished run has no pending steps — an unreached node is a branch not
    taken, which is a different statement and drawn differently. */
@@ -39,7 +48,10 @@ const trail = edgeTrail(STARTER_DEFINITION, steps)
 for (const id of trail.active) assert.ok(!trail.traversed.has(id), `${id} is not both`)
 const phase = new Map(steps.map((s) => [s.node, s.phase]))
 for (const id of trail.traversed) {
-  const edge = STARTER_DEFINITION.edges.find((e) => e.id === id)!
+  const edge = must(
+    STARTER_DEFINITION.edges.find((e) => e.id === id),
+    `${id} is an edge of the definition`,
+  )
   for (const end of [edge.source, edge.target]) {
     assert.ok(
       phase.get(end) !== 'skipped' && phase.get(end) !== 'pending',
@@ -50,7 +62,10 @@ for (const id of trail.traversed) {
 
 /* A running run keeps a frontier: something is unreached, and the edge into it
    is what marches. */
-const liveRun = RUNS.find((r) => r.state === 'running')!
+const liveRun = must(
+  RUNS.find((r) => r.state === 'running'),
+  'fixtures include a running run',
+)
 const liveSteps = stepStates(liveRun, STARTER_DEFINITION, eventsFor(liveRun))
 assert.ok(
   liveSteps.some((s) => s.phase === 'pending'),

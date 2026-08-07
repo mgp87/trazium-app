@@ -28,19 +28,22 @@ export function pathFor(run: Run, events: RunEvent[]): PathStep[] {
 
   for (const ev of events) {
     if (!ev.node || !NODE_EVENTS.has(ev.type)) continue
-    if (!byNode.has(ev.node)) {
-      byNode.set(ev.node, [])
+    let list = byNode.get(ev.node)
+    if (!list) {
+      list = []
+      byNode.set(ev.node, list)
       order.push(ev.node)
     }
-    byNode.get(ev.node)!.push(ev)
+    list.push(ev)
   }
 
   return order.map((node) => {
-    const evs = byNode.get(node)!
+    const evs = byNode.get(node) ?? []
     const first = evs[0]
     const last = evs[evs.length - 1]
     const completed = evs.some((e) => e.type === 'node.completed')
-    const waiting = evs.some((e) => e.type === 'approval.requested') &&
+    const waiting =
+      evs.some((e) => e.type === 'approval.requested') &&
       !evs.some((e) => e.type === 'approval.granted' || e.type === 'approval.denied')
 
     /* A divergence is a property of a chain position, so it lands on whichever
@@ -97,7 +100,8 @@ export function stepStates(
   events: RunEvent[],
 ): StepState[] {
   const path = new Map(pathFor(run, events).map((s) => [s.node, s]))
-  const live = run.state === 'running' || run.state === 'pending' || run.state === 'waiting_approval'
+  const live =
+    run.state === 'running' || run.state === 'pending' || run.state === 'waiting_approval'
 
   return definition.nodes.map((node) => {
     const step = path.get(node.id)

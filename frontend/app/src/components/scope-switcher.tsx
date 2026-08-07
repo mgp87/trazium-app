@@ -1,15 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Check, ChevronDown, FolderKanban } from 'lucide-react'
-import { cn } from '#/lib/utils'
-import {
-  getProjectScope,
-  restoreProjectScope,
-  setProjectScope,
-  subscribeProjectScope,
-} from '#/lib/scope'
-import { m } from '#/paraglide/messages'
+import { useEffect, useRef, useState } from 'react'
 import type { Project } from '#/lib/api/types'
+import { getProjectScope, setProjectScope, subscribeProjectScope } from '#/lib/scope'
+import { cn } from '#/lib/utils'
+import { m } from '#/paraglide/messages'
 
 /* Which project the whole app is looking at.
 
@@ -23,15 +18,10 @@ export function ScopeSwitcher({ projects }: { projects: Project[] }) {
   const [scope, setScope] = useState<string | null>(getProjectScope())
   const wrapper = useRef<HTMLDivElement>(null)
 
-  /* The stored scope is applied after mount, never during render: the server
-     has no localStorage and would produce a different tree. */
-  useEffect(() => {
-    if (restoreProjectScope()) {
-      setScope(getProjectScope())
-      void router.invalidate()
-    }
-    return subscribeProjectScope(() => setScope(getProjectScope()))
-  }, [router])
+  /* No restore step: the scope is a cookie, so the server already rendered
+     the scoped page and `getProjectScope()` read the same value during the
+     first client render. The subscription only tracks changes made after. */
+  useEffect(() => subscribeProjectScope(() => setScope(getProjectScope())), [])
 
   useEffect(() => {
     if (!open) return
@@ -93,7 +83,9 @@ export function ScopeSwitcher({ projects }: { projects: Project[] }) {
               <li key={project.id} className="border-b border-rule">
                 <ScopeOption
                   label={project.name}
-                  meta={m.projects_workflow_count({ count: String(project.workflows.length) })}
+                  meta={m.projects_workflow_count({
+                    count: String(project.workflows.length),
+                  })}
                   active={scope === project.id}
                   onClick={() => choose(project.id)}
                 />

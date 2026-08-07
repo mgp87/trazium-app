@@ -1,22 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
+  type ColumnSizingState,
   createColumnHelper,
   flexRender,
   getCoreRowModel,
   getSortedRowModel,
-  useReactTable,
-  type ColumnSizingState,
   type SortingState,
+  useReactTable,
   type VisibilityState,
 } from '@tanstack/react-table'
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronsUpDown, Columns3 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Run } from '#/lib/api/types'
-import { Btn, StateStamp, Table, Td, Th } from './ui'
 import { duration, money, relative } from '#/lib/format'
-import { getLocale } from '#/paraglide/runtime'
-import { m } from '#/paraglide/messages'
 import { cn } from '#/lib/utils'
+import { m } from '#/paraglide/messages'
+import { getLocale } from '#/paraglide/runtime'
+import { Btn, StateStamp, Table, Td, Th } from './ui'
 
 /** Column metadata the ledger layout needs, beyond what Table Core models. */
 interface ColMeta {
@@ -24,6 +24,8 @@ interface ColMeta {
   width?: string
   /** Dropped in the dashboard's condensed view, and on narrow screens. */
   secondary?: boolean
+  /** Allowed onto a second line below `sm`, so the row fits without scrolling. */
+  wrap?: boolean
   /** The cell owns its own padding, because it contains a full-bleed link. */
   flush?: boolean
 }
@@ -88,7 +90,7 @@ export function RunsTable({
           <Link
             to="/runs/$runId"
             params={{ runId: c.getValue() }}
-            className="block px-4 py-3 text-copper hover:text-copper-bright transition-colors"
+            className="block px-2 sm:px-4 py-3 text-copper hover:text-copper-bright transition-colors"
           >
             {c.getValue().slice(0, 8)}
           </Link>
@@ -98,6 +100,7 @@ export function RunsTable({
       column.accessor('workflowName', {
         header: () => m.common_workflow(),
         cell: (c) => <span className="text-bone">{c.getValue()}</span>,
+        meta: { wrap: true } satisfies ColMeta,
       }),
       column.accessor('env', {
         header: () => m.common_environment(),
@@ -106,7 +109,13 @@ export function RunsTable({
       }),
       column.accessor('state', {
         header: () => m.common_state(),
-        cell: (c) => <StateStamp state={c.getValue()} />,
+        /* `waiting_approval` sets this column's width, and at 390px its stamp
+           alone was 170px of the 350px available — which is why the verdict
+           was being pushed off the edge. It breaks over two lines instead. */
+        cell: (c) => (
+          <StateStamp state={c.getValue()} className="whitespace-normal sm:whitespace-nowrap" />
+        ),
+        meta: { wrap: true } satisfies ColMeta,
       }),
       column.accessor('steps', {
         header: () => m.common_steps(),
@@ -185,7 +194,12 @@ export function RunsTable({
           of the full one, and configuring a preview helps nobody. */}
       {!compact && (
         <div className="relative flex justify-end mb-2">
-          <Btn size="sm" variant="quiet" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}>
+          <Btn
+            size="sm"
+            variant="quiet"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-expanded={menuOpen}
+          >
             <Columns3 className="size-3.5" />
             {m.table_columns()}
           </Btn>
@@ -222,116 +236,127 @@ export function RunsTable({
         </div>
       )}
 
-      <Table>
-      <thead>
-        {table.getHeaderGroups().map((group) => (
-          <tr key={group.id}>
-            {group.headers.map((header) => {
-              const meta = metaOf(header.column.columnDef)
-              if (compact && meta.secondary) return null
-              const sorted = header.column.getIsSorted()
-              return (
-                <Th
-                  key={header.id}
-                  style={
-                    columnSizing[header.column.id]
-                      ? { width: header.getSize() }
-                      : undefined
-                  }
-                  className={cn(meta.align, meta.width, meta.secondary && 'hidden lg:table-cell')}
-                  aria-sort={
-                    sorted === 'asc'
-                      ? 'ascending'
-                      : sorted === 'desc'
-                        ? 'descending'
-                        : 'none'
-                  }
-                >
-                  <span
-                    /* The grip is absolutely placed against the cell, so the
+      {/* Below `sm` the register bleeds past the page gutter to the viewport
+          edge — the widest thing on the page, as the system has it. Those 40px
+          are what let the verdict column stay on screen instead of the row
+          scrolling sideways with the answer off the end of it. */}
+      <div className="-mx-5 sm:mx-0">
+        <Table>
+          <thead>
+            {table.getHeaderGroups().map((group) => (
+              <tr key={group.id}>
+                {group.headers.map((header) => {
+                  const meta = metaOf(header.column.columnDef)
+                  if (compact && meta.secondary) return null
+                  const sorted = header.column.getIsSorted()
+                  return (
+                    <Th
+                      key={header.id}
+                      style={
+                        columnSizing[header.column.id] ? { width: header.getSize() } : undefined
+                      }
+                      className={cn(
+                        meta.align,
+                        meta.width,
+                        meta.secondary && 'hidden lg:table-cell',
+                      )}
+                      aria-sort={
+                        sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'
+                      }
+                    >
+                      <span
+                        /* The grip is absolutely placed against the cell, so the
                        header keeps its own padding and the hit area is the
                        full column height rather than a 2px line. */
-                    className="relative block"
-                  >
-                  <button
-                    type="button"
-                    onClick={header.column.getToggleSortingHandler()}
-                    className={cn(
-                      'app-label inline-flex items-center gap-1.5 transition-colors',
-                      'hover:text-copper focus-visible:text-copper',
-                      sorted ? 'text-copper' : 'text-bone-faint',
-                    )}
-                  >
-                    {flexRender(header.column.columnDef.header, header.getContext())}
-                    {sorted === 'asc' ? (
-                      <ArrowUp className="size-3" />
-                    ) : sorted === 'desc' ? (
-                      <ArrowDown className="size-3" />
-                    ) : (
-                      <ChevronsUpDown className="size-3 opacity-30" aria-hidden="true" />
-                    )}
-                  </button>
-                  {header.column.getCanResize() && (
-                    /* A button rather than a bare separator: the arrow keys
+                        className="relative block"
+                      >
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className={cn(
+                            'app-label inline-flex items-center gap-1.5 transition-colors',
+                            'hover:text-copper focus-visible:text-copper',
+                            sorted ? 'text-copper' : 'text-bone-faint',
+                          )}
+                        >
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {sorted === 'asc' ? (
+                            <ArrowUp className="size-3" />
+                          ) : sorted === 'desc' ? (
+                            <ArrowDown className="size-3" />
+                          ) : (
+                            /* The resting chevron is an affordance, not information.
+                         Below `sm` its width is the difference between the
+                         verdict column fitting and falling off the edge. */
+                            <ChevronsUpDown
+                              className="size-3 opacity-30 hidden sm:block"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                        {header.column.getCanResize() && (
+                          /* A button rather than a bare separator: the arrow keys
                        resize it too, so a column width is not a mouse-only
                        setting. */
-                    <button
-                      type="button"
-                      aria-label={m.table_resize()}
-                      onMouseDown={header.getResizeHandler()}
-                      onTouchStart={header.getResizeHandler()}
-                      onKeyDown={(e) => {
-                        const step = e.shiftKey ? 32 : 8
-                        if (e.key === 'ArrowLeft') {
-                          e.preventDefault()
-                          resizeBy(header.column.id, header.getSize(), -step)
-                        } else if (e.key === 'ArrowRight') {
-                          e.preventDefault()
-                          resizeBy(header.column.id, header.getSize(), step)
-                        }
-                      }}
+                          <button
+                            type="button"
+                            aria-label={m.table_resize()}
+                            onMouseDown={header.getResizeHandler()}
+                            onTouchStart={header.getResizeHandler()}
+                            onKeyDown={(e) => {
+                              const step = e.shiftKey ? 32 : 8
+                              if (e.key === 'ArrowLeft') {
+                                e.preventDefault()
+                                resizeBy(header.column.id, header.getSize(), -step)
+                              } else if (e.key === 'ArrowRight') {
+                                e.preventDefault()
+                                resizeBy(header.column.id, header.getSize(), step)
+                              }
+                            }}
+                            className={cn(
+                              'absolute -right-2 top-0 h-full w-4 cursor-col-resize select-none touch-none',
+                              'after:absolute after:right-2 after:top-0 after:h-full after:w-px after:bg-transparent',
+                              'hover:after:bg-copper focus-visible:after:bg-copper',
+                              header.column.getIsResizing() && 'after:bg-copper',
+                            )}
+                          />
+                        )}
+                      </span>
+                    </Th>
+                  )
+                })}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {table.getRowModel().rows.map((row) => (
+              <tr
+                key={row.id}
+                data-diverged={row.original.chainOk === false ? '' : undefined}
+                className="group transition-colors hover:bg-copper/5 data-diverged:bg-vermillion/6"
+              >
+                {row.getVisibleCells().map((cell) => {
+                  const meta = metaOf(cell.column.columnDef)
+                  if (compact && meta.secondary) return null
+                  return (
+                    <Td
+                      key={cell.id}
                       className={cn(
-                        'absolute -right-2 top-0 h-full w-4 cursor-col-resize select-none touch-none',
-                        'after:absolute after:right-2 after:top-0 after:h-full after:w-px after:bg-transparent',
-                        'hover:after:bg-copper focus-visible:after:bg-copper',
-                        header.column.getIsResizing() && 'after:bg-copper',
+                        meta.align,
+                        meta.flush && 'p-0',
+                        meta.secondary && 'hidden lg:table-cell',
+                        meta.wrap && 'whitespace-normal sm:whitespace-nowrap',
                       )}
-                    />
-                  )}
-                  </span>
-                </Th>
-              )
-            })}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {table.getRowModel().rows.map((row) => (
-          <tr
-            key={row.id}
-            data-diverged={row.original.chainOk === false ? '' : undefined}
-            className="group transition-colors hover:bg-copper/5 data-diverged:bg-vermillion/6"
-          >
-            {row.getVisibleCells().map((cell) => {
-              const meta = metaOf(cell.column.columnDef)
-              if (compact && meta.secondary) return null
-              return (
-                <Td
-                  key={cell.id}
-                  className={cn(
-                    meta.align,
-                    meta.flush && 'p-0',
-                    meta.secondary && 'hidden lg:table-cell',
-                  )}
-                >
-                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                </Td>
-              )
-            })}
-          </tr>
-        ))}
-      </tbody>
-      </Table>
+                    >
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </Td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </div>
     </>
   )
 }

@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { createIsomorphicFn } from '@tanstack/react-start'
+import { getCookie } from '@tanstack/react-start/server'
+import { useSyncExternalStore } from 'react'
 
 /* The project scope.
 
@@ -9,59 +11,71 @@ import { useSyncExternalStore } from 'react';
 
    It is deliberately not a URL search param: it would have to be declared on
    every route, and a link pasted to a colleague would silently carry your
-   scope into their session. It lives in module state, mirrored to
-   localStorage, and the router is invalidated when it changes.
+   scope into their session.
 
-   The server always renders 'all'. The stored value is applied in an effect
-   after mount, so the first client render matches the server's and hydration
-   stays quiet. */
+   It is a cookie, not localStorage, because the app is server-rendered: the
+   server has to render the scoped lists on a full page load, and localStorage
+   is the one place it cannot look. The localStorage version worked until the
+   first scoped reload, where the server's unscoped HTML met the client's
+   scoped data and React threw the whole tree away as a hydration mismatch. */
 
-const KEY = 'trazium:project-scope';
+const KEY = 'trz_scope'
 
-/** `null` means every project — the organisation-wide view. */
-let scope: string | null = null;
+const readCookie = (raw: string | undefined | null): string | null => {
+  const value = raw?.match(/(?:^|;\s*)trz_scope=([^;]+)/)?.[1]
+  return value ? decodeURIComponent(value) : null
+}
 
-const listeners = new Set<() => void>();
+/* One read, two worlds: the request's cookie on the server, document.cookie in
+   the browser. Loaders run in both and must agree. */
+const readScope = createIsomorphicFn()
+  .server((): string | null => {
+    try {
+      return getCookie(KEY) ?? null
+    } catch {
+      /* Outside a request context (build, prerender) there is no cookie jar
+         and no scope. */
+      return null
+    }
+  })
+  .client((): string | null => readCookie(document.cookie))
+
+/** `null` means every project — the organisation-wide view. Client cache;
+ *  the server reads the request cookie directly on every call. */
+let scope: string | null | undefined
+
+const listeners = new Set<() => void>()
 
 export function getProjectScope(): string | null {
-  return scope;
+  if (typeof document === 'undefined') return readScope()
+  if (scope === undefined) scope = readScope()
+  return scope
 }
 
 export function setProjectScope(next: string | null): void {
-  if (scope === next) return;
-  scope = next;
-  if (typeof window !== 'undefined') {
-    if (next) window.localStorage.setItem(KEY, next);
-    else window.localStorage.removeItem(KEY);
+  if (getProjectScope() === next) return
+  scope = next
+  if (typeof document !== 'undefined') {
+    // biome-ignore lint/suspicious/noDocumentCookie: cookieStore is async and Chromium-only; the scope must be readable synchronously on the very next navigation
+    document.cookie = next
+      ? `${KEY}=${encodeURIComponent(next)}; path=/; max-age=31536000; samesite=lax`
+      : `${KEY}=; path=/; max-age=0; samesite=lax`
   }
-  for (const listener of listeners) listener();
-}
-
-/** Read the persisted scope. Client only; returns false when nothing changed. */
-export function restoreProjectScope(): boolean {
-  if (typeof window === 'undefined') return false;
-  const stored = window.localStorage.getItem(KEY);
-  if (!stored || stored === scope) return false;
-  scope = stored;
-  return true;
+  for (const listener of listeners) listener()
 }
 
 export function subscribeProjectScope(listener: () => void): () => void {
-  listeners.add(listener);
+  listeners.add(listener)
   return () => {
-    listeners.delete(listener);
-  };
+    listeners.delete(listener)
+  }
 }
 
 /**
- * The scope, as React state. Server-rendered as `null` to match the first
- * client render; the switcher's own effect restores the stored value and
- * invalidates the router, which re-renders everything reading this.
+ * The scope, as React state. The server snapshot is the same cookie the
+ * loaders read, so the HTML a scoped reload streams down already matches what
+ * the client will render.
  */
 export function useProjectScope(): string | null {
-  return useSyncExternalStore(
-    subscribeProjectScope,
-    getProjectScope,
-    () => null,
-  );
+  return useSyncExternalStore(subscribeProjectScope, getProjectScope, getProjectScope)
 }

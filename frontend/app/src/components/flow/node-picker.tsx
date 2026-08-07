@@ -1,19 +1,18 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useDebouncedValue } from '@tanstack/react-pacer'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronRight, Search, X } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { NodeFamily, NodeKind } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
-import type { NodeKind } from '#/lib/api/types'
 import {
   FAMILIES,
   FAMILY_LABEL,
   FAMILY_TEXT,
   KINDS,
-  searchKinds,
   type KindSpec,
+  searchKinds,
 } from './node-kinds'
-import type { NodeFamily } from '#/lib/api/types'
 
 /* One picker, two placements: docked in the editor rail and, on ⌘K or a
    dangling connection, raised into a focused overlay. Finding a node is the
@@ -63,6 +62,7 @@ export function NodePicker({
     [searching, results, closed],
   )
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `debouncedQuery` is the trigger — a new search resets the cursor; the body reads nothing
   useEffect(() => setCursor(0), [debouncedQuery])
 
   const virtualizer = useVirtualizer({
@@ -72,6 +72,7 @@ export function NodePicker({
     overscan: 8,
   })
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `virtualizer.scrollToIndex` is a fresh function on every render; depending on it would re-scroll the list continuously
   useEffect(() => {
     if (searching) {
       virtualizer.scrollToIndex(cursor, { align: 'auto' })
@@ -102,6 +103,7 @@ export function NodePicker({
   const indexOf = (spec: KindSpec) => flat.indexOf(spec)
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: keystroke delegation for the input and listbox inside; this wrapper is never focused itself
     <div className={cn('flex flex-col min-h-0', className)} onKeyDown={onKeyDown}>
       <div className="shrink-0 border-b border-rule">
         <div className="flex items-center gap-2 px-4 py-3">
@@ -132,9 +134,10 @@ export function NodePicker({
           )}
         </div>
         <p className="app-micro text-bone-faint px-4 pb-2.5">{m.editor_search_hint()}</p>
-        <p className="sr-only" role="status" aria-live="polite">
+        {/* `<output>` is the element role="status" was standing in for. */}
+        <output className="sr-only" aria-live="polite">
           {m.editor_result_count({ count: String(flat.length) })}
-        </p>
+        </output>
       </div>
 
       <div ref={listRef} id={listId} role="listbox" className="flex-1 overflow-y-auto min-h-0">
@@ -274,7 +277,10 @@ function Row({
         )}
       >
         <Icon
-          className={cn('size-4 shrink-0 mt-0.5', active ? 'text-copper' : FAMILY_TEXT[spec.family])}
+          className={cn(
+            'size-4 shrink-0 mt-0.5',
+            active ? 'text-copper' : FAMILY_TEXT[spec.family],
+          )}
           strokeWidth={1.7}
         />
         <span className="min-w-0">
@@ -331,17 +337,24 @@ export function NodePickerDialog({
 
   if (!open) return null
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[4vh] sm:pt-[12vh] px-4 bg-ink-deep/80"
-      role="dialog"
-      aria-modal="true"
-      aria-label={m.editor_quick_add()}
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[4vh] sm:pt-[12vh] px-4">
+      {/* Same backdrop as `Modal`: a button, not a click handler on the
+          dialog. Escape already closes, so there is nothing here a keyboard
+          user cannot reach — and the panel no longer has to stop propagation
+          to avoid closing itself. */}
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 bg-ink-deep/80 cursor-default"
+      />
       <div
         ref={panelRef}
-        className="w-full max-w-lg max-h-[80dvh] sm:max-h-[70dvh] bg-ink-raised border border-copper-deep flex flex-col"
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={m.editor_quick_add()}
+        className="relative w-full max-w-lg max-h-[80dvh] sm:max-h-[70dvh] bg-ink-raised border border-copper-deep flex flex-col"
       >
         <NodePicker
           autoFocus

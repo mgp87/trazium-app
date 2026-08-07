@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
+import { count } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import { count } from '#/lib/format'
 import { useHoverCard } from './hover-card'
 
 /* Runs per hour as ruled columns — a register read sideways, not a chart
@@ -27,7 +27,8 @@ export function ActivityStrip({
           const failedH = d.total ? Math.round((d.failed / d.total) * h) : 0
           /* Hours are counted back from now, so 23 is the current hour. */
           const ago = 23 - d.hour
-          const label = ago === 0 ? m.activity_this_hour() : m.activity_hours_ago({ n: String(ago) })
+          const label =
+            ago === 0 ? m.activity_this_hour() : m.activity_hours_ago({ n: String(ago) })
 
           return (
             <Link
@@ -69,8 +70,11 @@ export function ActivityStrip({
       </div>
       <div className="flex justify-between border-t border-rule pt-2 mt-2 gap-4">
         <span className="app-micro text-bone-faint">-24h</span>
+        {/* The bare number here read as an unexplained "· 2". It is the peak
+            bucket, and it is the only figure this strip can be read for
+            without a hover, so it says what it is. */}
         <span className="app-micro text-bone-faint truncate">
-          {m.overview_activity_sub()} · {count(peak, locale)}
+          {m.overview_activity_sub()} · {m.chart_peak({ value: count(peak, locale) })}
         </span>
         <span className="app-micro text-bone-faint">now</span>
       </div>

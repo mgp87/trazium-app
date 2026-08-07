@@ -1,35 +1,29 @@
-import { useEffect, useMemo, useState } from 'react'
 import {
   Background,
   BackgroundVariant,
   Controls,
+  type Edge,
   Handle,
+  type Node,
+  type NodeProps,
   Position,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  type Edge,
-  type Node,
-  type NodeProps,
 } from '@xyflow/react'
+import { useEffect, useMemo, useState } from 'react'
 import '@xyflow/react/dist/style.css'
 import { Check, ChevronRight, Copy, Crosshair, X } from 'lucide-react'
-import { Btn, Hash, Stamp } from './ui'
-import { Code } from './code'
-import { SPEC } from './flow/node-kinds'
-import { ConfigList } from './flow/config-list'
+import type { DefNode, StepDetail, StepPhase, StepState, WorkflowDefinition } from '#/lib/api/types'
 import { absolute, duration } from '#/lib/format'
+import { useNarrow } from '#/lib/use-narrow'
+import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import { cn } from '#/lib/utils'
-import { useNarrow } from '#/lib/use-narrow'
-import type {
-  DefNode,
-  StepDetail,
-  StepPhase,
-  StepState,
-  WorkflowDefinition,
-} from '#/lib/api/types'
+import { Code } from './code'
+import { ConfigList } from './flow/config-list'
+import { SPEC } from './flow/node-kinds'
+import { Btn, Hash, Stamp } from './ui'
 
 /* RunTrace — the run drawn on the definition it ran.
 
@@ -181,8 +175,7 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
         draggable: false,
         data: {
           kind: n.kind,
-          dimmed:
-            only.size > 0 && !only.has(byNode.get(n.id)?.phase ?? 'skipped'),
+          dimmed: only.size > 0 && !only.has(byNode.get(n.id)?.phase ?? 'skipped'),
           step:
             byNode.get(n.id) ??
             ({
@@ -227,6 +220,7 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
      frontier around the canvas — but they must be able to stop it, because
      nothing is more annoying than a viewport that moves while you read. */
   const running = steps.find((s) => s.phase === 'running' || s.phase === 'waiting_approval')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `running?.node` on purpose — depending on `running` itself re-centres on every steps update, which is the moving viewport this feature exists to avoid
   useEffect(() => {
     if (!live || !follow || !running) return
     const node = definition.nodes.find((n) => n.id === running.node)
@@ -435,9 +429,7 @@ function StepInspector({
       {defNode && (
         <section className="border-b border-rule">
           <p className="app-label text-bone-faint px-4 pt-4">{m.logs_node_type()}</p>
-          <p className="px-4 mt-1.5 text-bone">
-            {SPEC.get(defNode.kind)?.label() ?? defNode.kind}
-          </p>
+          <p className="px-4 mt-1.5 text-bone">{SPEC.get(defNode.kind)?.label() ?? defNode.kind}</p>
           <p className="px-4 app-micro text-bone-faint mt-0.5">{defNode.kind}</p>
 
           {Object.keys(defNode.config).length > 0 && (
@@ -480,7 +472,10 @@ function StepInspector({
                 >
                   <span className="app-data text-bone-faint w-10 shrink-0">{ev.seq}</span>
                   <span
-                    className={cn('app-data truncate', ev.recomputedHash ? 'text-vermillion' : 'text-bone')}
+                    className={cn(
+                      'app-data truncate',
+                      ev.recomputedHash ? 'text-vermillion' : 'text-bone',
+                    )}
                   >
                     {ev.type}
                   </span>

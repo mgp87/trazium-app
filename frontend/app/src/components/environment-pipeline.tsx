@@ -1,11 +1,11 @@
-import { useState } from 'react'
 import { ArrowRight, Check, Lock, Minus } from 'lucide-react'
+import { useState } from 'react'
 import type { EnvironmentDef, WorkflowRef } from '#/lib/api/types'
-import { Btn, Hash, Stamp } from './ui'
 import { relative } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
+import { Btn, Hash, Stamp } from './ui'
 
 /* A promotion ladder, not a column per environment.
 
@@ -30,9 +30,7 @@ export function EnvironmentPipeline({
   const [reason, setReason] = useState('')
 
   const byEnv = new Map(refs.map((r) => [r.env, r]))
-  const pipeline = environments
-    .filter((e) => e.kind !== 'draft')
-    .sort((a, b) => a.rank - b.rank)
+  const pipeline = environments.filter((e) => e.kind !== 'draft').sort((a, b) => a.rank - b.rank)
   const draft = environments.find((e) => e.kind === 'draft')
 
   return (
@@ -45,16 +43,16 @@ export function EnvironmentPipeline({
             {draftHash && <Hash value={draftHash} tone="copper" />}
             {dirty && <Stamp tone="wait">{m.editor_unsaved()}</Stamp>}
           </p>
-          <p className="app-micro text-bone-faint mt-1.5 max-w-[46ch]">
-            {m.env_draft_hint()}
-          </p>
+          <p className="app-micro text-bone-faint mt-1.5 max-w-[46ch]">{m.env_draft_hint()}</p>
         </div>
       )}
 
       <ol>
         {pipeline.map((env, i) => {
           const ref = byEnv.get(env.slug)
-          const deployed = Boolean(ref?.hash)
+          /* Narrowed once: `deployed` is the ref with a hash, so the branches
+             below read it directly instead of re-asserting `ref!` four times. */
+          const deployed = ref?.hash ? ref : null
           const behind = ref?.behind ?? 0
           const isLast = i === pipeline.length - 1
 
@@ -102,7 +100,7 @@ export function EnvironmentPipeline({
                   {deployed ? (
                     <>
                       <p className="flex items-center gap-3 mt-2 flex-wrap">
-                        <Hash value={ref!.hash as string} />
+                        <Hash value={deployed.hash as string} />
                         {behind === 0 ? (
                           <Stamp tone="ok">{m.env_up_to_date()}</Stamp>
                         ) : (
@@ -113,10 +111,10 @@ export function EnvironmentPipeline({
                           </Stamp>
                         )}
                       </p>
-                      {ref!.updatedAt && (
+                      {deployed.updatedAt && (
                         <p className="app-micro text-bone-faint mt-1.5">
-                          {m.env_updated_by()} {ref!.updatedBy} ·{' '}
-                          {relative(ref!.updatedAt, locale)}
+                          {m.env_updated_by()} {deployed.updatedBy} ·{' '}
+                          {relative(deployed.updatedAt, locale)}
                         </p>
                       )}
                     </>
@@ -143,9 +141,7 @@ export function EnvironmentPipeline({
                   recorded and cannot be taken back. */}
               {confirming === env.slug && (
                 <div className="border-t border-copper-deep bg-copper/6 px-4 py-4">
-                  <p className="text-bone">
-                    {m.env_confirm_title({ env: env.name })}
-                  </p>
+                  <p className="text-bone">{m.env_confirm_title({ env: env.name })}</p>
                   <p className="app-micro text-bone-dim mt-2 max-w-[56ch]">
                     {m.env_confirm_body({
                       env: env.name,
@@ -154,9 +150,7 @@ export function EnvironmentPipeline({
                   </p>
 
                   <label className="block mt-3">
-                    <span className="app-label text-bone-faint">
-                      {m.env_confirm_reason()}
-                    </span>
+                    <span className="app-label text-bone-faint">{m.env_confirm_reason()}</span>
                     <input
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
@@ -198,9 +192,7 @@ export function PipelineStrip({
   refs: WorkflowRef[]
 }) {
   const byEnv = new Map(refs.map((r) => [r.env, r]))
-  const pipeline = environments
-    .filter((e) => e.kind !== 'draft')
-    .sort((a, b) => a.rank - b.rank)
+  const pipeline = environments.filter((e) => e.kind !== 'draft').sort((a, b) => a.rank - b.rank)
 
   const deployedCount = pipeline.filter((e) => byEnv.get(e.slug)?.hash).length
 
@@ -224,11 +216,7 @@ export function PipelineStrip({
             }`}
             className={cn(
               'h-3 w-1.5',
-              current
-                ? 'bg-verdigris'
-                : deployed
-                  ? 'bg-copper/50'
-                  : 'border border-rule',
+              current ? 'bg-verdigris' : deployed ? 'bg-copper/50' : 'border border-rule',
             )}
           />
         )

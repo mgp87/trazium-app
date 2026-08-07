@@ -3,8 +3,9 @@ import { AlertTriangle, ArrowRight, Info } from 'lucide-react'
 import { ActivityStrip } from '#/components/activity-strip'
 import { RunsTable } from '#/components/runs-table'
 import { Empty, Metric, PageHeader, Panel, Stamp } from '#/components/ui'
-import { getActivity, getOverview, listApprovals, listRuns } from '#/lib/api/client'
+import { getActivity, getOverview, listApprovals, listProjects, listRuns } from '#/lib/api/client'
 import { count, money, waiting } from '#/lib/format'
+import { useProjectScope } from '#/lib/scope'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 
@@ -17,18 +18,29 @@ export const Route = createFileRoute('/')({
       recent: runs.slice(0, 8),
       approvals: await listApprovals(),
       diverged: runs.filter((r) => r.chainOk === false),
+      projects: await listProjects(),
     }
   },
   component: Overview,
 })
 
 function Overview() {
-  const { stats, activity, recent, approvals, diverged } = Route.useLoaderData()
+  const { stats, activity, recent, approvals, diverged, projects } = Route.useLoaderData()
   const locale = getLocale()
+
+  /* The subtitle names whose record this is. "Everything this organisation
+     ran" over a project-scoped page contradicted the menu one glance away. */
+  const scope = useProjectScope()
+  const project = projects.find((p) => p.id === scope)
 
   return (
     <>
-      <PageHeader title={m.overview_title()} subtitle={m.overview_subtitle()} />
+      <PageHeader
+        title={m.overview_title()}
+        subtitle={
+          project ? m.overview_subtitle_scoped({ project: project.name }) : m.overview_subtitle()
+        }
+      />
 
       {/* What the page is, before the numbers. An operator landing here for the
           first time should not have to infer what a divergence is from a zero. */}

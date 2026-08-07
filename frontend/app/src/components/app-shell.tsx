@@ -1,5 +1,6 @@
 import { Link, useRouter, useRouterState } from '@tanstack/react-router'
 import {
+  ArrowLeft,
   BarChart3,
   Bell,
   CalendarClock,
@@ -11,6 +12,7 @@ import {
   ListChecks,
   Logs,
   ScrollText,
+  Settings2,
   ShieldCheck,
   ShieldHalf,
   SlidersHorizontal,
@@ -42,39 +44,83 @@ function Mark({ className }: { className?: string }) {
 }
 
 type NavItem = { to: string; label: () => string; icon: typeof Gauge }
+type NavSection = { key: string; heading: () => string; items: NavItem[]; tone?: 'project' }
 
-/* The screens whose lists narrow to the project scope. Environments, secrets,
-   members, tokens and limits are organisation-level — telling the reader
-   those are "filtered" would be the opposite of clarity. */
-const SCOPED_ROUTES = new Set([
-  '/',
-  '/runs',
-  '/logs',
-  '/usage',
-  '/approvals',
-  '/alerts',
-  '/workflows',
-  '/schedules',
-])
+/* The project's own objects — everything whose list narrows to one project.
+   Selecting a project moves these under its name; there is no organisation
+   copy of the same links left behind to wonder about. */
+const PROJECT_ITEMS: NavItem[] = [
+  { to: '/', label: m.nav_overview, icon: Gauge },
+  { to: '/runs', label: m.nav_runs, icon: ScrollText },
+  { to: '/logs', label: m.nav_logs, icon: Logs },
+  { to: '/usage', label: m.nav_usage, icon: BarChart3 },
+  { to: '/approvals', label: m.nav_approvals, icon: ListChecks },
+  { to: '/alerts', label: m.nav_alerts, icon: Bell },
+  { to: '/workflows', label: m.nav_workflows, icon: FileCode2 },
+  { to: '/schedules', label: m.nav_schedules, icon: CalendarClock },
+]
 
-/* One line, under the header, on every screen the scope narrows: which
-   project you are looking at, and the way back out. The switcher pill alone
-   was easy to miss — an operator on /runs saw twelve runs with nothing on the
-   page saying why the rest were gone. */
-function ScopeRibbon({ projects, pathname }: { projects: Project[]; pathname: string }) {
+const GOVERN_ITEMS: NavItem[] = [
+  { to: '/admin', label: m.nav_setup, icon: ShieldHalf },
+  { to: '/secrets', label: m.nav_secrets, icon: ShieldCheck },
+  { to: '/members', label: m.nav_members, icon: Users },
+  { to: '/tokens', label: m.nav_tokens, icon: KeyRound },
+  { to: '/limits', label: m.nav_limits, icon: SlidersHorizontal },
+]
+
+/* Two menus, one truth. Without a project the sidebar reads as the
+   organisation: operate across everything, define, govern. With one, the top
+   section carries the project's name and its objects, and what remains below
+   is only what a project cannot own. Same routes either way — the scope
+   cookie decides what the lists hold, the menu says where you stand. */
+function navSections(project: Project | null): NavSection[] {
+  if (project) {
+    return [
+      { key: 'project', heading: () => project.name, items: PROJECT_ITEMS, tone: 'project' },
+      {
+        key: 'org',
+        heading: m.nav_section_organisation,
+        items: [
+          { to: '/projects', label: m.nav_projects, icon: FolderKanban },
+          { to: '/environments', label: m.nav_environments, icon: GitBranch },
+        ],
+      },
+      { key: 'govern', heading: m.nav_section_govern, items: GOVERN_ITEMS },
+    ]
+  }
+  return [
+    {
+      key: 'operate',
+      heading: m.nav_section_operate,
+      items: PROJECT_ITEMS.slice(0, 6),
+    },
+    {
+      key: 'define',
+      heading: m.nav_section_define,
+      items: [
+        { to: '/workflows', label: m.nav_workflows, icon: FileCode2 },
+        { to: '/projects', label: m.nav_projects, icon: FolderKanban },
+        { to: '/schedules', label: m.nav_schedules, icon: CalendarClock },
+        { to: '/environments', label: m.nav_environments, icon: GitBranch },
+      ],
+    },
+    { key: 'govern', heading: m.nav_section_govern, items: GOVERN_ITEMS },
+  ]
+}
+
+/* Mobile has no sidebar, so this line is the only place the active project is
+   named next to the content. On md+ the sidebar's project section already
+   says it, and saying it twice is noise. */
+function ScopeRibbon({ project }: { project: Project | null }) {
   const router = useRouter()
-  const scope = useProjectScope()
-  const project = projects.find((p) => p.id === scope)
-  const route = `/${pathname.replace(/^\/(es)(?=\/|$)/, '').split('/')[1] ?? ''}`
-  if (!project || !SCOPED_ROUTES.has(route)) return null
+  if (!project) return null
 
   return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-copper-deep bg-copper/6 px-5 md:px-8 py-2">
+    <p className="md:hidden flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-copper-deep bg-copper/6 px-5 py-2">
       <span className="app-label text-copper inline-flex items-center gap-2 min-w-0">
         <FolderKanban className="size-3.5 shrink-0" strokeWidth={1.7} />
         <span className="truncate">{project.name}</span>
       </span>
-      <span className="app-micro text-bone-faint hidden sm:inline">{m.scope_ribbon_note()}</span>
       <button
         type="button"
         onClick={() => {
@@ -89,39 +135,6 @@ function ScopeRibbon({ projects, pathname }: { projects: Project[]; pathname: st
     </p>
   )
 }
-
-const SECTIONS: { heading: () => string; items: NavItem[] }[] = [
-  {
-    heading: m.nav_section_operate,
-    items: [
-      { to: '/', label: m.nav_overview, icon: Gauge },
-      { to: '/runs', label: m.nav_runs, icon: ScrollText },
-      { to: '/logs', label: m.nav_logs, icon: Logs },
-      { to: '/usage', label: m.nav_usage, icon: BarChart3 },
-      { to: '/approvals', label: m.nav_approvals, icon: ListChecks },
-      { to: '/alerts', label: m.nav_alerts, icon: Bell },
-    ],
-  },
-  {
-    heading: m.nav_section_define,
-    items: [
-      { to: '/workflows', label: m.nav_workflows, icon: FileCode2 },
-      { to: '/projects', label: m.nav_projects, icon: FolderKanban },
-      { to: '/schedules', label: m.nav_schedules, icon: CalendarClock },
-      { to: '/environments', label: m.nav_environments, icon: GitBranch },
-    ],
-  },
-  {
-    heading: m.nav_section_govern,
-    items: [
-      { to: '/admin', label: m.nav_setup, icon: ShieldHalf },
-      { to: '/secrets', label: m.nav_secrets, icon: ShieldCheck },
-      { to: '/members', label: m.nav_members, icon: Users },
-      { to: '/tokens', label: m.nav_tokens, icon: KeyRound },
-      { to: '/limits', label: m.nav_limits, icon: SlidersHorizontal },
-    ],
-  },
-]
 
 export function AppShell({
   children,
@@ -138,6 +151,20 @@ export function AppShell({
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const locale = getLocale()
+  const router = useRouter()
+
+  const scope = useProjectScope()
+  const project = projects.find((p) => p.id === scope) ?? null
+  const sections = navSections(project)
+
+  const enterProject = (id: string) => {
+    setProjectScope(id)
+    void router.navigate({ to: '/' })
+  }
+  const leaveProject = () => {
+    setProjectScope(null)
+    void router.invalidate()
+  }
 
   /* The mobile scroller is ~700px of destinations in a 336px strip, so the
      active item can sit off-screen and the operator cannot see where they
@@ -164,21 +191,68 @@ export function AppShell({
           </span>
         </div>
 
-        <nav className="flex-1 overflow-y-auto py-6" aria-label={m.nav_section_operate()}>
-          {SECTIONS.map((section) => (
-            <div key={section.heading()} className="mb-7 last:mb-0">
-              <p className="app-label text-bone-faint px-5 pb-2.5">{section.heading()}</p>
+        <nav className="flex-1 overflow-y-auto py-6" aria-label={m.nav_main()}>
+          {/* No project chosen: the projects are the first thing the menu
+              offers, each one an entrance rather than a filter. */}
+          {!project && projects.length > 0 && (
+            <div className="mb-7">
+              <p className="app-label text-bone-faint px-5 pb-2.5">{m.nav_section_projects()}</p>
               <ul>
+                {projects.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onClick={() => enterProject(p.id)}
+                      className="w-full text-left flex items-center gap-3 px-5 py-2.5 text-bone-dim hover:text-bone hover:bg-rule/40 transition-colors duration-150"
+                    >
+                      <FolderKanban className="size-4 shrink-0" strokeWidth={1.6} />
+                      <span className="truncate">{p.name}</span>
+                    </button>
+                  </li>
+                ))}
+                <li>
+                  <Link
+                    to="/projects"
+                    className="flex items-center gap-3 px-5 py-2.5 text-bone-faint hover:text-bone hover:bg-rule/40 transition-colors duration-150"
+                  >
+                    <Settings2 className="size-4 shrink-0" strokeWidth={1.6} />
+                    <span>{m.scope_manage()}</span>
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {sections.map((section) => (
+            <div key={section.key} className="mb-7 last:mb-0">
+              <p
+                className={cn(
+                  'app-label px-5 pb-2.5',
+                  section.tone === 'project' ? 'text-copper' : 'text-bone-faint',
+                )}
+              >
+                {section.tone === 'project' && (
+                  <FolderKanban
+                    className="size-3.5 shrink-0 inline-block mr-2 align-[-2px]"
+                    strokeWidth={1.7}
+                    aria-hidden="true"
+                  />
+                )}
+                {section.heading()}
+              </p>
+              <ul className={cn(section.tone === 'project' && 'border-l border-copper-deep ml-5')}>
                 {section.items.map((item) => {
                   const active = isActive(item.to)
                   const Icon = item.icon
+                  const inset = section.tone === 'project'
                   return (
                     <li key={item.to}>
                       <Link
                         to={item.to}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
-                          'relative flex items-center gap-3 px-5 py-2.5 transition-colors duration-150',
+                          'relative flex items-center gap-3 py-2.5 transition-colors duration-150',
+                          inset ? 'px-4' : 'px-5',
                           active
                             ? 'text-copper bg-copper/6'
                             : 'text-bone-dim hover:text-bone hover:bg-rule/40',
@@ -196,6 +270,18 @@ export function AppShell({
                     </li>
                   )
                 })}
+                {section.tone === 'project' && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={leaveProject}
+                      className="w-full text-left flex items-center gap-3 px-4 py-2.5 text-bone-faint hover:text-bone hover:bg-rule/40 transition-colors duration-150"
+                    >
+                      <ArrowLeft className="size-4 shrink-0" strokeWidth={1.6} />
+                      <span>{m.scope_all()}</span>
+                    </button>
+                  </li>
+                )}
               </ul>
             </div>
           ))}
@@ -248,28 +334,33 @@ export function AppShell({
             hiding navigation behind a menu the operator has to open. */}
         <nav
           className="md:hidden flex gap-1 overflow-x-auto border-b border-rule px-3 py-2"
-          aria-label={m.nav_section_operate()}
+          aria-label={m.nav_main()}
         >
-          {SECTIONS.flatMap((s) => s.items).map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              ref={isActive(item.to) ? activeRef : undefined}
-              aria-current={isActive(item.to) ? 'page' : undefined}
-              className={cn(
-                'app-label relative whitespace-nowrap px-3 py-2 min-h-11 flex items-center transition-colors',
-                isActive(item.to) ? 'text-copper' : 'text-bone-dim',
-              )}
-            >
-              {isActive(item.to) && (
-                <span className="absolute inset-x-0 bottom-0 h-0.5 bg-copper" aria-hidden="true" />
-              )}
-              {item.label()}
-            </Link>
-          ))}
+          {sections
+            .flatMap((s) => s.items)
+            .map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                ref={isActive(item.to) ? activeRef : undefined}
+                aria-current={isActive(item.to) ? 'page' : undefined}
+                className={cn(
+                  'app-label relative whitespace-nowrap px-3 py-2 min-h-11 flex items-center transition-colors',
+                  isActive(item.to) ? 'text-copper' : 'text-bone-dim',
+                )}
+              >
+                {isActive(item.to) && (
+                  <span
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-copper"
+                    aria-hidden="true"
+                  />
+                )}
+                {item.label()}
+              </Link>
+            ))}
         </nav>
 
-        <ScopeRibbon projects={projects} pathname={pathname} />
+        <ScopeRibbon project={project} />
 
         <main className="flex-1 px-5 md:px-8 py-8 min-w-0">{children}</main>
 

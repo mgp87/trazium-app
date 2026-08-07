@@ -1198,6 +1198,7 @@ export const STARTER_DEFINITION: WorkflowDefinition = {
 export const PROJECTS: Project[] = [
   {
     id: 'prj_hiring',
+    slug: 'hiring',
     name: 'Hiring',
     description: 'Everything that touches a candidate record, from inbound application to offer.',
     tag: 'People',
@@ -1215,6 +1216,7 @@ export const PROJECTS: Project[] = [
   },
   {
     id: 'prj_finance',
+    slug: 'finance',
     name: 'Finance operations',
     description:
       'Ledger-adjacent automation. Every promotion into production needs a second pair of eyes.',
@@ -1233,6 +1235,7 @@ export const PROJECTS: Project[] = [
   },
   {
     id: 'prj_platform',
+    slug: 'platform',
     name: 'Platform',
     description:
       'Shared workflows the other projects depend on, plus the nightly evaluation suite.',

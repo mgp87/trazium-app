@@ -555,10 +555,15 @@ export interface StepDetail {
    narrow what somebody sees, never widen it past what the org role allows. */
 
 export interface Project {
-  /* No slug. A project is referenced by id everywhere — the scope switcher
-     stores the id, and a renameable slug would only be a second identity that
-     drifts from the first. */
   id: Uuid
+  /**
+   * The project's URL identity — /projects/hiring/runs. Derived from the name
+   * at creation and stable from then on: a slug that renamed with the project
+   * would break every link an auditor ever filed, which is the drift the
+   * earlier no-slug position guarded against. The name stays free to change;
+   * the slug does not.
+   */
+  slug: string
   name: string
   description: string
   /**

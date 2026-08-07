@@ -104,10 +104,11 @@ export const listTokens = (): Promise<ApiToken[]> => resolve(fx.TOKENS)
 export const getLimits = (): Promise<TenantLimits> => resolve(fx.LIMITS)
 
 /** GET /v1/overview */
-export const getOverview = (): Promise<OverviewStats> => resolve(fx.overview(inScope))
+export const getOverview = (scope?: Scope): Promise<OverviewStats> =>
+  resolve(fx.overview(inScopeOf(scope)))
 
 /** GET /v1/overview/activity */
-export const getActivity = () => resolve(fx.activity(inScope))
+export const getActivity = (scope?: Scope) => resolve(fx.activity(inScopeOf(scope)))
 
 /** GET /v1/environments — the organisation's ordered pipeline. */
 export const listEnvironments = (): Promise<EnvironmentDef[]> =>
@@ -132,9 +133,24 @@ export function inScope(slug: string): boolean {
   return slugs === null || slugs.has(slug)
 }
 
+/**
+ * The scope of one request. A project narrows every list to its workflows;
+ * `null` is the whole organisation. `undefined` falls back to the legacy
+ * cookie — transitional, until the URL is the only source of scope.
+ */
+export type Scope = Project | null | undefined
+
+/** The membership predicate for a scope, in the shape the fixtures take. */
+function inScopeOf(scope: Scope): (slug: string) => boolean {
+  if (scope === undefined) return inScope
+  if (scope === null) return () => true
+  const slugs = new Set(scope.workflows)
+  return (slug) => slugs.has(slug)
+}
+
 /** GET /v1/workflows?project= */
-export const listWorkflows = (): Promise<Workflow[]> =>
-  resolve(fx.WORKFLOWS.filter((w) => inScope(w.slug)))
+export const listWorkflows = (scope?: Scope): Promise<Workflow[]> =>
+  resolve(fx.WORKFLOWS.filter((w) => inScopeOf(scope)(w.slug)))
 
 /** Every workflow, ignoring the scope. For pickers that must offer them all. */
 export const listAllWorkflows = (): Promise<Workflow[]> => resolve(fx.WORKFLOWS)
@@ -162,8 +178,9 @@ export interface RunQuery {
 }
 
 /** GET /v1/runs */
-export async function listRuns(query: RunQuery = {}): Promise<Run[]> {
+export async function listRuns(query: RunQuery = {}, scope?: Scope): Promise<Run[]> {
   const q = query.search?.trim().toLowerCase()
+  const scoped = inScopeOf(scope)
   /* Resolved against the fixture epoch, not the wall clock: the demo data is
      pinned there, and "last 24 hours" of real time would be empty. The real
      client resolves against the server's now. */
@@ -172,7 +189,7 @@ export async function listRuns(query: RunQuery = {}): Promise<Run[]> {
     to: query.to,
   })
   const rows = fx.RUNS.filter((r) => {
-    if (!inScope(r.workflow)) return false
+    if (!scoped(r.workflow)) return false
     if (!within(r.startedAt, window)) return false
     if (query.workflow && query.workflow !== 'all' && r.workflow !== query.workflow) return false
     if (query.env && query.env !== 'all' && r.env !== query.env) return false
@@ -211,8 +228,8 @@ export async function verifyRun(id: string): Promise<VerifyResult> {
 }
 
 /** GET /v1/approvals */
-export const listApprovals = (): Promise<Approval[]> =>
-  resolve(fx.APPROVALS.filter((a) => inScope(a.workflow)))
+export const listApprovals = (scope?: Scope): Promise<Approval[]> =>
+  resolve(fx.APPROVALS.filter((a) => inScopeOf(scope)(a.workflow)))
 
 /** GET /v1/secrets — metadata only; a value is never returned. */
 export const listSecrets = (): Promise<Secret[]> =>
@@ -234,12 +251,12 @@ export async function saveDefinitionDraft(slug: string, def: WorkflowDefinition)
 }
 
 /** GET /v1/usage?range= — a metered rollup, not a fold over raw runs. */
-export const getUsage = (range: UsageRange = '7d'): Promise<UsageReport> =>
-  resolve(fx.usage(range, inScope))
+export const getUsage = (range: UsageRange = '7d', scope?: Scope): Promise<UsageReport> =>
+  resolve(fx.usage(range, inScopeOf(scope)))
 
 /** GET /v1/logs — events across every run, newest first. */
-export const listLogs = (query: LogQuery = {}): Promise<LogLine[]> =>
-  resolve(fx.logLines(query).filter((l) => inScope(l.workflow)))
+export const listLogs = (query: LogQuery = {}, scope?: Scope): Promise<LogLine[]> =>
+  resolve(fx.logLines(query).filter((l) => inScopeOf(scope)(l.workflow)))
 
 /** GET /v1/definitions/:hash — the graph a run executed, not the current draft. */
 export const getDefinition = (hash: string): Promise<WorkflowDefinition> =>
@@ -272,6 +289,7 @@ export async function createProject(input: {
   }
   const project: Project = {
     id: `prj_${slug}`,
+    slug,
     name: input.name.trim(),
     description: input.description.trim(),
     tag: input.tag.trim(),
@@ -339,10 +357,10 @@ export async function setProjectMembers(
 /* An org-wide rule (empty `workflows`) belongs to every scope: narrowing it
    out would hide the divergence alert exactly when a project needs it. */
 /** GET /v1/alerts/rules */
-export const listAlertRules = (): Promise<AlertRule[]> =>
+export const listAlertRules = (scope?: Scope): Promise<AlertRule[]> =>
   resolve(
     fx.ALERT_RULES.filter(
-      (r) => r.workflows.length === 0 || r.workflows.some((slug) => inScope(slug)),
+      (r) => r.workflows.length === 0 || r.workflows.some((slug) => inScopeOf(scope)(slug)),
     ),
   )
 
@@ -405,8 +423,8 @@ export async function acknowledgeAlert(id: string): Promise<void> {
 }
 
 /** GET /v1/schedules */
-export const listSchedules = (): Promise<Schedule[]> =>
-  resolve(fx.SCHEDULES.filter((s) => inScope(s.workflow)))
+export const listSchedules = (scope?: Scope): Promise<Schedule[]> =>
+  resolve(fx.SCHEDULES.filter((s) => inScopeOf(scope)(s.workflow)))
 
 /** POST /v1/schedules */
 export async function createSchedule(input: {

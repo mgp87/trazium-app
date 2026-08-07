@@ -57,5 +57,49 @@ con un sistema de IA (artículo 50). `oversight.risk_log` escribe un riesgo, una
 mitigación, un incidente o una modificación sustancial en el registro
 (artículos 9 y 12).
 
+## Quién responde por el sistema
+
+La supervisión dice que hubo un humano en el bucle. La responsabilidad dice qué
+humano responde por el sistema, y no son el mismo registro. A un comité no se le
+puede llamar ante un regulador, no explica una decisión ante un tribunal y se
+disuelve en la responsabilidad diluida justo en el momento para el que se
+formó. Lo que la cadena sí puede demostrar es un nombre.
+
+Lo que existe hoy es el actor en cada decisión: una aprobación, una denegación,
+una cancelación y una promoción llevan cada una la persona que la hizo y el
+motivo que dio. En la cadena no hay decisiones anónimas.
+
+:::note[Planificado]
+La responsabilidad nominal por definición y entorno es una superficie de M17.
+Nada de lo de abajo está disponible todavía; se especifica para que puedas
+construir contra ello.
+:::
+
+El modelo planificado añade cuatro piezas, cada una una definición corriente
+—YAML, canon, hash— para que ninguna sea una segunda fuente de verdad:
+
+- **`accountable`** — una persona con nombre que responde por una definición en
+  un entorno, con vigencia y delegación que caduca. El bloque `raci` se canoniza
+  con la definición, así que cambiar quién responde cambia el `def_hash`. La
+  responsabilidad no se puede asignar a un grupo, a un buzón ni a un rol
+  vacante: ese es el fallo contra el que se construye, no un caso límite.
+- **Un gate de firma en la promoción** — una definición de alto riesgo llega a
+  producción solo tras firmar su evaluación de impacto contra ese `def_hash`
+  exacto. El evento de firma precede al de promoción en la misma cadena, y
+  `verify` comprueba ese orden. Firmar a posteriori no está restringido: es
+  imposible, y el intento queda registrado.
+- **`veto_authority`** — quién puede accionar el interruptor de parada, en qué
+  alcance y con qué suplente nominal. Se comprueba antes de que actúe y se
+  escribe en el evento de parada, de modo que una parada nombra a la persona y
+  la autoridad que tenía en ese instante.
+- **Un catálogo de control convergente** — un control mapeado a la vez sobre el
+  Reglamento de IA, ISO/IEC 42001, RGPD, NIS2 y DORA, con la cobertura calculada
+  desde el log en vez de declarada en una casilla. Un único evento de aprobación
+  humana es evidencia para varios regímenes sin registrarse varias veces.
+
+Trazium no está certificado y no certifica a nadie. Produce la evidencia de que
+los controles se ejecutaron de verdad, que es la parte que no se puede montar la
+semana antes de una auditoría.
+
 Para el mapa completo artículo por artículo, consulta la
 [checklist de evidencia del Reglamento Europeo de IA](https://trazium.ai/es/eu-ai-act-checklist).

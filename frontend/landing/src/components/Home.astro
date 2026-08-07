@@ -201,6 +201,37 @@ const c = t(lang);
 	</div>
 </section>
 
+<!-- ----------------------------------------------------- accountability -->
+<!-- Art. 14 above says a human must supervise. This says which human, by
+     name. The two lists are kept apart on purpose: what the chain already
+     records is not mixed with what is still planned. -->
+<section class="signature">
+	<div class="shell">
+		<p class="label copper">{c.signature.sectionLabel}</p>
+		<h2 class="headline signature-headline">{c.signature.headline}</h2>
+		<p class="prose signature-body">{c.signature.body}</p>
+
+		<div class="signature-register">
+			{
+				c.signature.groups.map((g) => (
+					<section class="signature-group">
+						<p class="label signature-group-label">
+							<span class={g.planned ? 'signature-stamp' : 'copper'}>{g.label}</span>
+						</p>
+						<ul class="signature-list">
+							{g.items.map((item) => (
+								<li class="signature-item">{item}</li>
+							))}
+						</ul>
+					</section>
+				))
+			}
+		</div>
+
+		<p class="data signature-note">{c.signature.note}</p>
+	</div>
+</section>
+
 <!-- ------------------------------------------------------- write path -->
 <section class="loop">
 	<div class="shell loop-inner">
@@ -469,6 +500,77 @@ const c = t(lang);
 
 	.article-ref {
 		color: var(--copper);
+	}
+
+	/* ------------------------------------------------- accountability */
+	/* Deliberately not the shape of the article list above it: two ruled
+	   stacks rather than a ref/text grid, so the two sections do not read
+	   as the same block repeated with different words. */
+	.signature {
+		border-top: 1px solid var(--rule);
+		padding-block: clamp(56px, 8vw, 104px);
+	}
+
+	.signature-headline,
+	.signature-body {
+		max-width: 68ch;
+	}
+
+	.signature-body {
+		margin-top: 20px;
+	}
+
+	.signature-register {
+		display: grid;
+		gap: 40px;
+		margin-top: 56px;
+	}
+
+	.signature-group-label {
+		/* One is plain text, the other a bordered stamp. Without a shared box
+		   height the two column rules sit 13px apart and the register reads
+		   as two unrelated lists. */
+		display: flex;
+		align-items: center;
+		min-height: 40px;
+		padding-bottom: 12px;
+		border-bottom: 1px solid var(--copper-deep);
+	}
+
+	.signature-stamp {
+		display: inline-block;
+		padding: 4px 8px;
+		border: 1px solid var(--rule);
+		color: var(--bone-faint);
+	}
+
+	.signature-list {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+
+	.signature-item {
+		padding: 14px 0;
+		border-bottom: 1px solid var(--rule);
+		color: var(--bone-dim);
+		max-width: 62ch;
+	}
+
+	.signature-note {
+		margin-top: 32px;
+		color: var(--bone-faint);
+		border-left: 1px solid var(--copper-deep);
+		padding-left: 16px;
+		max-width: 60ch;
+	}
+
+	@media (min-width: 900px) {
+		.signature-register {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			gap: 48px;
+			align-items: start;
+		}
 	}
 
 	@media (min-width: 900px) {

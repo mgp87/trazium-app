@@ -403,6 +403,33 @@ export const en = {
 		note: 'Trazium does not make you compliant. It makes the record that a compliance case is built on.',
 		cta: 'Get the evidence checklist',
 	},
+	signature: {
+		sectionLabel: 'Accountability',
+		headline: 'A committee cannot be called to answer.',
+		body: 'A slide says governance, someone says responsible AI, and a multidisciplinary committee is formed. Nobody asks the one question that matters when a model discriminates and a regulator arrives: who signed? A committee does not answer to a regulator. It does not explain itself to a court. It dissolves into diluted responsibility at exactly the moment it was created for. A name attached to a decision is the difference between governance and management wearing the word.',
+		groups: [
+			{
+				label: 'In the record today',
+				planned: false,
+				items: [
+					'Every approval and every denial carries the actor who made it and the reason they gave. There are no anonymous decisions in the chain.',
+					'Every promotion to an environment records who moved the pointer, to which hash, and when.',
+					'Cancellation and live intervention carry a human actor and a stated reason, never a system default.',
+				],
+			},
+			{
+				label: 'Planned',
+				planned: true,
+				items: [
+					'A named person accountable for each definition in each environment, canonicalised and hashed with the definition itself — so changing who answers changes the hash.',
+					'The impact assessment signed before promotion, with verify proving the order, because an append-only chain cannot be reordered afterwards.',
+					'Documented veto authority: who can stop what, checked before the kill-switch fires and named in the event it writes.',
+					'One control mapped at once onto the AI Act, ISO/IEC 42001, GDPR, NIS2 and DORA, instead of four spreadsheets and three overlapping meetings.',
+				],
+			},
+		],
+		note: 'Trazium is not certified and certifies nobody. It produces the evidence that the controls actually ran.',
+	},
 	checklist: {
 		eyebrow: 'Field guide · 2026–2027 edition',
 		title: 'The EU AI Act Evidence Checklist for AI Workflows',

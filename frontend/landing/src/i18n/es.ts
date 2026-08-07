@@ -405,6 +405,33 @@ export const es = {
 		note: 'Trazium no te vuelve conforme. Produce el registro sobre el que se construye un expediente de cumplimiento.',
 		cta: 'Consigue la checklist de evidencia',
 	},
+	signature: {
+		sectionLabel: 'Responsabilidad',
+		headline: 'A un comité no se le puede pedir cuentas.',
+		body: 'Una diapositiva dice gobernanza, alguien pronuncia IA responsable y se crea un comité multidisciplinar. Nadie hace la única pregunta que importa cuando un modelo discrimina y llega el regulador: ¿quién firma? Un comité no responde ante un regulador. No explica ante un tribunal. Se disuelve en la responsabilidad diluida justo en el momento para el que fue creado. Un nombre junto a una decisión es la diferencia entre gobernanza y management disfrazado de gobierno.',
+		groups: [
+			{
+				label: 'Hoy, en el registro',
+				planned: false,
+				items: [
+					'Cada aprobación y cada denegación lleva el actor que la tomó y el motivo que dio. En la cadena no hay decisiones anónimas.',
+					'Cada promoción a un entorno registra quién movió el puntero, a qué hash y cuándo.',
+					'La cancelación y la intervención en vivo llevan actor humano y motivo declarado, nunca un valor por defecto del sistema.',
+				],
+			},
+			{
+				label: 'Planeado',
+				planned: true,
+				items: [
+					'Una persona con nombre responsable de cada definición en cada entorno, canonizada y hasheada con la propia definición: cambiar quién responde cambia el hash.',
+					'La evaluación de impacto firmada antes de la promoción, con verify demostrando el orden, porque una cadena append-only no se puede reordenar después.',
+					'Autoridad de veto documentada: quién puede parar qué, comprobada antes de que el kill-switch actúe y nombrada en el evento que escribe.',
+					'Un control mapeado a la vez sobre el Reglamento de IA, ISO/IEC 42001, RGPD, NIS2 y DORA, en vez de cuatro Excel y tres reuniones que se solapan.',
+				],
+			},
+		],
+		note: 'Trazium no está certificado y no certifica a nadie. Produce la evidencia de que los controles se ejecutaron de verdad.',
+	},
 	checklist: {
 		eyebrow: 'Guía de campo · edición 2026-2027',
 		title: 'La checklist de evidencia del Reglamento Europeo de IA para flujos de IA',

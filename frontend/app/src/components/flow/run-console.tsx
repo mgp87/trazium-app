@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ChevronsLeft,
   ChevronsRight,
@@ -9,11 +8,12 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Btn, Field, Select, Stamp } from '#/components/ui'
-import { SPEC } from './node-kinds'
+import type { Run, StepPhase, WorkflowDefinition } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
-import type { Run, StepPhase, WorkflowDefinition } from '#/lib/api/types'
+import { SPEC } from './node-kinds'
 
 /* The run console — play, and then walk back.
 
@@ -243,7 +243,10 @@ export function RunConsole({
         {replay && (
           <p className="app-micro text-copper flex items-start gap-2 max-w-[44ch]">
             <History className="size-3.5 shrink-0 mt-px" />
-            {m.run_console_replay_active({ hash: replay.defHash, id: replay.id.slice(0, 8) })}
+            {m.run_console_replay_active({
+              hash: replay.defHash,
+              id: replay.id.slice(0, 8),
+            })}
           </p>
         )}
       </div>

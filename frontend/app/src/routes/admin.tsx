@@ -1,4 +1,5 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { PageHeader, Select, Table, Td, Th } from '#/components/ui'
 import {
   getPermissions,
   listMembers,
@@ -6,12 +7,11 @@ import {
   setCapabilityRoles,
   setMemberRole,
 } from '#/lib/api/client'
-import { PageHeader, Select, Table, Td, Th } from '#/components/ui'
+import type { Capability, Role } from '#/lib/api/types'
 import { relative } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { Capability, Role } from '#/lib/api/types'
 
 const ROLES: Role[] = ['owner', 'admin', 'developer', 'auditor']
 

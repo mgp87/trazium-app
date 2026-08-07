@@ -1,12 +1,12 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
 import { useForm } from '@tanstack/react-form'
-import { listApprovals } from '#/lib/api/client'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { Btn, Empty, PageHeader, Panel, Stamp } from '#/components/ui'
+import { listApprovals } from '#/lib/api/client'
+import type { Approval } from '#/lib/api/types'
 import { absolute, waiting } from '#/lib/format'
+import { approvalDecisionSchema } from '#/lib/schema'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { Approval } from '#/lib/api/types'
-import { approvalDecisionSchema } from '#/lib/schema'
 
 export const Route = createFileRoute('/approvals')({
   loader: async () => ({ approvals: await listApprovals() }),
@@ -97,7 +97,11 @@ function ApprovalCard({ approval }: { approval: Approval }) {
                   />
                 </label>
                 {showError && (
-                  <p id={`${field.name}-error`} role="alert" className="app-micro text-vermillion mt-2">
+                  <p
+                    id={`${field.name}-error`}
+                    role="alert"
+                    className="app-micro text-vermillion mt-2"
+                  >
                     {m.approvals_reason_required()}
                   </p>
                 )}

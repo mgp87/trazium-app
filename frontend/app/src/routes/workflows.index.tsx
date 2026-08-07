@@ -1,6 +1,9 @@
-import { useState } from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
+import { useState } from 'react'
+import { PipelineStrip } from '#/components/environment-pipeline'
+import { TEMPLATES } from '#/components/flow/templates'
+import { Btn, Empty, Field, Input, Modal, PageHeader, Select, Table, Td, Th } from '#/components/ui'
 import {
   createWorkflow,
   listEnvironments,
@@ -8,15 +11,12 @@ import {
   listRefs,
   listWorkflows,
 } from '#/lib/api/client'
-import { PipelineStrip } from '#/components/environment-pipeline'
-import { Btn, Empty, Field, Input, Modal, PageHeader, Select, Table, Td, Th } from '#/components/ui'
-import { TEMPLATES } from '#/components/flow/templates'
+import type { Project } from '#/lib/api/types'
 import { count, relative } from '#/lib/format'
+import { useProjectScope } from '#/lib/scope'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import { useProjectScope } from '#/lib/scope'
-import type { Project } from '#/lib/api/types'
 
 export const Route = createFileRoute('/workflows/')({
   loader: async () => {
@@ -28,9 +28,7 @@ export const Route = createFileRoute('/workflows/')({
       // One pipeline per workflow, so the list can show how far each has gone
       // without a column per environment.
       refsBySlug: Object.fromEntries(
-        await Promise.all(
-          workflows.map(async (w) => [w.slug, await listRefs(w.slug)] as const),
-        ),
+        await Promise.all(workflows.map(async (w) => [w.slug, await listRefs(w.slug)] as const)),
       ),
     }
   },
@@ -50,14 +48,13 @@ function Workflows() {
   const [projectId, setProjectId] = useState('')
 
   const project = projects.find((p) => p.id === projectId)
-  const workflows =
-    scope
-      ? all
-      : projectId === '__none'
+  const workflows = scope
+    ? all
+    : projectId === '__none'
       ? all.filter((w) => !filedIn(projects, w.slug))
-        : project
-          ? all.filter((w) => project.workflows.includes(w.slug))
-          : all
+      : project
+        ? all.filter((w) => project.workflows.includes(w.slug))
+        : all
 
   const newButton = (
     <Btn variant="primary" size="sm" onClick={() => setNewOpen(true)}>
@@ -67,11 +64,7 @@ function Workflows() {
   )
 
   const dialog = (
-    <NewWorkflowDialog
-      open={newOpen}
-      projects={projects}
-      onClose={() => setNewOpen(false)}
-    />
+    <NewWorkflowDialog open={newOpen} projects={projects} onClose={() => setNewOpen(false)} />
   )
 
   if (workflows.length === 0) {
@@ -92,7 +85,9 @@ function Workflows() {
       <div className="flex flex-wrap items-center gap-3 mb-6">
         {scope ? (
           <span className="app-micro text-bone-faint">
-            {m.wf_scoped({ project: projects.find((p) => p.id === scope)?.name ?? '' })}
+            {m.wf_scoped({
+              project: projects.find((p) => p.id === scope)?.name ?? '',
+            })}
           </span>
         ) : (
           <Select
@@ -113,7 +108,10 @@ function Workflows() {
         )}
 
         <span className="app-micro text-bone-faint">
-          {m.wf_count({ shown: String(workflows.length), total: String(all.length) })}
+          {m.wf_count({
+            shown: String(workflows.length),
+            total: String(all.length),
+          })}
         </span>
       </div>
 
@@ -132,11 +130,7 @@ function Workflows() {
           {workflows.map((wf) => (
             <tr key={wf.slug} className="group transition-colors hover:bg-copper/5">
               <Td className="p-0 max-w-[380px] whitespace-normal">
-                <Link
-                  to="/workflows/$slug"
-                  params={{ slug: wf.slug }}
-                  className="block px-4 py-3"
-                >
+                <Link to="/workflows/$slug" params={{ slug: wf.slug }} className="block px-4 py-3">
                   <span className="app-data text-copper group-hover:text-copper-bright transition-colors">
                     {wf.slug}
                   </span>
@@ -145,10 +139,7 @@ function Workflows() {
               </Td>
               <Td className="text-bone-dim">{wf.trigger}</Td>
               <Td>
-                <PipelineStrip
-                  environments={environments}
-                  refs={refsBySlug[wf.slug] ?? []}
-                />
+                <PipelineStrip environments={environments} refs={refsBySlug[wf.slug] ?? []} />
               </Td>
               <Td className="text-right">
                 <span className="text-bone-dim">{count(wf.runs24h, locale)}</span>

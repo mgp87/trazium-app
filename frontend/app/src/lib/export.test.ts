@@ -12,10 +12,7 @@ const cols = [
 
 assert.equal(toCsv(cols, []), 'name,cost')
 
-assert.equal(
-  toCsv(cols, [{ name: 'plain', cost: 1.5 }]),
-  'name,cost\r\nplain,1.5',
-)
+assert.equal(toCsv(cols, [{ name: 'plain', cost: 1.5 }]), 'name,cost\r\nplain,1.5')
 
 /* A comma, a quote and a newline in one field: all three must survive as one
    cell, with the quote doubled per RFC 4180. */
@@ -23,10 +20,7 @@ const tricky = toCsv(cols, [{ name: 'a,b "c"\nd', cost: 0 }])
 assert.equal(tricky, 'name,cost\r\n"a,b ""c""\nd",0')
 
 /* Nulls become empty, not the string "null". */
-assert.equal(
-  toCsv([{ key: 'x', get: () => null }], [{}]),
-  'x\r\n',
-)
+assert.equal(toCsv([{ key: 'x', get: () => null }], [{}]), 'x\r\n')
 
 assert.equal(
   exportName('spend', '30d', '2026-07-28T14:00:00.000Z', 'csv'),

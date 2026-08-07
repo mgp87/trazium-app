@@ -41,7 +41,11 @@ export function Avatar({
   className?: string
 }) {
   const box =
-    size === 'sm' ? 'size-7 text-[0.6875rem]' : size === 'lg' ? 'size-20 text-2xl' : 'size-9 text-xs'
+    size === 'sm'
+      ? 'size-7 text-[0.6875rem]'
+      : size === 'lg'
+        ? 'size-20 text-2xl'
+        : 'size-9 text-xs'
 
   if (src) {
     return (

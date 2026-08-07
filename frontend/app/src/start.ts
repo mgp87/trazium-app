@@ -13,8 +13,8 @@ const csrfMiddleware = createCsrfMiddleware({
    router's rewrite emits unprefixed hrefs, and every /es/* URL bounces to its
    English equivalent. The router's rewrite handles the path; this supplies the
    locale that rewrite depends on. */
-const localeMiddleware = createMiddleware({ type: 'request' }).server(
-  ({ request, next }) => paraglideMiddleware(request, () => next()),
+const localeMiddleware = createMiddleware({ type: 'request' }).server(({ request, next }) =>
+  paraglideMiddleware(request, () => next()),
 )
 
 export const startInstance = createStart(() => ({

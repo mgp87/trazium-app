@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { getLimits } from '#/lib/api/client'
 import { PageHeader, Panel } from '#/components/ui'
+import { getLimits } from '#/lib/api/client'
 import { count } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -20,11 +20,7 @@ function Limits() {
 
       <div className="grid md:grid-cols-2 gap-6 mb-8">
         <Panel label={m.limits_concurrency()}>
-          <Gauge
-            used={limits.concurrency.used}
-            limit={limits.concurrency.limit}
-            locale={locale}
-          />
+          <Gauge used={limits.concurrency.used} limit={limits.concurrency.limit} locale={locale} />
         </Panel>
         <Panel label={m.limits_monthly()}>
           <Gauge
@@ -36,9 +32,18 @@ function Limits() {
       </div>
 
       <dl className="border-t border-copper-deep">
-        <Row label={m.limits_retention()} value={m.limits_days({ count: String(limits.retentionDays) })} />
-        <Row label={m.limits_maxrun()} value={m.limits_minutes({ count: String(limits.maxRunMinutes) })} />
-        <Row label={m.limits_payload()} value={m.limits_mb({ count: String(limits.maxStepPayloadMb) })} />
+        <Row
+          label={m.limits_retention()}
+          value={m.limits_days({ count: String(limits.retentionDays) })}
+        />
+        <Row
+          label={m.limits_maxrun()}
+          value={m.limits_minutes({ count: String(limits.maxRunMinutes) })}
+        />
+        <Row
+          label={m.limits_payload()}
+          value={m.limits_mb({ count: String(limits.maxStepPayloadMb) })}
+        />
         <Row label={m.limits_steps()} value={count(limits.maxSteps, locale)} />
       </dl>
     </>

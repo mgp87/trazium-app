@@ -1,15 +1,6 @@
-import { useState } from 'react'
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
 import { AlertTriangle, BellRing, Plus } from 'lucide-react'
-import {
-  acknowledgeAlert,
-  createAlertRule,
-  listAlertEvents,
-  listAlertRules,
-  listEnvironments,
-  listWorkflows,
-  setAlertRuleEnabled,
-} from '#/lib/api/client'
+import { useState } from 'react'
 import {
   Btn,
   Empty,
@@ -23,11 +14,20 @@ import {
   Td,
   Th,
 } from '#/components/ui'
+import {
+  acknowledgeAlert,
+  createAlertRule,
+  listAlertEvents,
+  listAlertRules,
+  listEnvironments,
+  listWorkflows,
+  setAlertRuleEnabled,
+} from '#/lib/api/client'
+import type { AlertChannel, AlertEvent, AlertMetric } from '#/lib/api/types'
 import { relative } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { AlertChannel, AlertEvent, AlertMetric } from '#/lib/api/types'
 
 const METRIC_LABEL: Record<AlertMetric, () => string> = {
   'run.failed': m.alerts_metric_run_failed,
@@ -121,8 +121,7 @@ function Alerts() {
                   <span className="block text-bone">{event.message}</span>
                   <span className="app-micro text-bone-faint block mt-1">
                     {event.ruleName} · {relative(event.firedAt, locale)}
-                    {event.acknowledgedBy &&
-                      ` · ${m.alerts_acked({ who: event.acknowledgedBy })}`}
+                    {event.acknowledgedBy && ` · ${m.alerts_acked({ who: event.acknowledgedBy })}`}
                   </span>
                 </span>
 
@@ -178,13 +177,19 @@ function Alerts() {
               {rules.map((rule) => (
                 <tr
                   key={rule.id}
-                  className={cn('transition-colors hover:bg-copper/5', !rule.enabled && 'opacity-50')}
+                  className={cn(
+                    'transition-colors hover:bg-copper/5',
+                    !rule.enabled && 'opacity-50',
+                  )}
                 >
                   <Td className="whitespace-normal max-w-[280px]">
                     <span className="text-bone font-sans">{rule.name}</span>
                     <span className="block app-micro text-bone-faint mt-0.5">
                       {'> '}
-                      {rule.threshold} · {m.alerts_window_minutes({ count: String(rule.windowMinutes) })}
+                      {rule.threshold} ·{' '}
+                      {m.alerts_window_minutes({
+                        count: String(rule.windowMinutes),
+                      })}
                     </span>
                   </Td>
                   <Td className="text-bone-dim">{METRIC_LABEL[rule.metric]()}</Td>
@@ -321,7 +326,10 @@ function NewAlertDialog({
             onChange={(e) => setThreshold(Number(e.target.value))}
           />
         </Field>
-        <Field label={m.alerts_window()} hint={m.alerts_window_minutes({ count: String(windowMinutes) })}>
+        <Field
+          label={m.alerts_window()}
+          hint={m.alerts_window_minutes({ count: String(windowMinutes) })}
+        >
           <Input
             type="number"
             min={1}

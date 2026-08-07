@@ -1,7 +1,6 @@
-import { useState } from "react";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { Check, Copy, Plus } from "lucide-react";
-import { createToken, listTokens, revokeToken } from "#/lib/api/client";
+import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { Check, Copy, Plus } from 'lucide-react'
+import { useState } from 'react'
 import {
   Btn,
   Empty,
@@ -14,26 +13,27 @@ import {
   Table,
   Td,
   Th,
-} from "#/components/ui";
-import { relative } from "#/lib/format";
-import { cn } from "#/lib/utils";
-import { m } from "#/paraglide/messages";
-import { getLocale } from "#/paraglide/runtime";
-import type { TokenScope } from "#/lib/api/types";
+} from '#/components/ui'
+import { createToken, listTokens, revokeToken } from '#/lib/api/client'
+import type { TokenScope } from '#/lib/api/types'
+import { relative } from '#/lib/format'
+import { cn } from '#/lib/utils'
+import { m } from '#/paraglide/messages'
+import { getLocale } from '#/paraglide/runtime'
 
-const SCOPES: TokenScope[] = ["read", "write", "deploy", "admin"];
+const SCOPES: TokenScope[] = ['read', 'write', 'deploy', 'admin']
 
-export const Route = createFileRoute("/tokens")({
+export const Route = createFileRoute('/tokens')({
   loader: async () => ({ tokens: await listTokens() }),
   component: Tokens,
-});
+})
 
 function Tokens() {
-  const { tokens } = Route.useLoaderData();
-  const router = useRouter();
-  const locale = getLocale();
-  const [newOpen, setNewOpen] = useState(false);
-  const [issued, setIssued] = useState<string | null>(null);
+  const { tokens } = Route.useLoaderData()
+  const router = useRouter()
+  const locale = getLocale()
+  const [newOpen, setNewOpen] = useState(false)
+  const [issued, setIssued] = useState<string | null>(null)
 
   return (
     <>
@@ -56,8 +56,8 @@ function Tokens() {
         open={newOpen}
         onClose={() => setNewOpen(false)}
         onIssued={(secret) => {
-          setIssued(secret);
-          router.invalidate();
+          setIssued(secret)
+          router.invalidate()
         }}
       />
 
@@ -78,45 +78,33 @@ function Tokens() {
           </thead>
           <tbody>
             {tokens.map((token) => (
-              <tr
-                key={token.id}
-                className="transition-colors hover:bg-copper/5"
-              >
+              <tr key={token.id} className="transition-colors hover:bg-copper/5">
                 <Td className="whitespace-normal">
                   <span className="text-bone">{token.name}</span>
-                  <span className="block text-bone-faint mt-0.5">
-                    {token.prefix}…
-                  </span>
+                  <span className="block text-bone-faint mt-0.5">{token.prefix}…</span>
                 </Td>
                 <Td>
                   <span className="flex flex-wrap gap-1.5">
                     {token.scopes.map((scope) => (
-                      <Stamp
-                        key={scope}
-                        tone={scope === "admin" ? "bad" : "neutral"}
-                      >
+                      <Stamp key={scope} tone={scope === 'admin' ? 'bad' : 'neutral'}>
                         {scope}
                       </Stamp>
                     ))}
                   </span>
                 </Td>
                 <Td className="text-right text-bone-faint">
-                  {token.lastUsedAt
-                    ? relative(token.lastUsedAt, locale)
-                    : m.common_never()}
+                  {token.lastUsedAt ? relative(token.lastUsedAt, locale) : m.common_never()}
                 </Td>
                 <Td className="text-right text-bone-faint">
-                  {token.expiresAt
-                    ? relative(token.expiresAt, locale)
-                    : m.common_never()}
+                  {token.expiresAt ? relative(token.expiresAt, locale) : m.common_never()}
                 </Td>
                 <Td className="text-right">
                   <Btn
                     variant="quiet"
                     size="sm"
                     onClick={async () => {
-                      await revokeToken(token.id);
-                      router.invalidate();
+                      await revokeToken(token.id)
+                      router.invalidate()
                     }}
                   >
                     {m.tokens_revoke()}
@@ -128,7 +116,7 @@ function Tokens() {
         </Table>
       )}
     </>
-  );
+  )
 }
 
 /* A key is issued once. The dialog that creates it hands over to the dialog
@@ -138,14 +126,14 @@ function NewTokenDialog({
   onClose,
   onIssued,
 }: {
-  open: boolean;
-  onClose: () => void;
-  onIssued: (secret: string) => void;
+  open: boolean
+  onClose: () => void
+  onIssued: (secret: string) => void
 }) {
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<"api" | "mcp">("api");
-  const [scopes, setScopes] = useState<TokenScope[]>(["read"]);
-  const [expiresInDays, setExpiresInDays] = useState<number | null>(90);
+  const [name, setName] = useState('')
+  const [kind, setKind] = useState<'api' | 'mcp'>('api')
+  const [scopes, setScopes] = useState<TokenScope[]>(['read'])
+  const [expiresInDays, setExpiresInDays] = useState<number | null>(90)
 
   return (
     <Modal
@@ -168,10 +156,10 @@ function NewTokenDialog({
                 scopes,
                 kind,
                 expiresInDays,
-              });
-              onClose();
-              setName("");
-              onIssued(secret);
+              })
+              onClose()
+              setName('')
+              onIssued(secret)
             }}
           >
             {m.common_create()}
@@ -188,15 +176,15 @@ function NewTokenDialog({
         <div className="grid sm:grid-cols-2 gap-px bg-rule border border-rule">
           {(
             [
-              ["api", m.tokens_kind_api(), m.tokens_kind_api_hint()],
-              ["mcp", m.tokens_kind_mcp(), m.tokens_kind_mcp_hint()],
+              ['api', m.tokens_kind_api(), m.tokens_kind_api_hint()],
+              ['mcp', m.tokens_kind_mcp(), m.tokens_kind_mcp_hint()],
             ] as const
           ).map(([value, label, hint]) => (
             <label
               key={value}
               className={cn(
-                "flex gap-3 p-4 bg-ink-raised transition-colors",
-                kind === value ? "bg-copper/8" : "hover:bg-rule/40",
+                'flex gap-3 p-4 bg-ink-raised transition-colors',
+                kind === value ? 'bg-copper/8' : 'hover:bg-rule/40',
               )}
             >
               <input
@@ -207,7 +195,7 @@ function NewTokenDialog({
                 className="accent-copper mt-1 shrink-0"
               />
               <span className="min-w-0">
-                <span className={cn("block", kind === value ? "text-copper" : "text-bone")}>
+                <span className={cn('block', kind === value ? 'text-copper' : 'text-bone')}>
                   {label}
                 </span>
                 <span className="app-micro text-bone-faint block mt-1 leading-snug">{hint}</span>
@@ -232,7 +220,7 @@ function NewTokenDialog({
                 }
                 className="size-4 accent-copper"
               />
-              <span className={scope === "admin" ? "text-vermillion" : "text-bone-dim"}>
+              <span className={scope === 'admin' ? 'text-vermillion' : 'text-bone-dim'}>
                 {scope}
               </span>
             </label>
@@ -242,7 +230,7 @@ function NewTokenDialog({
 
       <Field label={m.tokens_expires_in()}>
         <Select
-          value={String(expiresInDays ?? "")}
+          value={String(expiresInDays ?? '')}
           onChange={(e) => setExpiresInDays(e.target.value ? Number(e.target.value) : null)}
           className="w-full normal-case tracking-normal"
         >
@@ -255,11 +243,11 @@ function NewTokenDialog({
         </Select>
       </Field>
     </Modal>
-  );
+  )
 }
 
 function IssuedDialog({ secret, onClose }: { secret: string | null; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(false)
 
   return (
     <Modal
@@ -279,8 +267,8 @@ function IssuedDialog({ secret, onClose }: { secret: string | null; onClose: () 
           type="button"
           aria-label={m.common_copy()}
           onClick={() => {
-            void navigator.clipboard?.writeText(secret ?? "");
-            setCopied(true);
+            void navigator.clipboard?.writeText(secret ?? '')
+            setCopied(true)
           }}
           className="text-bone-faint hover:text-copper transition-colors shrink-0"
         >
@@ -288,5 +276,5 @@ function IssuedDialog({ secret, onClose }: { secret: string | null; onClose: () 
         </button>
       </div>
     </Modal>
-  );
+  )
 }

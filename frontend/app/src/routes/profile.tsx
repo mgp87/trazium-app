@@ -1,6 +1,8 @@
-import { useState } from 'react'
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
 import { Camera, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Avatar } from '#/components/avatar'
+import { Btn, Hash, PageHeader, Panel, Stamp } from '#/components/ui'
 import {
   getPermissions,
   getViewer,
@@ -9,14 +11,11 @@ import {
   listWorkflows,
   updateViewer,
 } from '#/lib/api/client'
-import { Avatar } from '#/components/avatar'
-import { Btn, Hash, PageHeader, Panel, Stamp } from '#/components/ui'
-
+import type { Capability, Role } from '#/lib/api/types'
 import { readImageFile } from '#/lib/export'
 import { absolute, bytes, relative } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { Capability, Role } from '#/lib/api/types'
 
 const ROLE_LABEL: Record<Role, () => string> = {
   owner: m.role_owner,
@@ -70,9 +69,8 @@ function Profile() {
 
   /* Runs the viewer's projects own. With no project, everything they can see. */
   const ownedSlugs = new Set(projects.flatMap((p) => p.workflows))
-  const relevantRuns = (ownedSlugs.size > 0
-    ? runs.filter((r) => ownedSlugs.has(r.workflow))
-    : runs
+  const relevantRuns = (
+    ownedSlugs.size > 0 ? runs.filter((r) => ownedSlugs.has(r.workflow)) : runs
   ).slice(0, 6)
 
   return (
@@ -184,9 +182,7 @@ function Profile() {
                 <span className="app-data text-copper">{run.id.slice(0, 8)}</span>
                 <span className="text-bone-dim truncate min-w-0 flex-1">{run.workflowName}</span>
                 <span className="app-micro text-bone-faint">{run.env}</span>
-                <span className="app-micro text-bone-faint">
-                  {relative(run.startedAt, locale)}
-                </span>
+                <span className="app-micro text-bone-faint">{relative(run.startedAt, locale)}</span>
               </Link>
             </li>
           ))}

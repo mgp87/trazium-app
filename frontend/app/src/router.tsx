@@ -1,9 +1,8 @@
 import { createRouter as createTanStackRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-
 import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-import { deLocalizeUrl, localizeUrl } from './paraglide/runtime'
 import { getContext } from './integrations/tanstack-query/root-provider'
+import { deLocalizeUrl, localizeUrl } from './paraglide/runtime'
+import { routeTree } from './routeTree.gen'
 
 function stripTrailingSlash(url: URL): URL {
   if (url.pathname.length > 1 && url.pathname.endsWith('/')) {

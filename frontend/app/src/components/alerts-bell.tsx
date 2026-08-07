@@ -1,18 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
 import { Link, useRouter } from '@tanstack/react-router'
 import { Bell, Check, Trash2, X } from 'lucide-react'
-import {
-  acknowledgeAlert,
-  acknowledgeAllAlerts,
-  clearAlerts,
-  deleteAlert,
-} from '#/lib/api/client'
-import { Btn } from './ui'
+import { useEffect, useRef, useState } from 'react'
+import { acknowledgeAlert, acknowledgeAllAlerts, clearAlerts, deleteAlert } from '#/lib/api/client'
+import type { AlertEvent } from '#/lib/api/types'
 import { relative } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { AlertEvent } from '#/lib/api/types'
+import { Btn } from './ui'
 
 /* The inbox, one click from anywhere.
 

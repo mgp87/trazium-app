@@ -91,16 +91,28 @@ export const workflowDefinitionSchema = z
     const ids = new Set<string>()
     for (const node of def.nodes) {
       if (ids.has(node.id)) {
-        ctx.addIssue({ code: 'custom', message: `duplicate node id: ${node.id}`, path: ['nodes'] })
+        ctx.addIssue({
+          code: 'custom',
+          message: `duplicate node id: ${node.id}`,
+          path: ['nodes'],
+        })
       }
       ids.add(node.id)
     }
     for (const edge of def.edges) {
       if (!ids.has(edge.source)) {
-        ctx.addIssue({ code: 'custom', message: `edge from unknown node: ${edge.source}`, path: ['edges'] })
+        ctx.addIssue({
+          code: 'custom',
+          message: `edge from unknown node: ${edge.source}`,
+          path: ['edges'],
+        })
       }
       if (!ids.has(edge.target)) {
-        ctx.addIssue({ code: 'custom', message: `edge to unknown node: ${edge.target}`, path: ['edges'] })
+        ctx.addIssue({
+          code: 'custom',
+          message: `edge to unknown node: ${edge.target}`,
+          path: ['edges'],
+        })
       }
     }
   })

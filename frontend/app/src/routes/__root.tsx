@@ -1,24 +1,21 @@
+import { TanStackDevtools } from '@tanstack/react-devtools'
+import type { QueryClient } from '@tanstack/react-query'
 import {
+  createRootRouteWithContext,
   HeadContent,
   Link,
   Outlet,
   Scripts,
-  createRootRouteWithContext,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
-import { TanStackDevtools } from '@tanstack/react-devtools'
-
-import WorkOSProvider from '../integrations/workos/provider'
-import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
 import { AppShell } from '#/components/app-shell'
 import { Empty } from '#/components/ui'
+import { getViewer, listAlertEvents, listOrgs, listProjects } from '#/lib/api/client'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import { getViewer, listAlertEvents, listOrgs, listProjects } from '#/lib/api/client'
-
+import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
+import WorkOSProvider from '../integrations/workos/provider'
 import appCss from '../styles.css?url'
-
-import type { QueryClient } from '@tanstack/react-query'
 
 interface MyRouterContext {
   queryClient: QueryClient
@@ -50,17 +47,29 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       { title: 'Trazium' },
       /* The application is not a public surface: no indexing, no snippets,
          no cached copies, and deliberately no Open Graph metadata. */
-      { name: 'robots', content: 'noindex, nofollow, noarchive, nosnippet, noimageindex' },
+      {
+        name: 'robots',
+        content: 'noindex, nofollow, noarchive, nosnippet, noimageindex',
+      },
       { name: 'googlebot', content: 'noindex, nofollow, noarchive, nosnippet' },
       { name: 'referrer', content: 'same-origin' },
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
-      { rel: 'icon', href: '/favicon-96x96.png', type: 'image/png', sizes: '96x96' },
+      {
+        rel: 'icon',
+        href: '/favicon-96x96.png',
+        type: 'image/png',
+        sizes: '96x96',
+      },
       { rel: 'icon', href: '/favicon.ico', sizes: 'any' },
       { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
       { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
-      { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
+      {
+        rel: 'preconnect',
+        href: 'https://fonts.gstatic.com',
+        crossOrigin: 'anonymous',
+      },
     ],
   }),
 
@@ -112,7 +121,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
           <TanStackDevtools
             config={{ position: 'bottom-right' }}
             plugins={[
-              { name: 'Tanstack Router', render: <TanStackRouterDevtoolsPanel /> },
+              {
+                name: 'Tanstack Router',
+                render: <TanStackRouterDevtoolsPanel />,
+              },
               TanStackQueryDevtools,
             ]}
           />

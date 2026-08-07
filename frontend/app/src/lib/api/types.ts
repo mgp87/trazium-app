@@ -2,45 +2,45 @@
    The fixture layer produces these; the real client will too. Nothing in the
    UI should reach past these types. */
 
-export type Uuid = string;
+export type Uuid = string
 /** Truncated for display: "b41f…9d2a". Full digests never reach the UI. */
-export type Hash = string;
-export type Iso = string;
+export type Hash = string
+export type Iso = string
 
 /* An environment is whatever the customer named it. Seven is as valid as three,
    so this is a slug rather than a closed union — the ordered list of what
    exists lives in EnvironmentDef, configured per organisation. */
-export type Environment = string;
+export type Environment = string
 
 export interface EnvironmentDef {
-  slug: Environment;
-  name: string;
+  slug: Environment
+  name: string
   /** Promotion order, as configured. Lower promotes into higher. */
-  rank: number;
+  rank: number
   /**
    * `draft` is the working copy in the editor — it holds no ref and is never
    * promoted into. `protected` environments require a confirmation step.
    */
-  kind: 'draft' | 'standard' | 'protected';
+  kind: 'draft' | 'standard' | 'protected'
   /**
    * `draft` and `prod` must exist and cannot be deleted, because a workflow has
    * to start somewhere and end somewhere. Nothing forces you to use them: a
    * definition can sit in draft forever.
    */
-  mandatory: boolean;
-  description: string;
+  mandatory: boolean
+  description: string
 }
 
 /** What one environment currently points at, for one workflow. */
 export interface WorkflowRef {
-  env: Environment;
+  env: Environment
   /** Null when nothing has ever been promoted here. */
-  hash: Hash | null;
-  previousHash: Hash | null;
-  updatedBy: string | null;
-  updatedAt: Iso | null;
+  hash: Hash | null
+  previousHash: Hash | null
+  updatedBy: string | null
+  updatedAt: Iso | null
   /** How many promotions this environment is behind the newest definition. */
-  behind: number;
+  behind: number
 }
 
 export type RunState =
@@ -49,99 +49,99 @@ export type RunState =
   | 'waiting_approval'
   | 'completed'
   | 'failed'
-  | 'cancelled';
+  | 'cancelled'
 
-export type TriggerKind = 'webhook' | 'cron' | 'manual';
+export type TriggerKind = 'webhook' | 'cron' | 'manual'
 
 export interface Org {
-  id: Uuid;
-  name: string;
-  slug: string;
-  plan: string;
+  id: Uuid
+  name: string
+  slug: string
+  plan: string
 }
 
-export type Role = 'owner' | 'admin' | 'developer' | 'auditor';
+export type Role = 'owner' | 'admin' | 'developer' | 'auditor'
 
 export interface Member {
-  id: Uuid;
-  name: string;
-  email: string;
-  role: Role;
-  lastActive: Iso;
-  status: 'active' | 'invited';
+  id: Uuid
+  name: string
+  email: string
+  role: Role
+  lastActive: Iso
+  status: 'active' | 'invited'
 }
 
-export type TokenScope = 'read' | 'write' | 'deploy' | 'admin';
+export type TokenScope = 'read' | 'write' | 'deploy' | 'admin'
 
 export interface ApiToken {
-  id: Uuid;
-  name: string;
-  prefix: string;
-  scopes: TokenScope[];
-  createdBy: string;
-  createdAt: Iso;
-  lastUsedAt: Iso | null;
-  expiresAt: Iso | null;
+  id: Uuid
+  name: string
+  prefix: string
+  scopes: TokenScope[]
+  createdBy: string
+  createdAt: Iso
+  lastUsedAt: Iso | null
+  expiresAt: Iso | null
 }
 
 export interface Definition {
-  hash: Hash;
-  kind: 'workflow' | 'policy';
-  name: string;
-  createdBy: string;
-  createdAt: Iso;
+  hash: Hash
+  kind: 'workflow' | 'policy'
+  name: string
+  createdBy: string
+  createdAt: Iso
   /** Environments whose ref currently points at this hash. */
-  refs: Environment[];
-  nodeCount: number;
+  refs: Environment[]
+  nodeCount: number
 }
 
 export interface Ref {
-  name: Environment;
-  workflow: string;
-  hash: Hash;
-  previousHash: Hash | null;
-  updatedBy: string;
-  updatedAt: Iso;
+  name: Environment
+  workflow: string
+  hash: Hash
+  previousHash: Hash | null
+  updatedBy: string
+  updatedAt: Iso
 }
 
 export interface Workflow {
-  slug: string;
-  name: string;
-  description: string;
-  trigger: TriggerKind;
+  slug: string
+  name: string
+  description: string
+  trigger: TriggerKind
   /**
    * How many times the working copy has been saved. Not the definition's
    * schema version and not a content hash — it is a human counter, so an
    * operator can say "revision 12" out loud and mean something.
    */
-  revision: number;
-  refs: Partial<Record<Environment, Hash>>;
+  revision: number
+  refs: Partial<Record<Environment, Hash>>
   /** Rolling counts over the retention window, for the list view. */
-  runs24h: number;
-  failures24h: number;
-  lastRunAt: Iso | null;
-  updatedBy: string;
-  updatedAt: Iso;
+  runs24h: number
+  failures24h: number
+  lastRunAt: Iso | null
+  updatedBy: string
+  updatedAt: Iso
 }
 
 export interface Run {
-  id: Uuid;
-  workflow: string;
-  workflowName: string;
-  env: Environment;
-  defHash: Hash;
-  state: RunState;
-  trigger: TriggerKind;
-  startedAt: Iso;
-  endedAt: Iso | null;
-  durationMs: number | null;
-  steps: number;
+  id: Uuid
+  workflow: string
+  workflowName: string
+  env: Environment
+  defHash: Hash
+  state: RunState
+  trigger: TriggerKind
+  startedAt: Iso
+  endedAt: Iso | null
+  durationMs: number | null
+  steps: number
   /** Null until verify has been run against this run. */
-  chainOk: boolean | null;
+  chainOk: boolean | null
   /** Set when chainOk is false. */
-  divergesAt: number | null;
-  costUsd: number;
-  tokens: number;
+  divergesAt: number | null
+  costUsd: number
+  tokens: number
 }
 
 export type EventType =
@@ -160,23 +160,23 @@ export type EventType =
   | 'approval.granted'
   | 'approval.denied'
   | 'ref.updated'
-  | 'secret.resolved';
+  | 'secret.resolved'
 
 export interface RunEvent {
-  seq: number;
-  runId: Uuid;
-  type: EventType;
-  actor: string;
-  node: string | null;
-  payloadHash: Hash;
-  prevHash: Hash;
-  eventHash: Hash;
-  createdAt: Iso;
+  seq: number
+  runId: Uuid
+  type: EventType
+  actor: string
+  node: string | null
+  payloadHash: Hash
+  prevHash: Hash
+  eventHash: Hash
+  createdAt: Iso
   /** Recomputed value when this row diverges — the tamper evidence. */
-  recomputedHash?: Hash;
+  recomputedHash?: Hash
   /** Rendered lazily in the timeline; large payloads live in object storage. */
-  payload?: Record<string, unknown>;
-  payloadBytes: number;
+  payload?: Record<string, unknown>
+  payloadBytes: number
 }
 
 export interface VerifyCheck {
@@ -185,68 +185,68 @@ export interface VerifyCheck {
     | 'definition.resolve'
     | 'oversight.attest'
     | 'secrets.redact'
-    | 'export.manifest';
-  verdict: 'pass' | 'fail';
-  detail: string;
+    | 'export.manifest'
+  verdict: 'pass' | 'fail'
+  detail: string
 }
 
 export interface VerifyResult {
-  runId: Uuid;
-  checks: VerifyCheck[];
-  exitCode: 0 | 1;
-  chainHead: Hash;
-  ranAt: Iso;
+  runId: Uuid
+  checks: VerifyCheck[]
+  exitCode: 0 | 1
+  chainHead: Hash
+  ranAt: Iso
 }
 
 export interface Approval {
-  runId: Uuid;
-  seq: number;
-  workflow: string;
-  workflowName: string;
-  env: Environment;
-  node: string;
-  question: string;
-  requestedAt: Iso;
-  waitingMs: number;
+  runId: Uuid
+  seq: number
+  workflow: string
+  workflowName: string
+  env: Environment
+  node: string
+  question: string
+  requestedAt: Iso
+  waitingMs: number
   /** Payload summary shown in the inbox without opening the run. */
-  summary: string;
+  summary: string
 }
 
 export interface Secret {
-  name: string;
-  kind: 'secret' | 'credential';
+  name: string
+  kind: 'secret' | 'credential'
   /** Present only for credentials. */
-  provider?: string;
-  updatedBy: string;
-  updatedAt: Iso;
-  lastUsedAt: Iso | null;
+  provider?: string
+  updatedBy: string
+  updatedAt: Iso
+  lastUsedAt: Iso | null
   /** Workflows whose definitions reference this name. */
-  referencedBy: string[];
+  referencedBy: string[]
   /**
    * One name, a different value per environment — the same shape as a named
    * credential. A definition referencing this name cannot be promoted into an
    * environment missing from this list.
    */
-  setIn: Environment[];
+  setIn: Environment[]
 }
 
 export interface TenantLimits {
-  concurrency: { used: number; limit: number };
-  runsThisMonth: { used: number; limit: number };
-  retentionDays: number;
-  maxRunMinutes: number;
-  maxStepPayloadMb: number;
-  maxSteps: number;
+  concurrency: { used: number; limit: number }
+  runsThisMonth: { used: number; limit: number }
+  retentionDays: number
+  maxRunMinutes: number
+  maxStepPayloadMb: number
+  maxSteps: number
 }
 
 export interface OverviewStats {
-  runs24h: number;
-  failures24h: number;
-  awaitingApproval: number;
+  runs24h: number
+  failures24h: number
+  awaitingApproval: number
   /** Runs whose chain has been verified against the retention window. */
-  verified: number;
-  divergences: number;
-  spendUsd30d: number;
+  verified: number
+  divergences: number
+  spendUsd30d: number
 }
 
 /* ------------------------------------------------------------ definitions */
@@ -308,7 +308,7 @@ export type NodeKind =
   | 'model.llm'
   | 'model.embed'
   | 'model.agent'
-  | 'approval';
+  | 'approval'
 
 export type NodeFamily =
   | 'trigger'
@@ -318,7 +318,7 @@ export type NodeFamily =
   | 'integration'
   | 'validate'
   | 'model'
-  | 'oversight';
+  | 'oversight'
 
 /** How the inspector renders a config key. The definition stays plain data. */
 export type FieldType =
@@ -335,41 +335,41 @@ export type FieldType =
    * are the boxes wired to it, so the field offers those and nothing else —
    * a hand-written id is a tool that does not exist until somebody draws it.
    */
-  | 'nodes';
+  | 'nodes'
 
 export interface FieldSpec {
-  key: string;
-  type: FieldType;
-  label: string;
-  placeholder?: string;
-  help?: string;
-  options?: string[];
+  key: string
+  type: FieldType
+  label: string
+  placeholder?: string
+  help?: string
+  options?: string[]
   /** For code fields: which language the editor should announce. */
-  languageKey?: string;
+  languageKey?: string
 }
 
 export interface DefNode {
-  id: string;
-  kind: NodeKind;
+  id: string
+  kind: NodeKind
   /** Canvas position. Part of the definition, so moving a node changes the hash. */
-  x: number;
-  y: number;
-  config: Record<string, unknown>;
+  x: number
+  y: number
+  config: Record<string, unknown>
 }
 
 export interface DefEdge {
-  id: string;
-  source: string;
-  target: string;
+  id: string
+  source: string
+  target: string
   /** Branch nodes emit labelled edges. */
-  label?: string;
+  label?: string
 }
 
 export interface WorkflowDefinition {
-  version: 1;
-  name: string;
-  nodes: DefNode[];
-  edges: DefEdge[];
+  version: 1
+  name: string
+  nodes: DefNode[]
+  edges: DefEdge[]
 }
 
 /* ------------------------------------------------------------------ usage
@@ -379,32 +379,32 @@ export interface WorkflowDefinition {
    owner reads have to match what the meter charged — so the backend folds and
    the UI renders what it is given. */
 
-export type UsageRange = '24h' | '7d' | '30d';
+export type UsageRange = '24h' | '7d' | '30d'
 
 /** One bucket: an hour for the 24h range, a day otherwise. */
 export interface UsageBucket {
-  start: Iso;
-  runs: number;
-  failed: number;
-  approvals: number;
+  start: Iso
+  runs: number
+  failed: number
+  approvals: number
   /** Latency percentiles over completed runs in the bucket. */
-  p50Ms: number;
-  p95Ms: number;
-  costUsd: number;
-  tokensIn: number;
-  tokensOut: number;
+  p50Ms: number
+  p95Ms: number
+  costUsd: number
+  tokensIn: number
+  tokensOut: number
 }
 
 /** A rollup by workflow, environment or trigger — same shape, one renderer. */
 export interface UsageSlice {
-  key: string;
-  label: string;
-  runs: number;
-  failed: number;
-  p95Ms: number;
-  costUsd: number;
+  key: string
+  label: string
+  runs: number
+  failed: number
+  p95Ms: number
+  costUsd: number
   /** Fraction of total cost, precomputed so the bar and the figure agree. */
-  share: number;
+  share: number
 }
 
 /**
@@ -415,71 +415,76 @@ export interface UsageSlice {
  * auditable: the arithmetic is visible rather than asserted.
  */
 export interface ModelUsage {
-  model: string;
-  provider: string;
-  calls: number;
-  tokensIn: number;
-  tokensOut: number;
-  cachedTokensIn: number;
-  priceIn: number;
-  priceOut: number;
-  costUsd: number;
+  model: string
+  provider: string
+  calls: number
+  tokensIn: number
+  tokensOut: number
+  cachedTokensIn: number
+  priceIn: number
+  priceOut: number
+  costUsd: number
   /** What the same traffic would have cost without prompt caching. */
-  uncachedCostUsd: number;
+  uncachedCostUsd: number
   /** Mean tokens out per call — the number that moves a forecast most. */
-  avgOutPerCall: number;
+  avgOutPerCall: number
 }
 
 export interface UsageReport {
-  range: UsageRange;
-  from: Iso;
-  to: Iso;
+  range: UsageRange
+  from: Iso
+  to: Iso
   /** 'hour' for 24h, 'day' otherwise. Drives the axis labels. */
-  grain: 'hour' | 'day';
-  buckets: UsageBucket[];
+  grain: 'hour' | 'day'
+  buckets: UsageBucket[]
   totals: {
-    runs: number;
-    failed: number;
-    approvals: number;
-    costUsd: number;
-    tokensIn: number;
-    tokensOut: number;
-    p50Ms: number;
-    p95Ms: number;
-    verified: number;
-    divergences: number;
-  };
-  byWorkflow: UsageSlice[];
-  byEnvironment: UsageSlice[];
-  byTrigger: UsageSlice[];
-  models: ModelUsage[];
+    runs: number
+    failed: number
+    approvals: number
+    costUsd: number
+    tokensIn: number
+    tokensOut: number
+    p50Ms: number
+    p95Ms: number
+    verified: number
+    divergences: number
+  }
+  byWorkflow: UsageSlice[]
+  byEnvironment: UsageSlice[]
+  byTrigger: UsageSlice[]
+  models: ModelUsage[]
   /**
    * Straight-line projection to the end of the calendar month from the run
    * rate observed over `basisDays`. Deliberately the simplest method there is,
    * because a forecast nobody can reproduce is not evidence.
    */
-  projection: { costUsd: number; runs: number; basisDays: number; monthToDateUsd: number };
+  projection: {
+    costUsd: number
+    runs: number
+    basisDays: number
+    monthToDateUsd: number
+  }
 }
 
 /* -------------------------------------------------------------------- logs */
 
 /** An event with enough run context to be read outside its run. */
 export interface LogLine extends RunEvent {
-  workflow: string;
-  workflowName: string;
-  env: Environment;
-  runState: RunState;
+  workflow: string
+  workflowName: string
+  env: Environment
+  runState: RunState
 }
 
 export interface LogQuery {
   /** Free text over type, node, actor and run id. */
-  q?: string;
-  workflow?: string;
-  env?: Environment;
-  type?: EventType;
+  q?: string
+  workflow?: string
+  env?: Environment
+  type?: EventType
   /** Only events belonging to runs whose chain diverges. */
-  divergedOnly?: boolean;
-  limit?: number;
+  divergedOnly?: boolean
+  limit?: number
 }
 
 /* ----------------------------------------------------------- execution path
@@ -490,19 +495,19 @@ export interface LogQuery {
    on the row it came from. */
 
 export interface PathStep {
-  node: string;
+  node: string
   /** Sequence numbers of the events this step folds, in order. */
-  seqs: number[];
-  firstSeq: number;
-  lastSeq: number;
-  startedAt: Iso;
-  endedAt: Iso | null;
-  durationMs: number | null;
+  seqs: number[]
+  firstSeq: number
+  lastSeq: number
+  startedAt: Iso
+  endedAt: Iso | null
+  durationMs: number | null
   /** The chain hash at the step's last event. */
-  eventHash: Hash;
-  state: 'ok' | 'running' | 'waiting' | 'failed' | 'diverged';
+  eventHash: Hash
+  state: 'ok' | 'running' | 'waiting' | 'failed' | 'diverged'
   /** Present when the step ran a model call. */
-  tokens?: number;
+  tokens?: number
 }
 
 /* ------------------------------------------------------------- run trace
@@ -520,27 +525,27 @@ export type StepPhase =
   | 'failed'
   | 'skipped'
   | 'waiting_approval'
-  | 'diverged';
+  | 'diverged'
 
 export interface StepState {
-  node: string;
-  phase: StepPhase;
-  startedAt: Iso | null;
-  endedAt: Iso | null;
-  durationMs: number | null;
+  node: string
+  phase: StepPhase
+  startedAt: Iso | null
+  endedAt: Iso | null
+  durationMs: number | null
   /** Sequence numbers in the chain this step covers. Empty when never reached. */
-  seqs: number[];
+  seqs: number[]
   /** Chain hash at the step's last event, or null if it never ran. */
-  eventHash: Hash | null;
-  tokens?: number;
+  eventHash: Hash | null
+  tokens?: number
 }
 
 /** What the inspector shows for one step. Fetched on demand, never preloaded. */
 export interface StepDetail {
-  node: string;
-  input: Record<string, unknown> | null;
-  output: Record<string, unknown> | null;
-  events: RunEvent[];
+  node: string
+  input: Record<string, unknown> | null
+  output: Record<string, unknown> | null
+  events: RunEvent[]
 }
 
 /* ------------------------------------------------------------- projects
@@ -553,15 +558,15 @@ export interface Project {
   /* No slug. A project is referenced by id everywhere — the scope switcher
      stores the id, and a renameable slug would only be a second identity that
      drifts from the first. */
-  id: Uuid;
-  name: string;
-  description: string;
+  id: Uuid
+  name: string
+  description: string
   /**
    * What the project is about, in the organisation's own words — "Finance",
    * "Customer support". Free text rather than a closed list: every company
    * groups its work differently, and a fixed enum would be wrong for most.
    */
-  tag: string;
+  tag: string
   /**
    * Member ids with the role they hold *in this project*, plus an optional
    * title. The role decides what they may do; the title decides nothing at all
@@ -569,15 +574,15 @@ export interface Project {
    * "Architect"), which is information a permission model has no place
    * encoding but a reader still needs.
    */
-  members: { memberId: Uuid; role: Role; title?: string }[];
+  members: { memberId: Uuid; role: Role; title?: string }[]
   /** Who answers for this project. Always one of `members`. */
-  ownerId: Uuid | null;
+  ownerId: Uuid | null
   /** Workflow slugs filed under this project. */
-  workflows: string[];
-  createdBy: string;
-  createdAt: Iso;
-  updatedBy: string;
-  updatedAt: Iso;
+  workflows: string[]
+  createdBy: string
+  createdAt: Iso
+  updatedBy: string
+  updatedAt: Iso
 }
 
 /* -------------------------------------------------------------- alerts
@@ -591,57 +596,57 @@ export type AlertMetric =
   | 'chain.diverged'
   | 'approval.waiting'
   | 'spend.usd'
-  | 'run.duration_ms';
+  | 'run.duration_ms'
 
-export type AlertChannel = 'email' | 'slack' | 'webhook';
+export type AlertChannel = 'email' | 'slack' | 'webhook'
 
 export interface AlertRule {
-  id: Uuid;
-  name: string;
-  metric: AlertMetric;
+  id: Uuid
+  name: string
+  metric: AlertMetric
   /** Fires when the metric over `windowMinutes` goes above this. */
-  threshold: number;
-  windowMinutes: number;
+  threshold: number
+  windowMinutes: number
   /** Empty means every workflow. */
-  workflows: string[];
+  workflows: string[]
   /** Empty means every environment. */
-  environments: Environment[];
-  channel: AlertChannel;
-  target: string;
-  enabled: boolean;
-  createdBy: string;
-  createdAt: Iso;
-  lastFiredAt: Iso | null;
-  firedCount: number;
+  environments: Environment[]
+  channel: AlertChannel
+  target: string
+  enabled: boolean
+  createdBy: string
+  createdAt: Iso
+  lastFiredAt: Iso | null
+  firedCount: number
 }
 
 export interface AlertEvent {
-  id: Uuid;
-  ruleId: Uuid;
-  ruleName: string;
-  severity: 'critical' | 'warning' | 'info';
-  message: string;
-  observed: number;
-  threshold: number;
-  runId: Uuid | null;
-  firedAt: Iso;
-  acknowledgedBy: string | null;
+  id: Uuid
+  ruleId: Uuid
+  ruleName: string
+  severity: 'critical' | 'warning' | 'info'
+  message: string
+  observed: number
+  threshold: number
+  runId: Uuid | null
+  firedAt: Iso
+  acknowledgedBy: string | null
 }
 
 /* ------------------------------------------------------------ schedules */
 
 export interface Schedule {
-  id: Uuid;
-  workflow: string;
-  workflowName: string;
-  env: Environment;
+  id: Uuid
+  workflow: string
+  workflowName: string
+  env: Environment
   /** Standard five-field cron. The schedule is versioned inside the definition. */
-  cron: string;
-  timezone: string;
-  enabled: boolean;
-  lastRunAt: Iso | null;
-  nextRunAt: Iso;
-  createdBy: string;
+  cron: string
+  timezone: string
+  enabled: boolean
+  lastRunAt: Iso | null
+  nextRunAt: Iso
+  createdBy: string
 }
 
 /* ---------------------------------------------------------- permissions
@@ -660,9 +665,9 @@ export type Capability =
   | 'approval.decide'
   | 'member.manage'
   | 'token.manage'
-  | 'project.manage';
+  | 'project.manage'
 
-export type PermissionMatrix = Record<Capability, Role[]>;
+export type PermissionMatrix = Record<Capability, Role[]>
 
 /* ---------------------------------------------------------------- viewer
 
@@ -671,18 +676,18 @@ export type PermissionMatrix = Record<Capability, Role[]>;
    joined, which organisation it is currently acting in. */
 
 export interface Viewer {
-  id: Uuid;
+  id: Uuid
   /** The number people quote to support. Not the primary key. */
-  memberNumber: string;
-  name: string;
-  email: string;
-  role: Role;
-  orgId: Uuid;
-  orgName: string;
+  memberNumber: string
+  name: string
+  email: string
+  role: Role
+  orgId: Uuid
+  orgName: string
   /** Absolute or data URL. Null renders the monogram instead. */
-  avatarUrl: string | null;
-  timezone: string;
-  locale: string;
-  joinedAt: Iso;
-  lastActive: Iso;
+  avatarUrl: string | null
+  timezone: string
+  locale: string
+  joinedAt: Iso
+  lastActive: Iso
 }

@@ -1,5 +1,5 @@
-import { useCallback, useState, type ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
+import { type ReactNode, useCallback, useState } from 'react'
 import { cn } from '#/lib/utils'
 
 /* The card under the pointer.
@@ -34,7 +34,11 @@ const WIDTH = 230
 const HEIGHT = 130
 
 export function useHoverCard() {
-  const [state, setState] = useState<{ x: number; y: number; data: HoverCardData } | null>(null)
+  const [state, setState] = useState<{
+    x: number
+    y: number
+    data: HoverCardData
+  } | null>(null)
 
   const bind = useCallback(
     (data: HoverCardData) => ({

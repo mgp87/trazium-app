@@ -1,7 +1,7 @@
-import { SPEC } from './node-kinds'
+import type { DefNode } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
-import type { DefNode } from '#/lib/api/types'
+import { SPEC } from './node-kinds'
 
 /* A node's configuration, read rather than parsed.
 
@@ -20,12 +20,22 @@ export function ConfigList({ node, className }: { node: DefNode; className?: str
   const declaredKeys = new Set(declared.map((f) => f.key))
 
   const rows = declared
-    .map((field) => ({ key: field.key, label: field.label, help: field.help, value: node.config[field.key] }))
+    .map((field) => ({
+      key: field.key,
+      label: field.label,
+      help: field.help,
+      value: node.config[field.key],
+    }))
     .filter((row) => !isEmpty(row.value))
 
   const extra = Object.keys(node.config)
     .filter((key) => !declaredKeys.has(key) && !isEmpty(node.config[key]))
-    .map((key) => ({ key, label: key, help: undefined, value: node.config[key] }))
+    .map((key) => ({
+      key,
+      label: key,
+      help: undefined,
+      value: node.config[key],
+    }))
 
   if (rows.length === 0 && extra.length === 0) {
     return <p className={cn('app-micro text-bone-faint', className)}>{m.config_empty()}</p>
@@ -34,7 +44,10 @@ export function ConfigList({ node, className }: { node: DefNode; className?: str
   return (
     <dl className={cn('grid gap-3', className)}>
       {[...rows, ...extra].map((row) => (
-        <div key={row.key} className="grid gap-1 border-b border-rule pb-3 last:border-b-0 last:pb-0">
+        <div
+          key={row.key}
+          className="grid gap-1 border-b border-rule pb-3 last:border-b-0 last:pb-0"
+        >
           <dt className="app-label text-bone-faint">{row.label}</dt>
           <dd className="min-w-0">
             <Value value={row.value} />

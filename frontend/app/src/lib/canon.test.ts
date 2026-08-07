@@ -3,59 +3,66 @@
    canonicalisation contract breaks, since a hash that moves when it shouldn't
    is invisible in the UI until someone's deploy history rewrites itself. */
 
-import assert from 'node:assert/strict';
-import { canonicalise, fromYaml, hashDefinition, toYaml, validate, referencedSecrets } from './canon';
-import { STARTER_DEFINITION } from './api/fixtures';
-import { defaultConfig } from '../components/flow/node-kinds';
-import type { WorkflowDefinition } from './api/types';
+import assert from 'node:assert/strict'
+import { defaultConfig } from '../components/flow/node-kinds'
+import { STARTER_DEFINITION } from './api/fixtures'
+import type { WorkflowDefinition } from './api/types'
+import {
+  canonicalise,
+  fromYaml,
+  hashDefinition,
+  referencedSecrets,
+  toYaml,
+  validate,
+} from './canon'
 
 const base: WorkflowDefinition = {
   version: 1,
   name: 'demo',
   nodes: [{ id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: { b: 1, a: 'x' } }],
   edges: [],
-};
+}
 
 // Key order is not part of the definition.
 const reordered: WorkflowDefinition = {
   ...base,
   nodes: [{ id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: { a: 'x', b: 1 } }],
-};
-assert.equal(canonicalise(base), canonicalise(reordered), 'key order must not change canon');
-assert.equal(hashDefinition(base), hashDefinition(reordered), 'key order must not change the hash');
+}
+assert.equal(canonicalise(base), canonicalise(reordered), 'key order must not change canon')
+assert.equal(hashDefinition(base), hashDefinition(reordered), 'key order must not change the hash')
 
 // Number spelling is not part of the definition.
 const oneDotZero: WorkflowDefinition = {
   ...base,
   nodes: [{ id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: { b: 1.0, a: 'x' } }],
-};
-assert.equal(hashDefinition(base), hashDefinition(oneDotZero), '1 and 1.0 are the same number');
+}
+assert.equal(hashDefinition(base), hashDefinition(oneDotZero), '1 and 1.0 are the same number')
 
 // Unicode normalisation form is not part of the definition.
-const composed: WorkflowDefinition = { ...base, name: 'caf\u00e9' }; // e-acute, one code point
-const decomposed: WorkflowDefinition = { ...base, name: 'cafe\u0301' }; // e + combining acute
-assert.notEqual(composed.name, decomposed.name, 'the two spellings must really differ');
-assert.equal(hashDefinition(composed), hashDefinition(decomposed), 'NFC must be applied');
+const composed: WorkflowDefinition = { ...base, name: 'caf\u00e9' } // e-acute, one code point
+const decomposed: WorkflowDefinition = { ...base, name: 'cafe\u0301' } // e + combining acute
+assert.notEqual(composed.name, decomposed.name, 'the two spellings must really differ')
+assert.equal(hashDefinition(composed), hashDefinition(decomposed), 'NFC must be applied')
 
 // A real change must move the hash.
-const changed: WorkflowDefinition = { ...base, name: 'demo2' };
-assert.notEqual(hashDefinition(base), hashDefinition(changed), 'a real edit must change the hash');
+const changed: WorkflowDefinition = { ...base, name: 'demo2' }
+assert.notEqual(hashDefinition(base), hashDefinition(changed), 'a real edit must change the hash')
 
 // Moving a node moves the hash: position is part of the definition.
 const moved: WorkflowDefinition = {
   ...base,
   nodes: [{ id: 'a', kind: 'trigger.manual', x: 40, y: 0, config: { b: 1, a: 'x' } }],
-};
-assert.notEqual(hashDefinition(base), hashDefinition(moved), 'position is part of the definition');
+}
+assert.notEqual(hashDefinition(base), hashDefinition(moved), 'position is part of the definition')
 
 // Validation.
-assert.deepEqual(validate(base, []), [], 'a single trigger with no edges is valid');
+assert.deepEqual(validate(base, []), [], 'a single trigger with no edges is valid')
 
 const noTrigger: WorkflowDefinition = {
   ...base,
   nodes: [{ id: 'a', kind: 'connection.http', x: 0, y: 0, config: {} }],
-};
-assert.equal(validate(noTrigger, [])[0].key, 'editor_err_no_trigger');
+}
+assert.equal(validate(noTrigger, [])[0].key, 'editor_err_no_trigger')
 
 const twoTriggers: WorkflowDefinition = {
   ...base,
@@ -63,8 +70,8 @@ const twoTriggers: WorkflowDefinition = {
     { id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: {} },
     { id: 'b', kind: 'trigger.cron', x: 0, y: 0, config: {} },
   ],
-};
-assert.ok(validate(twoTriggers, []).some((p) => p.key === 'editor_err_many_triggers'));
+}
+assert.ok(validate(twoTriggers, []).some((p) => p.key === 'editor_err_many_triggers'))
 
 const orphan: WorkflowDefinition = {
   ...base,
@@ -72,35 +79,41 @@ const orphan: WorkflowDefinition = {
     { id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: {} },
     { id: 'lost', kind: 'connection.http', x: 0, y: 0, config: {} },
   ],
-};
+}
 assert.deepEqual(
   validate(orphan, []).map((p) => [p.key, p.nodeId]),
   [['editor_err_orphan', 'lost']],
-);
+)
 
 // Secret references are found and checked against what exists.
 const withSecret: WorkflowDefinition = {
   ...base,
   nodes: [
     { id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: {} },
-    { id: 's', kind: 'connection.slack', x: 0, y: 0, config: { token: '{{secrets.slack_bot_token}}' } },
+    {
+      id: 's',
+      kind: 'connection.slack',
+      x: 0,
+      y: 0,
+      config: { token: '{{secrets.slack_bot_token}}' },
+    },
   ],
   edges: [{ id: 'e', source: 'a', target: 's' }],
-};
-assert.deepEqual(referencedSecrets(withSecret.nodes[1]), ['slack_bot_token']);
-assert.ok(validate(withSecret, []).some((p) => p.key === 'editor_err_missing_secret'));
-assert.deepEqual(validate(withSecret, ['slack_bot_token']), []);
+}
+assert.deepEqual(referencedSecrets(withSecret.nodes[1]), ['slack_bot_token'])
+assert.ok(validate(withSecret, []).some((p) => p.key === 'editor_err_missing_secret'))
+assert.deepEqual(validate(withSecret, ['slack_bot_token']), [])
 
 // The starter definition the editor opens with must itself be valid and render.
-const knownSecrets = ['slack_bot_token', 'anthropic_api_key'];
-assert.deepEqual(validate(STARTER_DEFINITION, knownSecrets), [], 'starter definition must be valid');
+const knownSecrets = ['slack_bot_token', 'anthropic_api_key']
+assert.deepEqual(validate(STARTER_DEFINITION, knownSecrets), [], 'starter definition must be valid')
 
-const yaml = toYaml(STARTER_DEFINITION);
-assert.match(yaml, /^version: 1$/m);
-assert.match(yaml, /^ {2}- id: inbound$/m);
-assert.match(yaml, /channel: "#hiring-ops"/, 'strings needing quotes must be quoted');
-assert.match(yaml, /- score_candidate/, 'arrays render as block sequences');
-assert.ok(!yaml.includes('undefined'), 'no undefined leaks into the YAML');
+const yaml = toYaml(STARTER_DEFINITION)
+assert.match(yaml, /^version: 1$/m)
+assert.match(yaml, /^ {2}- id: inbound$/m)
+assert.match(yaml, /channel: "#hiring-ops"/, 'strings needing quotes must be quoted')
+assert.match(yaml, /- score_candidate/, 'arrays render as block sequences')
+assert.ok(!yaml.includes('undefined'), 'no undefined leaks into the YAML')
 
 // A secret referenced from inside a list field must still be found: several
 // node kinds put them there, and emitPair serialises lists into the YAML.
@@ -117,10 +130,10 @@ const secretInList: WorkflowDefinition = {
     },
   ],
   edges: [{ id: 'e', source: 'a', target: 'agent' }],
-};
-assert.deepEqual(referencedSecrets(secretInList.nodes[1]), ['tool_key']);
-assert.ok(validate(secretInList, []).some((p) => p.key === 'editor_err_missing_secret'));
-assert.deepEqual(validate(secretInList, ['tool_key']), []);
+}
+assert.deepEqual(referencedSecrets(secretInList.nodes[1]), ['tool_key'])
+assert.ok(validate(secretInList, []).some((p) => p.key === 'editor_err_missing_secret'))
+assert.deepEqual(validate(secretInList, ['tool_key']), [])
 
 // Two triggers must report the duplicate, and must not additionally report
 // everything downstream of the second one as unreachable.
@@ -132,13 +145,13 @@ const twoTriggersWithWork: WorkflowDefinition = {
     { id: 'work', kind: 'connection.http', x: 0, y: 0, config: {} },
   ],
   edges: [{ id: 'e', source: 't2', target: 'work' }],
-};
-const twoTriggerProblems = validate(twoTriggersWithWork, []);
-assert.ok(twoTriggerProblems.some((p) => p.key === 'editor_err_many_triggers'));
+}
+const twoTriggerProblems = validate(twoTriggersWithWork, [])
+assert.ok(twoTriggerProblems.some((p) => p.key === 'editor_err_many_triggers'))
 assert.ok(
   !twoTriggerProblems.some((p) => p.key === 'editor_err_orphan'),
   'reachability must seed from every trigger, not just the first',
-);
+)
 
 // YAML 1.1 reads more words as booleans than 1.2 does; those must be quoted.
 const reserved: WorkflowDefinition = {
@@ -152,17 +165,17 @@ const reserved: WorkflowDefinition = {
       config: { a: 'on', b: 'No', c: 'YES', d: '~', e: 'off' },
     },
   ],
-};
-const reservedYaml = toYaml(reserved);
+}
+const reservedYaml = toYaml(reserved)
 for (const word of ['"on"', '"No"', '"YES"', '"~"', '"off"']) {
-  assert.ok(reservedYaml.includes(word), `${word} must be quoted in YAML`);
+  assert.ok(reservedYaml.includes(word), `${word} must be quoted in YAML`)
 }
 
 // Adding a node must not seed placeholder text as if the user had typed it.
-const webhookConfig = defaultConfig('trigger.webhook');
-assert.equal(webhookConfig.path, '', 'placeholders are hints, not values');
-assert.equal(defaultConfig('connection.http').url, '');
-assert.equal(defaultConfig('connection.http').timeout_ms, 8000, 'real defaults survive');
+const webhookConfig = defaultConfig('trigger.webhook')
+assert.equal(webhookConfig.path, '', 'placeholders are hints, not values')
+assert.equal(defaultConfig('connection.http').url, '')
+assert.equal(defaultConfig('connection.http').timeout_ms, 8000, 'real defaults survive')
 
 /* A definition that survives a trip through the file a user commits is the
    whole point of the import.
@@ -178,7 +191,7 @@ const bySortedId = (def: WorkflowDefinition): WorkflowDefinition => ({
   ...def,
   nodes: [...def.nodes].sort((a, b) => a.id.localeCompare(b.id)),
   edges: [...def.edges].sort((a, b) => a.id.localeCompare(b.id)),
-});
+})
 
 const exported: WorkflowDefinition = {
   ...STARTER_DEFINITION,
@@ -186,30 +199,30 @@ const exported: WorkflowDefinition = {
     ...e,
     id: `e_${e.source}__${e.target}__${e.label ?? 'out'}`,
   })),
-};
-const reread = fromYaml(toYaml(exported));
+}
+const reread = fromYaml(toYaml(exported))
 
 assert.equal(
   hashDefinition(bySortedId(reread)),
   hashDefinition(bySortedId(exported)),
   'YAML round-trip must not change the definition',
-);
-assert.equal(reread.nodes.length, exported.nodes.length);
-assert.equal(reread.edges.length, exported.edges.length);
+)
+assert.equal(reread.nodes.length, exported.nodes.length)
+assert.equal(reread.edges.length, exported.edges.length)
 assert.deepEqual(
   reread.nodes.find((n) => n.id === 'screen')?.config.tools,
   ['score_candidate', 'clause_lookup'],
   'list config survives the round trip',
-);
+)
 assert.equal(
   reread.nodes.find((n) => n.id === 'inbound')?.config.hmac,
   true,
   'booleans come back as booleans, not as the string "true"',
-);
+)
 
 // A file this parser cannot read is rejected, never half-applied.
-assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/);
-assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/);
-assert.throws(() => fromYaml('surprise: 1\n'), /unknown top-level key/);
+assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/)
+assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/)
+assert.throws(() => fromYaml('surprise: 1\n'), /unknown top-level key/)
 
-console.log('canon: ok');
+console.log('canon: ok')

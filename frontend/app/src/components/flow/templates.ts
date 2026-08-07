@@ -5,9 +5,9 @@
    node is one the palette already offers, so a template can always be rebuilt
    by hand. */
 
-import { defaultConfig } from './node-kinds'
-import { m } from '#/paraglide/messages'
 import type { DefNode, NodeKind, TriggerKind, WorkflowDefinition } from '#/lib/api/types'
+import { m } from '#/paraglide/messages'
+import { defaultConfig } from './node-kinds'
 
 export interface Template {
   id: string
@@ -23,7 +23,13 @@ const node = (
   x: number,
   y: number,
   config: Record<string, unknown> = {},
-): DefNode => ({ id, kind, x, y, config: { ...defaultConfig(kind), ...config } })
+): DefNode => ({
+  id,
+  kind,
+  x,
+  y,
+  config: { ...defaultConfig(kind), ...config },
+})
 
 const edge = (source: string, target: string, label?: string) => ({
   id: `e_${source}__${target}__${label ?? 'out'}`,
@@ -54,10 +60,15 @@ export const TEMPLATES: Template[] = [
       version: 1,
       name,
       nodes: [
-        node('inbound', 'trigger.webhook', 0, 140, { path: '/hooks/inbound', hmac: true }),
+        node('inbound', 'trigger.webhook', 0, 140, {
+          path: '/hooks/inbound',
+          hmac: true,
+        }),
         node('enrich', 'connection.http', 260, 140),
         node('decide', 'model.agent', 520, 140),
-        node('review', 'approval', 780, 140, { question: 'Approve this decision?' }),
+        node('review', 'approval', 780, 140, {
+          question: 'Approve this decision?',
+        }),
         node('notify', 'connection.slack', 1040, 140),
       ],
       edges: [
@@ -104,7 +115,10 @@ export const TEMPLATES: Template[] = [
       version: 1,
       name,
       nodes: [
-        node('pipeline', 'trigger.webhook', 0, 180, { path: '/hooks/ci', hmac: true }),
+        node('pipeline', 'trigger.webhook', 0, 180, {
+          path: '/hooks/ci',
+          hmac: true,
+        }),
         node('checkout', 'integration.github', 250, 180),
         node('suite', 'code.custom', 500, 180, {
           language: 'python',
@@ -114,9 +128,13 @@ export const TEMPLATES: Template[] = [
           expression: 'suite.failed == 0',
           message: 'the suite reported failures',
         }),
-        node('gate', 'logic.branch', 990, 180, { expression: 'suite.failed == 0' }),
+        node('gate', 'logic.branch', 990, 180, {
+          expression: 'suite.failed == 0',
+        }),
         node('report_pass', 'integration.github', 1250, 60),
-        node('report_fail', 'connection.slack', 1250, 300, { channel: '#ci-alerts' }),
+        node('report_fail', 'connection.slack', 1250, 300, {
+          channel: '#ci-alerts',
+        }),
       ],
       edges: [
         edge('pipeline', 'checkout'),

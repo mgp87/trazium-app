@@ -1,12 +1,12 @@
-import { useState } from 'react'
 import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
-import { inviteMember, listMembers } from '#/lib/api/client'
+import { useState } from 'react'
 import { Btn, Field, Input, Modal, PageHeader, Select, Stamp, Table, Td, Th } from '#/components/ui'
+import { inviteMember, listMembers } from '#/lib/api/client'
+import type { Role } from '#/lib/api/types'
 import { relative } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { Role } from '#/lib/api/types'
 
 const ROLE_LABEL: Record<Role, () => string> = {
   owner: m.role_owner,
@@ -67,19 +67,13 @@ function Members() {
                 </Stamp>
               </Td>
               <Td>
-                <span
-                  className={
-                    member.status === 'active' ? 'text-verdigris' : 'text-bone-faint'
-                  }
-                >
+                <span className={member.status === 'active' ? 'text-verdigris' : 'text-bone-faint'}>
                   {member.status === 'active'
                     ? m.members_status_active()
                     : m.members_status_invited()}
                 </span>
               </Td>
-              <Td className="text-right text-bone-faint">
-                {relative(member.lastActive, locale)}
-              </Td>
+              <Td className="text-right text-bone-faint">{relative(member.lastActive, locale)}</Td>
             </tr>
           ))}
         </tbody>
@@ -119,7 +113,11 @@ function InviteDialog({
             disabled={!name.trim() || !email.includes('@')}
             onClick={async () => {
               try {
-                await inviteMember({ name: name.trim(), email: email.trim(), role })
+                await inviteMember({
+                  name: name.trim(),
+                  email: email.trim(),
+                  role,
+                })
                 onInvited()
                 onClose()
                 setName('')

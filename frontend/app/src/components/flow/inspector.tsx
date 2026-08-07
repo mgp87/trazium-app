@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
 import { Download, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Btn, Field, Input, Select } from '#/components/ui'
-import { downloadYaml } from '#/lib/export'
-import { toYaml } from '#/lib/canon'
-import { SPEC } from './node-kinds'
 import type { DefNode, FieldSpec } from '#/lib/api/types'
-import { m } from '#/paraglide/messages'
+import { toYaml } from '#/lib/canon'
+import { downloadYaml } from '#/lib/export'
 import { cn } from '#/lib/utils'
+import { m } from '#/paraglide/messages'
+import { SPEC } from './node-kinds'
 
 /* The inspector is driven by each kind's field list, so adding a node type
    never means writing a form. */
@@ -60,9 +60,7 @@ export function Inspector({
           key={`${node.id}:${field.key}`}
           field={field}
           value={node.config[field.key]}
-          language={
-            field.languageKey ? String(node.config[field.languageKey] ?? '') : undefined
-          }
+          language={field.languageKey ? String(node.config[field.languageKey] ?? '') : undefined}
           knownSecrets={knownSecrets}
           connected={connected}
           onChange={(v) => set(field.key, v)}
@@ -283,10 +281,7 @@ function FieldControl({
 
     case 'secret':
       return (
-        <Field
-          label={field.label}
-          hint={field.help ?? m.secrets_writeonly()}
-        >
+        <Field label={field.label} hint={field.help ?? m.secrets_writeonly()}>
           <Input
             list={`secrets-${field.key}`}
             value={String(value ?? '')}

@@ -1,13 +1,6 @@
-import { useState } from 'react'
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
-import {
-  createSchedule,
-  listEnvironments,
-  listSchedules,
-  listWorkflows,
-  setScheduleEnabled,
-} from '#/lib/api/client'
+import { useState } from 'react'
 import {
   Btn,
   Empty,
@@ -21,6 +14,13 @@ import {
   Td,
   Th,
 } from '#/components/ui'
+import {
+  createSchedule,
+  listEnvironments,
+  listSchedules,
+  listWorkflows,
+  setScheduleEnabled,
+} from '#/lib/api/client'
 import { relative } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -178,7 +178,12 @@ function NewScheduleDialog({
             variant="primary"
             disabled={!workflow || !cronLooksRight}
             onClick={async () => {
-              await createSchedule({ workflow, env, cron: cron.trim(), timezone })
+              await createSchedule({
+                workflow,
+                env,
+                cron: cron.trim(),
+                timezone,
+              })
               onCreated()
               onClose()
             }}

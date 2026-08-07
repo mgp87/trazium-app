@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronDown, LogOut, SlidersHorizontal, UserRound } from 'lucide-react'
-import { Avatar } from './avatar'
+import { useEffect, useRef, useState } from 'react'
+import type { Viewer } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { localizeHref } from '#/paraglide/runtime'
-import type { Viewer } from '#/lib/api/types'
+import { Avatar } from './avatar'
 
 /* The account menu.
 

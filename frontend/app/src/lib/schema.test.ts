@@ -2,17 +2,20 @@
    Guards the seam: fixtures must satisfy the schemas, and the structural
    rules must reject what the API would reject. */
 
-import { workflowDefinitionSchema, runSchema, parseResponse, newSecretSchema } from './schema'
-import { STARTER_DEFINITION, RUNS } from './api/fixtures'
 import assert from 'node:assert/strict'
+import { RUNS, STARTER_DEFINITION } from './api/fixtures'
+import { newSecretSchema, parseResponse, runSchema, workflowDefinitionSchema } from './schema'
 
 // The fixtures must satisfy the schemas, or the two have drifted.
 const def = workflowDefinitionSchema.safeParse(STARTER_DEFINITION)
-assert.ok(def.success, 'starter definition must parse: ' + JSON.stringify(def.error?.issues?.slice(0,3)))
+assert.ok(
+  def.success,
+  `starter definition must parse: ${JSON.stringify(def.error?.issues?.slice(0, 3))}`,
+)
 
 for (const run of RUNS) {
   const r = runSchema.safeParse(run)
-  assert.ok(r.success, `run ${run.id} must parse: ` + JSON.stringify(r.error?.issues?.slice(0,2)))
+  assert.ok(r.success, `run ${run.id} must parse: ${JSON.stringify(r.error?.issues?.slice(0, 2))}`)
 }
 
 // Structural rules the shape alone cannot express.

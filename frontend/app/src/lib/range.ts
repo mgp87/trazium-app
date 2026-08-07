@@ -5,20 +5,20 @@
    means. A range resolves to a half-open [from, to) window so a row can never
    land in two adjacent buckets. */
 
-export type RangeKey = '24h' | '3d' | '7d' | '30d' | 'all' | 'custom';
+export type RangeKey = '24h' | '3d' | '7d' | '30d' | 'all' | 'custom'
 
-export const RANGE_KEYS: RangeKey[] = ['24h', '3d', '7d', '30d', 'all', 'custom'];
+export const RANGE_KEYS: RangeKey[] = ['24h', '3d', '7d', '30d', 'all', 'custom']
 
 const SPANS: Partial<Record<RangeKey, number>> = {
   '24h': 24 * 3_600_000,
   '3d': 3 * 24 * 3_600_000,
   '7d': 7 * 24 * 3_600_000,
   '30d': 30 * 24 * 3_600_000,
-};
+}
 
 export interface Window {
-  fromMs: number;
-  toMs: number;
+  fromMs: number
+  toMs: number
 }
 
 /**
@@ -34,22 +34,22 @@ export function resolveRange(
   now: number,
   custom?: { from?: string; to?: string },
 ): Window | null {
-  if (key === 'all') return null;
+  if (key === 'all') return null
 
   if (key === 'custom') {
-    const fromMs = custom?.from ? Date.parse(`${custom.from}T00:00:00Z`) : Number.NEGATIVE_INFINITY;
-    const toMs = custom?.to ? Date.parse(`${custom.to}T00:00:00Z`) + 86_400_000 : now;
-    if (Number.isNaN(fromMs) || Number.isNaN(toMs)) return null;
-    return { fromMs, toMs };
+    const fromMs = custom?.from ? Date.parse(`${custom.from}T00:00:00Z`) : Number.NEGATIVE_INFINITY
+    const toMs = custom?.to ? Date.parse(`${custom.to}T00:00:00Z`) + 86_400_000 : now
+    if (Number.isNaN(fromMs) || Number.isNaN(toMs)) return null
+    return { fromMs, toMs }
   }
 
-  const span = SPANS[key];
-  return span === undefined ? null : { fromMs: now - span, toMs: now };
+  const span = SPANS[key]
+  return span === undefined ? null : { fromMs: now - span, toMs: now }
 }
 
 /** True when an ISO timestamp falls inside the window. A null window passes. */
 export function within(iso: string, window: Window | null): boolean {
-  if (!window) return true;
-  const at = Date.parse(iso);
-  return at >= window.fromMs && at < window.toMs;
+  if (!window) return true
+  const at = Date.parse(iso)
+  return at >= window.fromMs && at < window.toMs
 }

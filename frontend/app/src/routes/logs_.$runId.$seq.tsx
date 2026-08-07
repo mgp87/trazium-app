@@ -1,21 +1,15 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, ArrowRight } from 'lucide-react'
-import {
-  getDefinition,
-  getRun,
-  getStepDetail,
-  listLogs,
-  NotFoundError,
-} from '#/lib/api/client'
 import { Code } from '#/components/code'
-import { Hash, PageHeader, Panel, StateStamp } from '#/components/ui'
-import { SPEC } from '#/components/flow/node-kinds'
 import { ConfigList } from '#/components/flow/config-list'
+import { SPEC } from '#/components/flow/node-kinds'
+import { Hash, PageHeader, Panel, StateStamp } from '#/components/ui'
+import { getDefinition, getRun, getStepDetail, listLogs, NotFoundError } from '#/lib/api/client'
+import type { LogLine } from '#/lib/api/types'
 import { absolute, bytes, duration } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
-import type { LogLine } from '#/lib/api/types'
 
 /* One event, in full.
 

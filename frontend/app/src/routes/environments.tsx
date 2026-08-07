@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useForm } from '@tanstack/react-form'
 import { createFileRoute } from '@tanstack/react-router'
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from 'lucide-react'
-import { useForm } from '@tanstack/react-form'
-import { listEnvironments, listSecrets } from '#/lib/api/client'
-import { Btn, Field, Input, Modal, PageHeader, Panel, Select, Stamp } from '#/components/ui'
-import { environmentSchema } from '#/lib/schema'
+import { useMemo, useState } from 'react'
 import { z } from 'zod'
-import { m } from '#/paraglide/messages'
+import { Btn, Field, Input, Modal, PageHeader, Panel, Select, Stamp } from '#/components/ui'
+import { listEnvironments, listSecrets } from '#/lib/api/client'
 import type { EnvironmentDef, Secret } from '#/lib/api/types'
+import { environmentSchema } from '#/lib/schema'
+import { m } from '#/paraglide/messages'
 
 export const Route = createFileRoute('/environments')({
   loader: async () => ({
@@ -56,8 +56,7 @@ function Environments() {
   const rename = (slug: string, name: string) =>
     setLadder((prev) => prev.map((e) => (e.slug === slug ? { ...e, name } : e)))
 
-  const remove = (slug: string) =>
-    setLadder((prev) => ranked(prev.filter((e) => e.slug !== slug)))
+  const remove = (slug: string) => setLadder((prev) => ranked(prev.filter((e) => e.slug !== slug)))
 
   const add = (env: { slug: string; name: string; protectedEnv: boolean }) =>
     setLadder((prev) =>
@@ -98,7 +97,11 @@ function Environments() {
         }}
       />
 
-      <Panel label={m.envs_ladder()} meta={m.envs_count({ count: String(ladder.length) })} bodyClassName="p-0">
+      <Panel
+        label={m.envs_ladder()}
+        meta={m.envs_count({ count: String(ladder.length) })}
+        bodyClassName="p-0"
+      >
         <ol>
           {ladder.map((env, i) => (
             <li key={env.slug} className="border-b border-rule last:border-b-0 px-4 py-4">

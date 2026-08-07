@@ -1,8 +1,8 @@
-import { Handle, Position, type NodeProps } from '@xyflow/react'
+import { Handle, type NodeProps, Position } from '@xyflow/react'
 import { AlertTriangle } from 'lucide-react'
+import type { NodeKind } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { FAMILY_RULE, FAMILY_TEXT, SPEC } from './node-kinds'
-import type { NodeKind } from '#/lib/api/types'
 
 export interface DefNodeData extends Record<string, unknown> {
   kind: NodeKind
@@ -59,16 +59,12 @@ export function DefinitionNode({ id, data, selected }: NodeProps) {
       )}
       <span className={cn('absolute inset-x-0 top-0 h-0.5', FAMILY_RULE[spec.family])} />
 
-      {spec.hasInput !== false && (
-        <Handle type="target" position={Position.Left} id="in" />
-      )}
+      {spec.hasInput !== false && <Handle type="target" position={Position.Left} id="in" />}
 
       <div className="px-3 pt-3 pb-2.5">
         <p className="flex items-center gap-2">
           <Icon className={cn('size-3.5 shrink-0', FAMILY_TEXT[spec.family])} strokeWidth={1.7} />
-          <span className={cn('app-label truncate', FAMILY_TEXT[spec.family])}>
-            {spec.label()}
-          </span>
+          <span className={cn('app-label truncate', FAMILY_TEXT[spec.family])}>{spec.label()}</span>
           {problem && (
             <AlertTriangle
               className="size-3.5 text-vermillion ml-auto shrink-0"
@@ -100,9 +96,7 @@ export function DefinitionNode({ id, data, selected }: NodeProps) {
           position={Position.Right}
           id={label ?? 'out'}
           style={
-            outputs.length > 1
-              ? { top: `${((i + 1) / (outputs.length + 1)) * 100}%` }
-              : undefined
+            outputs.length > 1 ? { top: `${((i + 1) / (outputs.length + 1)) * 100}%` } : undefined
           }
         />
       ))}

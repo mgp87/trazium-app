@@ -1,16 +1,16 @@
-import { useCallback, useMemo, useState } from 'react'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Ban, RotateCcw, ShieldCheck } from 'lucide-react'
-import { getDefinition, getRun, getStepDetail, listEvents, verifyRun } from '#/lib/api/client'
-import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
-import { absolute, bytes, duration, money, relative } from '#/lib/format'
-import { m } from '#/paraglide/messages'
-import { getLocale } from '#/paraglide/runtime'
-import type { RunEvent } from '#/lib/api/types'
-import { cn } from '#/lib/utils'
+import { useCallback, useMemo, useState } from 'react'
 import { Code } from '#/components/code'
 import { RunTrace } from '#/components/run-trace'
+import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
+import { getDefinition, getRun, getStepDetail, listEvents, verifyRun } from '#/lib/api/client'
+import type { RunEvent } from '#/lib/api/types'
+import { absolute, bytes, duration, money, relative } from '#/lib/format'
 import { edgeTrail, stepStates } from '#/lib/path'
+import { cn } from '#/lib/utils'
+import { m } from '#/paraglide/messages'
+import { getLocale } from '#/paraglide/runtime'
 
 export const Route = createFileRoute('/runs/$runId')({
   loader: async ({ params }) => {
@@ -168,7 +168,9 @@ function RunDetail() {
           {tab === 'timeline' && (
             <Timeline events={events} selected={selected} onSelect={setSelected} />
           )}
-          {tab === 'raw' && <RawEvents events={events} selected={selected} onSelect={setSelected} />}
+          {tab === 'raw' && (
+            <RawEvents events={events} selected={selected} onSelect={setSelected} />
+          )}
           {tab === 'verify' && (
             <Panel
               label="trazium verify"
@@ -205,7 +207,10 @@ function RunDetail() {
                 ))}
               </ul>
               <p className="app-label text-bone-faint px-4 py-3 border-t border-rule">
-                {m.run_checks({ passed: String(passed), total: String(verification.checks.length) })}
+                {m.run_checks({
+                  passed: String(passed),
+                  total: String(verification.checks.length),
+                })}
               </p>
             </Panel>
           )}
@@ -242,10 +247,7 @@ function Timeline({
   return (
     <ol className="relative">
       {/* The chain, drawn: a copper spine every entry hangs off. */}
-      <span
-        className="absolute left-[7px] top-2 bottom-2 w-px bg-copper-deep"
-        aria-hidden="true"
-      />
+      <span className="absolute left-[7px] top-2 bottom-2 w-px bg-copper-deep" aria-hidden="true" />
       {events.map((event) => {
         const diverged = Boolean(event.recomputedHash)
         const active = selected?.seq === event.seq
@@ -270,9 +272,7 @@ function Timeline({
               )}
             >
               <span className="flex items-baseline gap-3 flex-wrap">
-                <span
-                  className={cn('app-data', diverged ? 'text-vermillion' : 'text-copper')}
-                >
+                <span className={cn('app-data', diverged ? 'text-vermillion' : 'text-copper')}>
                   {event.seq}
                 </span>
                 <span className={cn('app-data', diverged ? 'text-vermillion' : 'text-bone')}>

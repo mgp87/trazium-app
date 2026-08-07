@@ -11,6 +11,9 @@ dist/
 .tanstack/
 *.tsbuildinfo
 
+# Knowledge graph (regenerate with `graphify update .`)
+graphify-out/
+
 # Env & secrets
 .env
 .env.*

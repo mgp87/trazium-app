@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/core", "crates/runtime", "crates/api", "crates/cli"]
+
+[workspace.package]
 license = "LicenseRef-Proprietary"
 
 [workspace.dependencies]

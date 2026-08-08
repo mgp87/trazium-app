@@ -5,11 +5,15 @@
 #   docker compose up -d --build backend   # after Rust changes
 #
 # What runs where:
-#   db       Postgres 16 with the full schema — backend/migrations/*.sql are
-#            applied by initdb on first boot of an empty volume, in filename
-#            order (the same files `sqlx migrate run` will own once crates/api
-#            talks to Postgres). Wipe and re-migrate:
-#            docker compose down -v && docker compose up -d
+#   db       Postgres 16. Empty on first boot: the schema arrives when the
+#            `backend` service starts, which applies backend/migrations/*.sql
+#            with the sqlx migrator (owner credentials, tracked in
+#            _sqlx_migrations). One migration path, the same one production
+#            uses — Neon has no initdb hook to lean on.
+#            Wipe and re-migrate: docker compose down -v && docker compose up -d
+#            Coming from a volume created before 2026-08-08? It was migrated by
+#            initdb and has no ledger, so the migrator will refuse it: run the
+#            `down -v` above once.
 #   cache    Valkey 8 (Redis wire protocol) — rate limits, run locks, the
 #            scheduler's leader lease. Persistence off: everything in here is
 #            derived state, and an empty cache after a restart is correct.
@@ -18,9 +22,10 @@
 #            bucket `trazium-payloads` created on boot. Stands in for R2; the
 #            PayloadStore trait's S3 implementation points here in dev.
 #   backend  http://localhost:8080/v1  — the Rust api (built from
-#            backend/Dockerfile, release profile). Only /v1/health so far.
-#            Rust has no HMR: rebuild with `up -d --build backend`, or run
-#            `cargo run -p api` on the host against these same services.
+#            backend/Dockerfile, release profile). Runs the migrations at boot,
+#            then serves /v1/health (liveness) and /v1/ready (Postgres
+#            reachable). Rust has no HMR: rebuild with `up -d --build backend`,
+#            or run `cargo run -p api` on the host against these same services.
 #   app      http://localhost:3001  — the application (TanStack Start, HMR).
 #            Runs on fixtures; the backend is not wired in yet.
 #   landing  http://localhost:4321  — trazium.ai (Astro dev).
@@ -42,7 +47,6 @@ services:
       - '5432:5432'
     volumes:
       - dbdata:/var/lib/postgresql/data
-      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U trazium -d trazium']
       interval: 2s
@@ -114,6 +118,10 @@ services:
       # The app role, never the migration owner — the append-only grant on
       # `events` (migration 0007) only means something if nothing else connects.
       DATABASE_URL: postgres://trazium_app:trazium_app@db:5432/trazium
+      # Owner credentials, used once at boot to run the migrations and then
+      # dropped. Unset this and the api serves without touching the schema —
+      # which is what a production deploy that migrates in its own step does.
+      MIGRATE_DATABASE_URL: postgres://trazium:trazium@db:5432/trazium
       CACHE_URL: redis://cache:6379
       PAYLOAD_STORE_URL: http://minio:9000
       PAYLOAD_STORE_BUCKET: trazium-payloads

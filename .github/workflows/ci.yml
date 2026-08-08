@@ -1,0 +1,136 @@
+name: CI
+
+# Every push to main and every PR. Three jobs, run in parallel:
+#
+#   backend   fmt + clippy (warnings are errors) + the test suite, against a
+#             real Postgres — the RLS and append-only tests are the point, a
+#             mocked database would assert nothing about grants or policies.
+#   frontend  typecheck, lint and production build of app, landing and docs.
+#   image     the backend container builds AND starts AND answers /v1/health.
+#             "It compiles" is not the DoD; "it runs" is.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A second push supersedes the first: no point burning minutes on a commit
+# that is already history.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  backend:
+    name: backend (rust)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: fmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: test
+        # The tests create their own database from scratch and migrate it, so
+        # this points at the maintenance database, not at a prepared schema.
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: cargo test --workspace --all-features
+
+  frontend:
+    name: frontend (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    strategy:
+      # One broken site should not hide the state of the other two.
+      fail-fast: false
+      matrix:
+        dir: [app, landing, docs-web]
+    defaults:
+      run:
+        working-directory: frontend/${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: install
+        run: bun install --frozen-lockfile
+
+      # Only the app carries biome and a tsconfig worth checking; the two
+      # Astro sites typecheck as part of their build.
+      - name: lint + format
+        if: matrix.dir == 'app'
+        run: bunx biome ci .
+
+      - name: typecheck
+        if: matrix.dir == 'app'
+        run: bunx tsc --noEmit
+
+      - name: build
+        run: bun run build
+
+  image:
+    name: backend image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          load: true
+          tags: trazium-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: it actually starts
+        # No database: the pool connects lazily on purpose, so the process is
+        # up and serving liveness even when Postgres is not there yet.
+        run: |
+          docker run -d --name api -p 8080:8080 \
+            -e DATABASE_URL=postgres://trazium_app:trazium_app@127.0.0.1:5432/trazium \
+            trazium-api:ci
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/v1/health; then
+              echo "healthy"; exit 0
+            fi
+            sleep 1
+          done
+          echo "never became healthy"; docker logs api; exit 1

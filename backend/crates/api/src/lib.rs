@@ -15,12 +15,13 @@ pub mod error;
 pub mod events;
 pub mod payloads;
 pub mod tokens;
+pub mod verify;
 
 use axum::{
     Router,
     extract::State,
     http::StatusCode,
-    routing::{delete, get},
+    routing::{delete, get, post},
 };
 use sqlx::PgPool;
 
@@ -38,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/tokens/{id}", delete(tokens::revoke))
         .route("/v1/runs/{id}/events", get(events::list))
         .route("/v1/payloads/{hash}", get(payloads::get))
+        .route("/v1/runs/{id}/verify", post(verify::run))
         .with_state(state)
 }
 

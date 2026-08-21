@@ -180,8 +180,14 @@ export interface RunEvent {
 }
 
 export interface VerifyCheck {
+  /* The two the API implements today are chain.walk and payload.rehash: the
+     first recomputes every event hash, the second rehashes the bytes each event
+     points at. They are separate because a blob rewritten in object storage
+     leaves the chain intact — the event still hashes correctly, it is the thing
+     it names that changed. The rest arrive with the features they belong to. */
   name:
     | 'chain.walk'
+    | 'payload.rehash'
     | 'definition.resolve'
     | 'oversight.attest'
     | 'secrets.redact'

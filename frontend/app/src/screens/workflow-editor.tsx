@@ -46,7 +46,7 @@ import {
   saveDefinitionDraft,
 } from '#/lib/api/client'
 import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
-import { fromYaml, hashDefinition, toYaml, validate } from '#/lib/canon'
+import { fromYaml, hashDefinition, shortHash, toYaml, validate } from '#/lib/canon'
 import { downloadYaml, readTextFile } from '#/lib/export'
 import { useSpace } from '#/lib/space'
 import { useNarrow } from '#/lib/use-narrow'
@@ -508,7 +508,9 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
 
         <span className="flex items-center gap-2">
           <span className="app-label text-bone-faint">{m.common_definition()}</span>
-          <span className="app-data text-copper">{hash}</span>
+          <span className="app-data text-copper" title={hash}>
+            {shortHash(hash)}
+          </span>
           <span className="app-label text-bone-faint">
             {m.editor_revision({ n: String(revision) })}
           </span>
@@ -742,7 +744,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
               <EnvironmentPipeline
                 environments={environments}
                 refs={refs}
-                draftHash={hash}
+                draftHash={shortHash(hash)}
                 dirty={dirty}
               />
             ) : (

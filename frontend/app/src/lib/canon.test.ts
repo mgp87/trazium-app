@@ -4,6 +4,9 @@
    is invisible in the UI until someone's deploy history rewrites itself. */
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { blake3 } from '@noble/hashes/blake3.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import { defaultConfig } from '../components/flow/node-kinds'
 import { STARTER_DEFINITION } from './api/fixtures'
 import type { WorkflowDefinition } from './api/types'
@@ -224,5 +227,25 @@ assert.equal(
 assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/)
 assert.throws(() => fromYaml('version: 1\nname: x\nnodes:\n  - id: a\n'), /id and a type/)
 assert.throws(() => fromYaml('surprise: 1\n'), /unknown top-level key/)
+
+/* The golden vectors, shared with the Rust core (packages/canon-vectors.json).
+   The core is the authority and fills the expected values; this side must
+   reproduce them byte for byte, because the editor shows a hash for a
+   definition the API has not seen yet. Canonical form and hash are both
+   compared: same bytes, same BLAKE3, or the editor is lying about what a push
+   will store. */
+const vectorsPath = new URL('../../../../packages/canon-vectors.json', import.meta.url)
+const { vectors } = JSON.parse(readFileSync(vectorsPath, 'utf8')) as {
+  vectors: Array<{ name: string; input: unknown; canon: string; blake3: string }>
+}
+assert.ok(vectors.length > 0, 'an empty corpus proves nothing')
+for (const v of vectors) {
+  assert.equal(canonicalise(v.input), v.canon, `canonical form drifted: ${v.name}`)
+  assert.equal(
+    bytesToHex(blake3(new TextEncoder().encode(v.canon))),
+    v.blake3,
+    `hash drifted: ${v.name}`,
+  )
+}
 
 console.log('canon: ok')

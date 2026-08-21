@@ -1,0 +1,128 @@
+{
+  "note": "Golden vectors for canonical JSON (F-010). Both implementations must agree byte for byte: backend/crates/core (canon.rs, the authority) and frontend/app/src/lib/canon.ts (the browser twin the editor hashes with). Expected values are filled by the Rust side; add a case here before fixing a bug in either implementation.",
+  "vectors": [
+    {
+      "blake3": "c17c1fb222da6b0b128ca95d31ff1a99d52fe639be1fe95c730e8732974db80d",
+      "canon": "[null,true,false,\"\",0]",
+      "input": [
+        null,
+        true,
+        false,
+        "",
+        0
+      ],
+      "name": "scalars"
+    },
+    {
+      "blake3": "bec0ffe947b34efd2bfbe398b71079cfac5bd4b5a3609dcc8c7c4a09cbc5d3e7",
+      "canon": "{\"a\":{},\"b\":[]}",
+      "input": {
+        "a": {},
+        "b": []
+      },
+      "name": "empty containers"
+    },
+    {
+      "blake3": "95c34e242d8b786c31ab5d168dc55c79ed7c169b35e6d12f4b64acae14f19cbb",
+      "canon": "{\"A\":2,\"_\":4,\"a\":3,\"b\":1}",
+      "input": {
+        "A": 2,
+        "_": 4,
+        "a": 3,
+        "b": 1
+      },
+      "name": "key order is not content"
+    },
+    {
+      "blake3": "67dddb49fa7ec4b80d816da477c8d4f1b794e07975fdfaca3c93c1fa4d6a9101",
+      "canon": "[1,1,1.5,0,-2,100000000000000000000,1e+21,0.000001,1e-7,-1.25e-9,9007199254740991]",
+      "input": [
+        1,
+        1.0,
+        1.5,
+        -0.0,
+        -2,
+        1e+20,
+        1e+21,
+        1e-6,
+        1e-7,
+        -1.25e-9,
+        9007199254740991
+      ],
+      "name": "number spellings collapse"
+    },
+    {
+      "blake3": "5681353f430beb77436b4842012c0b8a4d1ba08f3d7e8fc733d61c983bfd42fe",
+      "canon": "[\"a\\\"b\\\\c\",\"tab\\there\",\"nl\\nhere\",\"ctrl\\u0001here\",\"unicode is not escaped: é\"]",
+      "input": [
+        "a\"b\\c",
+        "tab\there",
+        "nl\nhere",
+        "ctrl\u0001here",
+        "unicode is not escaped: é"
+      ],
+      "name": "strings are escaped"
+    },
+    {
+      "blake3": "acd8e6a8348ac55375d936f71cff8ba780cd83b50c2a1f3376542862ff3b8146",
+      "canon": "{\"café\":\"café\"}",
+      "input": {
+        "café": "café"
+      },
+      "name": "NFC is applied to values and keys"
+    },
+    {
+      "blake3": "e31484fb8eee3edc34442377bbbc3ba7ca7d14ff5bb684aaa94fcc8cc5917b57",
+      "canon": "{\"z\":3,\"𐀀\":2,\"Ｚ\":1}",
+      "input": {
+        "z": 3,
+        "Ｚ": 1,
+        "𐀀": 2
+      },
+      "name": "keys sort by UTF-16 code unit"
+    },
+    {
+      "blake3": "8b09008872df9e777f18d2414a5cbecf1fe65aae4ee0e9ff003433990ad2bc33",
+      "canon": "{\"edges\":[{\"id\":\"e\",\"source\":\"a\",\"target\":\"b\"}],\"name\":\"demo\",\"nodes\":[{\"config\":{\"a\":\"x\",\"b\":1},\"id\":\"a\",\"kind\":\"trigger.manual\",\"x\":0,\"y\":0},{\"config\":{\"retries\":[1,2,4],\"timeout_ms\":8000,\"url\":\"https://example.test/hook\"},\"id\":\"b\",\"kind\":\"connection.http\",\"x\":40,\"y\":-12.5}],\"version\":1}",
+      "input": {
+        "edges": [
+          {
+            "id": "e",
+            "source": "a",
+            "target": "b"
+          }
+        ],
+        "name": "demo",
+        "nodes": [
+          {
+            "config": {
+              "a": "x",
+              "b": 1
+            },
+            "id": "a",
+            "kind": "trigger.manual",
+            "x": 0,
+            "y": 0
+          },
+          {
+            "config": {
+              "retries": [
+                1,
+                2,
+                4
+              ],
+              "timeout_ms": 8000,
+              "url": "https://example.test/hook"
+            },
+            "id": "b",
+            "kind": "connection.http",
+            "x": 40.0,
+            "y": -12.5
+          }
+        ],
+        "version": 1
+      },
+      "name": "a workflow definition"
+    }
+  ]
+}

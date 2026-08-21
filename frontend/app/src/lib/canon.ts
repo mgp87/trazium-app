@@ -12,66 +12,97 @@
    below mirror the spec: keys sort, numbers normalise, strings are NFC, and no
    insignificant whitespace survives.
 
-   TODO: the digest here is a display stand-in, not BLAKE3. When the API
-   exists, replace hashDefinition with the value /v1 returns and delete the
-   local digest — keep canonicalise, which the golden vectors also cover. */
+   Both sides hash the same bytes with the same algorithm, and
+   packages/canon-vectors.json is replayed by this module's test and by
+   crates/core's, so a drift fails in CI rather than in a deploy history. */
+
+import { blake3 } from '@noble/hashes/blake3.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 
 import type { DefNode, WorkflowDefinition } from './api/types'
 
 /* ---------------------------------------------------------------- canon */
 
-type Json = string | number | boolean | null | Json[] | { [k: string]: Json }
-
-function normalise(value: unknown): Json {
-  if (value === null || value === undefined) return null
-  if (typeof value === 'string') return value.normalize('NFC')
-  if (typeof value === 'boolean') return value
+/* The string is emitted directly rather than built as an object and handed to
+   JSON.stringify: a JS object reorders integer-like keys ahead of the rest, no
+   matter what order they were inserted in, so `{"10":…,"2":…}` would serialise
+   here in an order the Rust core never produces. Writing the bytes ourselves
+   keeps one sort rule — UTF-16 code unit, the same one crates/core applies. */
+function write(value: unknown, out: string[]): void {
+  if (value === null || value === undefined) {
+    out.push('null')
+    return
+  }
+  if (typeof value === 'string') {
+    out.push(JSON.stringify(value.normalize('NFC')))
+    return
+  }
+  if (typeof value === 'boolean') {
+    out.push(String(value))
+    return
+  }
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) throw new Error('non-finite number in definition')
     // 1.0, 1.00 and 1 are the same number and must serialise identically.
-    return Object.is(value, -0) ? 0 : value
+    out.push(String(Object.is(value, -0) ? 0 : value))
+    return
   }
-  if (Array.isArray(value)) return value.map(normalise)
+  if (Array.isArray(value)) {
+    out.push('[')
+    value.forEach((item, i) => {
+      if (i > 0) out.push(',')
+      write(item, out)
+    })
+    out.push(']')
+    return
+  }
   if (typeof value === 'object') {
-    const out: { [k: string]: Json } = {}
-    for (const key of Object.keys(value as object).sort()) {
-      const v = (value as Record<string, unknown>)[key]
-      if (v === undefined) continue
-      out[key.normalize('NFC')] = normalise(v)
-    }
-    return out
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      // NFC first, then sort: normalising after the sort would order by a
+      // spelling that never reaches the output.
+      .map(([k, v]) => [k.normalize('NFC'), v] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+
+    out.push('{')
+    entries.forEach(([key, v], i) => {
+      if (i > 0) {
+        /* Two keys that differ only in normalisation are one key here, and
+           there is no honest way to choose which value survives. */
+        if (key === entries[i - 1][0]) throw new Error(`duplicate key after NFC: ${key}`)
+        out.push(',')
+      }
+      out.push(JSON.stringify(key), ':')
+      write(v, out)
+    })
+    out.push('}')
+    return
   }
   throw new Error(`unserialisable value in definition: ${typeof value}`)
 }
 
 /** The canonical byte sequence a definition hashes over. */
-export function canonicalise(def: WorkflowDefinition): string {
-  return JSON.stringify(normalise(def))
+export function canonicalise(def: WorkflowDefinition | unknown): string {
+  const out: string[] = []
+  write(def, out)
+  return out.join('')
 }
 
 /* --------------------------------------------------------------- digest */
 
-const HEX = '0123456789abcdef'
+/* BLAKE3, the same hash crates/core computes, over the same canonical bytes —
+   so the hash the editor shows for an unsaved definition is the def_hash the
+   API will store when it is pushed, not an approximation of it. The browser has
+   no native BLAKE3 (WebCrypto stops at SHA-2), hence the one dependency. */
 
-/** FNV-1a over the canonical form, widened to 16 display characters. */
-function digest(input: string): string {
-  let h1 = 0x811c9dc5
-  let h2 = 0x01000193
-  for (let i = 0; i < input.length; i++) {
-    const c = input.charCodeAt(i)
-    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0
-    h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0
-    h2 = ((h2 << 7) | (h2 >>> 25)) >>> 0
-  }
-  const hex = (n: number) =>
-    Array.from({ length: 8 }, (_, i) => HEX[(n >>> ((7 - i) * 4)) & 0xf]).join('')
-  return hex(h1) + hex(h2)
+/** The content address of a definition: BLAKE3 over its canonical form, hex. */
+export function hashDefinition(def: WorkflowDefinition): string {
+  return bytesToHex(blake3(new TextEncoder().encode(canonicalise(def))))
 }
 
-/** Display hash for a definition: identical input always gives identical output. */
-export function hashDefinition(def: WorkflowDefinition): string {
-  const full = digest(canonicalise(def))
-  return `${full.slice(0, 4)}…${full.slice(-4)}`
+/** The elided form used wherever a full 64-character hash would not fit. */
+export function shortHash(hash: string): string {
+  return hash.length <= 9 ? hash : `${hash.slice(0, 4)}…${hash.slice(-4)}`
 }
 
 /* ----------------------------------------------------------------- yaml */

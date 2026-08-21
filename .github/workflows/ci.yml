@@ -106,6 +106,18 @@ jobs:
         if: matrix.dir == 'app'
         run: bunx tsc --noEmit
 
+      # The lib tests are plain bun scripts that assert and throw — no
+      # framework. canon.test.ts is the one that matters most here: it replays
+      # the same golden vectors the Rust core does, so a drift between the two
+      # canonicalisers fails on this line instead of in a deploy history.
+      - name: lib tests
+        if: matrix.dir == 'app'
+        run: |
+          for t in src/lib/*.test.ts; do
+            echo "-- $t"
+            bun "$t"
+          done
+
   image:
     name: backend image
     runs-on: ubuntu-latest

@@ -1822,11 +1822,13 @@ name = "trazium-core"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "chrono",
  "serde",
  "serde_json",
  "sha2",
  "thiserror",
  "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]

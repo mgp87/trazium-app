@@ -2,3 +2,4 @@
 //! runtime and the api both speak.
 
 pub mod canon;
+pub mod event;

@@ -3,3 +3,4 @@
 
 pub mod canon;
 pub mod event;
+pub mod payload;

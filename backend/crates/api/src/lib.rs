@@ -13,6 +13,7 @@ pub mod auth;
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod payloads;
 pub mod tokens;
 
 use axum::{
@@ -36,6 +37,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
         .route("/v1/runs/{id}/events", get(events::list))
+        .route("/v1/payloads/{hash}", get(payloads::get))
         .with_state(state)
 }
 

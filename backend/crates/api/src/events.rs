@@ -24,6 +24,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use trazium_core::{
     canon,
     event::{Event, GENESIS},
+    payload::PayloadStore,
 };
 use uuid::Uuid;
 
@@ -68,12 +69,33 @@ pub struct StoredEvent {
 /// Append one event to a run's chain. Runs inside the caller's transaction:
 /// the projection a handler updates and the event that justifies it must land
 /// together or not at all.
-pub async fn append(tx: &mut PgConnection, org_id: Uuid, new: NewEvent) -> ApiResult<StoredEvent> {
-    let payload_hash = canon::hash(&new.payload)
+/// Above this, the payload lives in the store and the row keeps only its hash.
+/// Small enough that an ordinary step's input still travels with the event and
+/// costs no second round trip; large enough that nothing a person would call
+/// small ever crosses it.
+const INLINE_MAX: usize = 32 * 1024;
+
+pub async fn append(
+    tx: &mut PgConnection,
+    store: &PayloadStore,
+    org_id: Uuid,
+    new: NewEvent,
+) -> ApiResult<StoredEvent> {
+    /* The canonical bytes are what gets hashed AND what gets stored, so a
+    spilled payload has the same address either way — the event does not
+    record where its payload ended up, and does not need to. */
+    let canonical = canon::canonicalise(&new.payload)
         .map_err(|e| ApiError::BadRequest(format!("payload cannot be canonicalised: {e}")))?;
-    let payload_bytes = canon::canonicalise(&new.payload)
-        .map(|c| c.len() as i32)
-        .unwrap_or(0);
+    let payload_hash = canon::hash_bytes(canonical.as_bytes());
+    let payload_bytes = canonical.len() as i32;
+
+    let inline = if canonical.len() <= INLINE_MAX {
+        Some(&new.payload)
+    } else {
+        let stored = store.put(canonical.as_bytes()).await?;
+        debug_assert_eq!(stored, payload_hash, "the store addresses by the same hash");
+        None
+    };
 
     /* The upsert IS the lock. `DO UPDATE ... seq = chain_heads.seq` writes
     nothing new but takes the row, which is what a plain DO NOTHING would
@@ -121,10 +143,10 @@ pub async fn append(tx: &mut PgConnection, org_id: Uuid, new: NewEvent) -> ApiRe
     .bind(&event.event_type)
     .bind(&event.actor)
     .bind(&event.node)
-    // ponytail: inline until the payload store lands (F-003). The hash is
-    // already the address, so moving big payloads out changes where the bytes
-    // live and nothing about what the chain covers.
-    .bind(&new.payload)
+    // NULL when the payload went to the store: the hash below is its address
+    // there, and it is inside the hashed event either way, so where the bytes
+    // live changes nothing about what the chain covers.
+    .bind(inline)
     .bind(&event.payload_hash)
     .bind(event.payload_bytes)
     .bind(&prev_hash)
@@ -155,7 +177,7 @@ pub async fn append(tx: &mut PgConnection, org_id: Uuid, new: NewEvent) -> ApiRe
         prev_hash,
         event_hash,
         created_at: event.created_at,
-        payload: Some(new.payload),
+        payload: inline.is_some().then_some(new.payload),
     })
 }
 

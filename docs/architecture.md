@@ -70,7 +70,7 @@ Canonicalisation (`crates/core`, the `trazium-canon` module) sorts keys, normali
 
 `verify(run_id)` walks the chain, recomputes each hash, and returns either `ok` or the first divergence with its `seq`. It detects both a tampered database field and a tampered payload blob in object storage, because the payload hash is inside the hashed event.
 
-Payloads over a size threshold live in the payload store, not the row: `PayloadStore { put(bytes) -> Hash; get(Hash) -> bytes }`, with an S3-compatible (R2) implementation for cloud and a filesystem one for self-hosted. Content addressing gives deduplication for free and keeps the same code path in both deployments.
+Payloads over 32 KiB live in the payload store, not the row: `PayloadStore::{put(bytes) -> Hash, get(Hash) -> bytes, signed_url}`, an S3-compatible backend (R2 in cloud, MinIO in dev) and a filesystem one for self-hosted and air-gapped. Content addressing gives deduplication for free, keeps the same code path in both deployments, and makes the read path self-checking: `get` rehashes what it read and refuses to return something that is not what was asked for. `GET /v1/payloads/{hash}` hides the difference — a redirect to a signed URL where the backend can sign one, the bytes streamed by the api where it cannot.
 
 ## Execution
 

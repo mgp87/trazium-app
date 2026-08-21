@@ -30,7 +30,8 @@ FROM debian:bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
- && useradd -r -u 10001 trazium
+ && useradd -r -u 10001 trazium \
+ && install -d -o trazium -g trazium /var/lib/trazium/payloads
 COPY --from=builder /api /usr/local/bin/trazium-api
 # The bootstrap token has to come from somewhere: every other token is minted
 # through POST /v1/tokens, which needs an admin token to call.

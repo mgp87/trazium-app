@@ -3,8 +3,9 @@ name: CI
 # Every push to main and every PR. Three jobs, run in parallel:
 #
 #   backend   fmt + clippy (warnings are errors) + the test suite, against a
-#             real Postgres — the RLS and append-only tests are the point, a
-#             mocked database would assert nothing about grants or policies.
+#             real Postgres and a real S3 — the RLS, append-only and payload
+#             round-trip tests are the point, and a mocked backend would assert
+#             nothing about grants, policies or signatures.
 #   frontend  typecheck, lint and production build of app, landing and docs.
 #   image     the backend container builds AND starts AND answers /v1/health.
 #             "It compiles" is not the DoD; "it runs" is.
@@ -61,11 +62,33 @@ jobs:
       - name: clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      # The payload store's S3 half, the same way compose runs it. MinIO speaks
+      # the protocol R2 speaks, which is the whole reason one implementation
+      # covers both — and a mock would prove nothing about signatures. Not a
+      # `services:` entry because minio needs a command, and service containers
+      # cannot carry one.
+      - name: object storage
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=trazium -e MINIO_ROOT_PASSWORD=trazium-dev \
+            minio/minio:latest server /data
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live && break
+            sleep 1
+          done
+          docker run --rm --network host minio/mc:latest sh -c \
+            "mc alias set local http://localhost:9000 trazium trazium-dev \
+             && mc mb --ignore-existing local/trazium-payloads"
+
       - name: test
         # The tests create their own database from scratch and migrate it, so
         # this points at the maintenance database, not at a prepared schema.
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+          TEST_S3_ENDPOINT: http://localhost:9000
+          TEST_S3_BUCKET: trazium-payloads
+          TEST_S3_KEY: trazium
+          TEST_S3_SECRET: trazium-dev
         run: cargo test --workspace --all-features
 
   frontend:

@@ -34,6 +34,11 @@ pub enum ApiError {
     /// Anything the caller cannot act on. The cause is logged, never returned.
     #[error("internal error")]
     Internal(#[from] sqlx::Error),
+
+    /// The bytes behind a hash could not be produced. `NotFound` is the
+    /// caller's problem; everything else is ours.
+    #[error("payload store")]
+    Payload(#[from] trazium_core::payload::PayloadError),
 }
 
 impl ApiError {
@@ -56,6 +61,19 @@ impl ApiError {
                 "rate_limited",
                 self.to_string(),
             ),
+            Self::Payload(trazium_core::payload::PayloadError::NotFound(hash)) => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                format!("no payload stored for {hash}"),
+            ),
+            Self::Payload(e) => {
+                eprintln!("payload store: {e}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "internal error".to_string(),
+                )
+            }
             Self::Internal(e) => {
                 // The caller gets a shrug; the operator gets the cause.
                 eprintln!("internal error: {e}");

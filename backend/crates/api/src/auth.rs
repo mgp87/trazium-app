@@ -83,11 +83,18 @@ impl Auth {
 pub struct AppState {
     pub pool: PgPool,
     pub limits: Arc<RateLimiter>,
+    pub payloads: Arc<trazium_core::payload::PayloadStore>,
 }
 
 impl FromRef<AppState> for PgPool {
     fn from_ref(state: &AppState) -> Self {
         state.pool.clone()
+    }
+}
+
+impl FromRef<AppState> for Arc<trazium_core::payload::PayloadStore> {
+    fn from_ref(state: &AppState) -> Self {
+        state.payloads.clone()
     }
 }
 

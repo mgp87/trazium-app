@@ -47,7 +47,7 @@ These are the decisions that are not retrofittable (`CORE` in the backlog). Ever
 
 | Table | Purpose | Notes |
 |---|---|---|
-| `orgs`, `users`, `org_members`, `api_tokens` | Tenancy and auth | Token hashes argon2; scopes `read`/`write`/`deploy`/`admin` |
+| `orgs`, `users`, `org_members`, `api_tokens` | Tenancy and auth | Token hashes argon2; scopes `read`/`write`/`deploy`/`admin`/`ingest` (the last reserved for F-116). Revocation writes `revoked_at`, never a delete. Lookup is by prefix through `app_token_by_prefix`, a SECURITY DEFINER function — the one deliberate hole in RLS, because a request presents a token before its tenant is known |
 | `events` | The chain | Partitioned monthly (pg_partman). `(tenant_id, run_id, seq, event_type, payload_hash, event_hash, prev_hash, created_at)`. App role: INSERT/SELECT only |
 | `chain_heads` | Latest hash per run | Written in the same transaction as the event — this is what makes appends atomic |
 | `definitions` | Immutable workflow/policy versions | `(tenant_id, def_hash, kind, content jsonb, created_by, created_at)`; insert is idempotent by hash |

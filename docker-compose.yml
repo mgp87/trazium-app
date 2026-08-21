@@ -40,11 +40,15 @@ services:
       POSTGRES_PASSWORD: trazium
       POSTGRES_DB: trazium
       # App-role connection string (append-only on events, RLS-forced):
-      #   postgres://trazium_app:trazium_app@localhost:5432/trazium
+      #   postgres://trazium_app:trazium_app@localhost:5434/trazium
       # Migration/owner connection string:
-      #   postgres://trazium:trazium@localhost:5432/trazium
+      #   postgres://trazium:trazium@localhost:5434/trazium
     ports:
-      - '5432:5432'
+      # host 5434, overridable: 5432 belongs to whatever Postgres the machine
+      # already runs — and an older one answering instead of this 16 fails
+      # confusingly, several migrations in (`unrecognized parameter
+      # "security_invoker"`). 5433 is the next thing a second stack grabs.
+      - '${TRAZIUM_DB_PORT:-5434}:5432'
     volumes:
       - dbdata:/var/lib/postgresql/data
     healthcheck:

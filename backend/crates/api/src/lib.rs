@@ -1,5 +1,48 @@
-//! The api as a library, so the integration tests can reach the same database
-//! helpers the binary uses. The binary is `main.rs` and is three lines of
-//! wiring on top of this.
+//! The public API, version 1.
+//!
+//! Two rules hold everywhere below:
+//!
+//!   - every route that touches tenant data takes the [`auth::Auth`] extractor
+//!     and queries through [`db::tenant_tx`], so isolation is RLS's job and not
+//!     a `WHERE` clause someone has to remember;
+//!   - the UI writes through these same endpoints. There is no privileged
+//!     internal route, which is why the app can be replaced by `curl` and the
+//!     CLI is never a second-class citizen.
 
+pub mod auth;
 pub mod db;
+pub mod error;
+pub mod tokens;
+
+use axum::{
+    Router,
+    extract::State,
+    http::StatusCode,
+    routing::{delete, get},
+};
+use sqlx::PgPool;
+
+use crate::auth::AppState;
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        // Public: the container's HEALTHCHECK and compose's
+        // `depends_on: service_healthy` wait on these, before any token exists.
+        .route("/v1/health", get(|| async { "ok" }))
+        .route("/v1/ready", get(ready))
+        // Authenticated.
+        .route("/v1/me", get(tokens::me))
+        .route("/v1/tokens", get(tokens::list).post(tokens::create))
+        .route("/v1/tokens/{id}", delete(tokens::revoke))
+        .with_state(state)
+}
+
+async fn ready(State(pool): State<PgPool>) -> (StatusCode, &'static str) {
+    match sqlx::query("SELECT 1").execute(&pool).await {
+        Ok(_) => (StatusCode::OK, "ready"),
+        // ponytail: the cache and the payload store join this check when the
+        // api holds handles to them. Today Postgres is the only hard
+        // dependency of a request.
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "database unreachable"),
+    }
+}

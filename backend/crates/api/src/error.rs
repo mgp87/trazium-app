@@ -1,0 +1,89 @@
+//! One error shape for the whole of `/v1`: `{"code": "...", "message": "..."}`.
+//!
+//! The code is the stable part — clients branch on it, and it is what the docs
+//! and the CLI's exit codes are written against. The message is for a human
+//! reading a terminal and may be reworded at any time.
+//!
+//! Nothing here ever repeats back what the caller sent (a token, a payload):
+//! error text ends up in logs, and a log is not where secrets go.
+
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde_json::json;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ApiError {
+    #[error("authentication required")]
+    Unauthenticated,
+
+    #[error("this token cannot perform that action")]
+    Forbidden { scope: &'static str },
+
+    #[error("not found")]
+    NotFound,
+
+    #[error("{0}")]
+    BadRequest(String),
+
+    #[error("too many requests")]
+    RateLimited,
+
+    /// Anything the caller cannot act on. The cause is logged, never returned.
+    #[error("internal error")]
+    Internal(#[from] sqlx::Error),
+}
+
+impl ApiError {
+    fn parts(&self) -> (StatusCode, &'static str, String) {
+        match self {
+            Self::Unauthenticated => (
+                StatusCode::UNAUTHORIZED,
+                "unauthenticated",
+                self.to_string(),
+            ),
+            Self::Forbidden { scope } => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                format!("this token needs the `{scope}` scope"),
+            ),
+            Self::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
+            Self::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
+            Self::RateLimited => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                self.to_string(),
+            ),
+            Self::Internal(e) => {
+                // The caller gets a shrug; the operator gets the cause.
+                eprintln!("internal error: {e}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    self.to_string(),
+                )
+            }
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, code, message) = self.parts();
+        let mut res = (status, Json(json!({ "code": code, "message": message }))).into_response();
+
+        /* 401 without this header is a protocol violation, and it is what tells
+        a CLI to prompt for `trazium login` rather than to retry. */
+        if status == StatusCode::UNAUTHORIZED {
+            res.headers_mut().insert(
+                axum::http::header::WWW_AUTHENTICATE,
+                axum::http::HeaderValue::from_static("Bearer realm=\"trazium\""),
+            );
+        }
+        res
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;

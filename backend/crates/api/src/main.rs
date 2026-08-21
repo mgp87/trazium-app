@@ -1,19 +1,19 @@
 //! The API process.
 //!
-//! Two routes so far:
-//!   /v1/health  liveness — the container's HEALTHCHECK and compose's
-//!               `depends_on: service_healthy` both wait on this one, so it
-//!               must answer before the database does.
-//!   /v1/ready   readiness — Postgres actually reachable.
-//!
 //! Migrations run here only when an owner URL is handed in: the serving pool
-//! connects as `trazium_app`, which by design cannot CREATE anything.
+//! connects as `trazium_app`, which by design cannot CREATE anything and holds
+//! no UPDATE or DELETE on the event chain.
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
-use api::db;
-use axum::{Router, extract::State, http::StatusCode, routing::get};
-use sqlx::PgPool;
+use api::{
+    auth::{AppState, RateLimiter},
+    db,
+};
+
+/// Generous by default: the limit exists to cap a runaway script, and a real
+/// pipeline pushing definitions in CI should never notice it.
+const DEFAULT_RATE_LIMIT: u32 = 600;
 
 #[tokio::main]
 async fn main() {
@@ -25,24 +25,19 @@ async fn main() {
         println!("migrations applied");
     }
 
-    let pool = db::connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL"));
+    let per_minute = std::env::var("TRAZIUM_RATE_LIMIT_PER_MINUTE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_RATE_LIMIT);
 
-    let app = Router::new()
-        .route("/v1/health", get(|| async { "ok" }))
-        .route("/v1/ready", get(ready))
-        .with_state(pool);
+    let state = AppState {
+        pool: db::connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL")),
+        limits: Arc::new(RateLimiter::per_minute(per_minute)),
+    };
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     println!("trazium-api listening on {addr}");
-    axum::serve(listener, app).await.expect("serve");
-}
-
-async fn ready(State(pool): State<PgPool>) -> (StatusCode, &'static str) {
-    match sqlx::query("SELECT 1").execute(&pool).await {
-        Ok(_) => (StatusCode::OK, "ready"),
-        // ponytail: the cache and the payload store join this check when the
-        // api holds handles to them. Today Postgres is the only hard
-        // dependency of a request.
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "database unreachable"),
-    }
+    axum::serve(listener, api::router(state))
+        .await
+        .expect("serve");
 }

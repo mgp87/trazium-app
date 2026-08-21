@@ -21,7 +21,9 @@ COPY crates ./crates
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
-    cargo build --release -p api && cp target/release/api /api
+    cargo build --release -p api \
+ && cp target/release/api /api \
+ && cp target/release/issue-token /issue-token
 
 # ---- runtime ----
 FROM debian:bookworm-slim
@@ -30,6 +32,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd -r -u 10001 trazium
 COPY --from=builder /api /usr/local/bin/trazium-api
+# The bootstrap token has to come from somewhere: every other token is minted
+# through POST /v1/tokens, which needs an admin token to call.
+#   docker compose exec backend issue-token <org-slug>
+COPY --from=builder /issue-token /usr/local/bin/issue-token
 USER trazium
 ENV TRAZIUM_LISTEN=0.0.0.0:8080
 EXPOSE 8080

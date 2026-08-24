@@ -11,6 +11,7 @@
 
 pub mod auth;
 pub mod db;
+pub mod definitions;
 pub mod error;
 pub mod events;
 pub mod payloads;
@@ -32,9 +33,16 @@ pub fn router(state: AppState) -> Router {
         // Public: the container's HEALTHCHECK and compose's
         // `depends_on: service_healthy` wait on these, before any token exists.
         .route("/v1/health", get(|| async { "ok" }))
+        // Public: a YAML language server fetching the schema carries no token.
+        .route("/v1/schema/workflow-v1.json", get(definitions::schema))
         .route("/v1/ready", get(ready))
         // Authenticated.
         .route("/v1/me", get(tokens::me))
+        .route(
+            "/v1/definitions",
+            get(definitions::list).post(definitions::create),
+        )
+        .route("/v1/definitions/{hash}", get(definitions::get))
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
         .route("/v1/runs/{id}/events", get(events::list))

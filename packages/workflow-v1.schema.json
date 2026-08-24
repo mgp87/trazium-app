@@ -1,0 +1,169 @@
+{
+  "$defs": {
+    "Edge": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "description": "Source node id.",
+          "type": "string"
+        },
+        "to": {
+          "description": "Target node id.",
+          "type": "string"
+        },
+        "when": {
+          "description": "Branch label: which output of `from` this edge leaves by.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Node-specific settings. Not schema-checked here — each node kind owns\nthe meaning of its own config.",
+          "type": "object"
+        },
+        "id": {
+          "description": "Unique within the definition. Edges refer to it, and so does every\nevent the node emits — renaming one is a new definition.",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "default": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "type": {
+          "description": "One of [`KINDS`].",
+          "enum": [
+            "approval",
+            "code.custom",
+            "connection.email",
+            "connection.http",
+            "connection.rag",
+            "connection.s3",
+            "connection.sftp",
+            "connection.sheets",
+            "connection.slack",
+            "connection.sql",
+            "integration.bitbucket",
+            "integration.braze",
+            "integration.brevo",
+            "integration.github",
+            "integration.gitlab",
+            "integration.gmail",
+            "integration.hubspot",
+            "integration.jira",
+            "integration.klaviyo",
+            "integration.linear",
+            "integration.mailchimp",
+            "integration.notion",
+            "integration.outlook",
+            "integration.resend",
+            "integration.salesforce",
+            "integration.stripe",
+            "integration.teams",
+            "integration.telegram",
+            "integration.trello",
+            "integration.typeform",
+            "integration.whatsapp",
+            "integration.zendesk",
+            "logic.branch",
+            "logic.filter",
+            "logic.loop",
+            "logic.merge",
+            "logic.wait",
+            "model.agent",
+            "model.embed",
+            "model.llm",
+            "oversight.constraint",
+            "oversight.hic",
+            "oversight.hotl",
+            "oversight.killswitch",
+            "oversight.transparency",
+            "trigger.cron",
+            "trigger.form",
+            "trigger.inbox",
+            "trigger.manual",
+            "trigger.webhook",
+            "validate.assert",
+            "validate.guard",
+            "validate.pii",
+            "validate.regex",
+            "validate.schema"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "Position": {
+      "additionalProperties": false,
+      "description": "Where the node sits on the canvas. Part of the definition, so moving a node\nis a new version — a diagram that drifts from the diagram an auditor was\nshown is not evidence of anything.",
+      "properties": {
+        "x": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
+        "y": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "https://trazium.dev/schema/workflow-v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "edges": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Edge"
+      },
+      "type": "array"
+    },
+    "name": {
+      "description": "What this workflow is called.",
+      "type": "string"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/Node"
+      },
+      "type": "array"
+    },
+    "version": {
+      "description": "Definition format version. `1` today.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "nodes"
+  ],
+  "title": "Trazium workflow definition (v1)",
+  "type": "object"
+}

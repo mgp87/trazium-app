@@ -1,0 +1,161 @@
+{
+  "note": "One definition, two doors. `editor` is the object the canvas holds and hashes (frontend/app/src/lib/canon.ts); `yaml` is the file a customer commits and pushes, which crates/core parses and hashes. Both must produce `hash` — that is what makes a push from the UI and a push by curl the same version rather than two.",
+  "vectors": [
+    {
+      "name": "minimal",
+      "editor": {
+        "version": 1,
+        "name": "minimal",
+        "nodes": [
+          {
+            "id": "start",
+            "kind": "trigger.manual",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "call",
+            "kind": "connection.http",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "url": "https://example.test",
+              "timeout_ms": 8000
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "call"
+          }
+        ]
+      },
+      "yaml": "version: 1\nname: minimal\nnodes:\n  - id: call\n    type: connection.http\n    position: { x: 240, y: 0 }\n    config:\n      timeout_ms: 8000\n      url: \"https://example.test\"\n  - id: start\n    type: trigger.manual\n    position: { x: 0, y: 0 }\nedges:\n  - { from: start, to: call }",
+      "hash": "bdff3a934312eb92cbf24a3492a9e8f30f859f5ce0a32496f62a5e23854d483e"
+    },
+    {
+      "name": "the starter definition the editor opens with",
+      "editor": {
+        "version": 1,
+        "name": "recruiting-screen",
+        "nodes": [
+          {
+            "id": "inbound",
+            "kind": "trigger.webhook",
+            "x": 0,
+            "y": 120,
+            "config": {
+              "path": "/hooks/applications",
+              "hmac": true
+            }
+          },
+          {
+            "id": "fetch_application",
+            "kind": "connection.http",
+            "x": 260,
+            "y": 120,
+            "config": {
+              "method": "GET",
+              "url": "https://api.example/applications/{{trigger.id}}",
+              "timeout_ms": 8000,
+              "retries": 2
+            }
+          },
+          {
+            "id": "screen",
+            "kind": "model.agent",
+            "x": 520,
+            "y": 120,
+            "config": {
+              "model": "claude-sonnet-4-5",
+              "max_iterations": 6,
+              "budget_usd": 0.5,
+              "tools": [
+                "score_candidate",
+                "clause_lookup"
+              ]
+            }
+          },
+          {
+            "id": "gate",
+            "kind": "logic.branch",
+            "x": 780,
+            "y": 120,
+            "config": {
+              "expression": "score < 50"
+            }
+          },
+          {
+            "id": "approve",
+            "kind": "approval",
+            "x": 1040,
+            "y": 24,
+            "config": {
+              "assignee": "recruiting@northwind.example",
+              "question": "Reject this candidate?"
+            }
+          },
+          {
+            "id": "notify_recruiter",
+            "kind": "connection.slack",
+            "x": 1300,
+            "y": 24,
+            "config": {
+              "token": "{{secrets.slack_bot_token}}",
+              "channel": "#hiring-ops"
+            }
+          },
+          {
+            "id": "advance",
+            "kind": "connection.email",
+            "x": 1040,
+            "y": 232,
+            "config": {
+              "to": "{{application.email}}",
+              "template": "interview-invite"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "inbound",
+            "target": "fetch_application"
+          },
+          {
+            "id": "e2",
+            "source": "fetch_application",
+            "target": "screen"
+          },
+          {
+            "id": "e3",
+            "source": "screen",
+            "target": "gate"
+          },
+          {
+            "id": "e4",
+            "source": "gate",
+            "target": "approve",
+            "label": "true"
+          },
+          {
+            "id": "e5",
+            "source": "gate",
+            "target": "advance",
+            "label": "false"
+          },
+          {
+            "id": "e6",
+            "source": "approve",
+            "target": "notify_recruiter"
+          }
+        ]
+      },
+      "yaml": "version: 1\nname: recruiting-screen\nnodes:\n  - id: advance\n    type: connection.email\n    position: { x: 1040, y: 232 }\n    config:\n      template: interview-invite\n      to: \"{{application.email}}\"\n  - id: approve\n    type: approval\n    position: { x: 1040, y: 24 }\n    config:\n      assignee: \"recruiting@northwind.example\"\n      question: \"Reject this candidate?\"\n  - id: fetch_application\n    type: connection.http\n    position: { x: 260, y: 120 }\n    config:\n      method: GET\n      retries: 2\n      timeout_ms: 8000\n      url: \"https://api.example/applications/{{trigger.id}}\"\n  - id: gate\n    type: logic.branch\n    position: { x: 780, y: 120 }\n    config:\n      expression: \"score < 50\"\n  - id: inbound\n    type: trigger.webhook\n    position: { x: 0, y: 120 }\n    config:\n      hmac: true\n      path: \"/hooks/applications\"\n  - id: notify_recruiter\n    type: connection.slack\n    position: { x: 1300, y: 24 }\n    config:\n      channel: \"#hiring-ops\"\n      token: \"{{secrets.slack_bot_token}}\"\n  - id: screen\n    type: model.agent\n    position: { x: 520, y: 120 }\n    config:\n      budget_usd: 0.5\n      max_iterations: 6\n      model: claude-sonnet-4-5\n      tools:\n        - score_candidate\n        - clause_lookup\nedges:\n  - { from: inbound, to: fetch_application }\n  - { from: fetch_application, to: screen }\n  - { from: screen, to: gate }\n  - { from: gate, to: approve, when: \"true\" }\n  - { from: gate, to: advance, when: \"false\" }\n  - { from: approve, to: notify_recruiter }",
+      "hash": "a61a5cf358b28b58c5f316b435de2f70c8be3f39386c042904b5bd10fbb5156c"
+    }
+  ]
+}

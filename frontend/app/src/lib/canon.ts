@@ -95,9 +95,46 @@ export function canonicalise(def: WorkflowDefinition | unknown): string {
    API will store when it is pushed, not an approximation of it. The browser has
    no native BLAKE3 (WebCrypto stops at SHA-2), hence the one dependency. */
 
+/** The shape a definition hashes as: the file, not the canvas.
+
+    The editor holds nodes as `{kind, x, y}` because that is what a canvas
+    needs; the artifact a customer commits says `{type, position}`. The server
+    parses the file and hashes what it parsed, so the browser has to hash the
+    same thing or the definition pushed from the UI and the identical file
+    pushed by curl would land as two versions.
+
+    Node and edge order is not content — a step is not moved by moving its
+    paragraph — so both are sorted, exactly as crates/core sorts them. Positions
+    round to whole pixels, because that is what the YAML carries. */
+function asFile(def: WorkflowDefinition): unknown {
+  return {
+    version: def.version,
+    name: def.name,
+    nodes: [...def.nodes]
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .map((n) => ({
+        id: n.id,
+        type: n.kind,
+        position: { x: Math.round(n.x), y: Math.round(n.y) },
+        config: n.config ?? {},
+      })),
+    edges: [...def.edges]
+      .map((e) =>
+        e.label
+          ? { from: e.source, to: e.target, when: e.label }
+          : { from: e.source, to: e.target },
+      )
+      .sort((a, b) => {
+        const key = (e: { from: string; to: string; when?: string }) =>
+          `${e.from}\u0000${e.to}\u0000${e.when ?? ''}`
+        return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0
+      }),
+  }
+}
+
 /** The content address of a definition: BLAKE3 over its canonical form, hex. */
 export function hashDefinition(def: WorkflowDefinition): string {
-  return bytesToHex(blake3(new TextEncoder().encode(canonicalise(def))))
+  return bytesToHex(blake3(new TextEncoder().encode(canonicalise(asFile(def)))))
 }
 
 /** The elided form used wherever a full 64-character hash would not fit. */

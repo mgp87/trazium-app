@@ -2,5 +2,6 @@
 //! runtime and the api both speak.
 
 pub mod canon;
+pub mod def;
 pub mod event;
 pub mod payload;

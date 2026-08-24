@@ -16,6 +16,8 @@ reqwest.workspace = true
 rusty-s3.workspace = true
 url.workspace = true
 tokio = { workspace = true }
+serde_norway.workspace = true
+schemars.workspace = true
 
 [dev-dependencies]
 uuid = { workspace = true, features = ["v4"] }

@@ -248,4 +248,22 @@ for (const v of vectors) {
   )
 }
 
+/* The definition vectors: the same definitions the Rust core parses from YAML
+   (backend/crates/core/tests/definitions.rs). The canvas object hashes here,
+   the committed file hashes there, and both must land on the pinned value —
+   otherwise a push from the editor and a push of the identical file by curl
+   would be two versions of the same thing. */
+const defVectorsPath = new URL('../../../../packages/definition-vectors.json', import.meta.url)
+const defVectors = JSON.parse(readFileSync(defVectorsPath, 'utf8')) as {
+  vectors: Array<{ name: string; editor: WorkflowDefinition; hash: string; yaml: string }>
+}
+assert.ok(defVectors.vectors.length > 0, 'an empty corpus proves nothing')
+for (const v of defVectors.vectors) {
+  assert.equal(hashDefinition(v.editor), v.hash, `definition hash drifted: ${v.name}`)
+  // The YAML in the file is the YAML this editor writes for that definition.
+  assert.equal(toYaml(v.editor), v.yaml, `the emitted file drifted: ${v.name}`)
+  // And reading it back gives a definition that hashes the same.
+  assert.equal(hashDefinition(fromYaml(v.yaml)), v.hash, `round trip drifted: ${v.name}`)
+}
+
 console.log('canon: ok')

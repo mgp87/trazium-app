@@ -8,6 +8,7 @@
    internal route, so nothing may be added here that /v1 would not expose. */
 
 import { z } from 'zod'
+import { fromFile, toYaml } from '../canon'
 import { type RangeKey, resolveRange, within } from '../range'
 import {
   apiTokenSchema,
@@ -32,6 +33,7 @@ import type {
   Capability,
   Definition,
   EnvironmentDef,
+  Hash,
   LogLine,
   LogQuery,
   Member,
@@ -213,21 +215,48 @@ export async function getRun(id: string): Promise<Run> {
   return checked(`GET /v1/runs/${id}`, runSchema, run)
 }
 
-/** GET /v1/runs/:id/events */
+/* A run id from the API is a uuid; the fixtures use their own readable ids
+   ("run_9f3a…"). Until the runtime lands (F-020) both kinds are in play, and
+   the shape of the id is the only honest way to tell which is which. */
+const isRealRun = (id: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+
+/** GET /v1/runs/:id/events — the raw view's source. */
 export async function listEvents(id: string): Promise<RunEvent[]> {
+  if (!isRealRun(id)) {
+    return checked(
+      `GET /v1/runs/${id}/events`,
+      z.array(runEventSchema) as unknown as z.ZodType<RunEvent[]>,
+      fx.eventsFor(await getRun(id)),
+    )
+  }
+
+  /* Paginated by seq. A raw view that stops at the first page is a raw view
+     that lies about the log, so it follows the cursor to the end. */
+  const events: unknown[] = []
+  let after = 0
+  for (;;) {
+    const page = (await api.get(`/v1/runs/${id}/events?after=${after}&limit=500`)) as {
+      events: unknown[]
+      nextAfter: number | null
+    }
+    events.push(...page.events)
+    if (page.nextAfter === null) break
+    after = page.nextAfter
+  }
   return checked(
     `GET /v1/runs/${id}/events`,
     z.array(runEventSchema) as unknown as z.ZodType<RunEvent[]>,
-    fx.eventsFor(await getRun(id)),
+    events,
   )
 }
 
-/** POST /v1/runs/:id/verify */
+/** POST /v1/runs/:id/verify — recompute the chain, and the payload hashes. */
 export async function verifyRun(id: string): Promise<VerifyResult> {
   return checked(
     `POST /v1/runs/${id}/verify`,
     verifyResultSchema as unknown as z.ZodType<VerifyResult>,
-    fx.verifyFor(await getRun(id)),
+    isRealRun(id) ? api.post(`/v1/runs/${id}/verify`) : fx.verifyFor(await getRun(id)),
   )
 }
 
@@ -263,8 +292,34 @@ export const listLogs = (query: LogQuery = {}, scope?: Scope): Promise<LogLine[]
   resolve(fx.logLines(query).filter((l) => inScopeOf(scope)(l.workflow)))
 
 /** GET /v1/definitions/:hash — the graph a run executed, not the current draft. */
-export const getDefinition = (hash: string): Promise<WorkflowDefinition> =>
-  resolve(fx.definitionFor(hash))
+export async function getDefinition(hash: string): Promise<WorkflowDefinition> {
+  /* A full digest is a real version; anything shorter is a fixture's elided
+     display hash, and the screens still on fixtures pass those. */
+  if (!/^[0-9a-f]{64}$/.test(hash)) return resolve(fx.definitionFor(hash))
+  const stored = (await api.get(`/v1/definitions/${hash}`)) as { content: unknown }
+  return fromFile(stored.content)
+}
+
+/** POST /v1/definitions — the push. Idempotent by hash: the same content is
+    the same version, whether it arrives from here or from `trazium push`. */
+export async function pushDefinition(
+  def: WorkflowDefinition,
+): Promise<{ hash: Hash; created: boolean }> {
+  /* YAML, not JSON: the file a customer would commit is the artifact, and
+     sending anything else would mean the UI pushes a shape no reviewer ever
+     sees. The server parses both and hashes the same either way. */
+  const stored = (await api.post('/v1/definitions', toYaml(def), 'application/yaml')) as {
+    defHash: string
+    createdAt: string
+  }
+  return { hash: stored.defHash, created: true }
+}
+
+/** PUT /v1/workflows/:slug/refs/:env — move the pointer. */
+export async function promoteRef(slug: string, env: string, hash: Hash): Promise<WorkflowRef> {
+  const moved = await api.put(`/v1/workflows/${slug}/refs/${env}`, { defHash: hash })
+  return parseResponse(`PUT /v1/workflows/${slug}/refs/${env}`, workflowRefSchema, moved)
+}
 
 /** GET /v1/runs/:id/steps/:node — payloads and events for one step, on demand. */
 export async function getStepDetail(runId: string, node: string): Promise<StepDetail> {

@@ -132,6 +132,43 @@ function asFile(def: WorkflowDefinition): unknown {
   }
 }
 
+/** The file shape, read back into the object the canvas holds.
+
+    The inverse of `asFile`, and the reason it lives here: both directions of
+    the same mapping belong in one place, or they drift and a definition that
+    made a round trip through the API stops hashing to what it hashed before. */
+export function fromFile(file: unknown): WorkflowDefinition {
+  const raw = file as {
+    version?: number
+    name?: string
+    nodes?: Array<{
+      id: string
+      type: string
+      position?: { x?: number; y?: number }
+      config?: Record<string, unknown>
+    }>
+    edges?: Array<{ from: string; to: string; when?: string }>
+  }
+
+  return {
+    version: 1,
+    name: raw.name ?? '',
+    nodes: (raw.nodes ?? []).map((n) => ({
+      id: n.id,
+      kind: n.type as DefNode['kind'],
+      x: n.position?.x ?? 0,
+      y: n.position?.y ?? 0,
+      config: n.config ?? {},
+    })),
+    edges: (raw.edges ?? []).map((e) => ({
+      id: `e_${e.from}__${e.to}__${e.when ?? 'out'}`,
+      source: e.from,
+      target: e.to,
+      label: e.when,
+    })),
+  }
+}
+
 /** The content address of a definition: BLAKE3 over its canonical form, hex. */
 export function hashDefinition(def: WorkflowDefinition): string {
   return bytesToHex(blake3(new TextEncoder().encode(canonicalise(asFile(def)))))

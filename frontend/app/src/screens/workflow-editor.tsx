@@ -1,5 +1,5 @@
 import { useHotkeys } from '@tanstack/react-hotkeys'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import {
   applyNodeChanges,
   Background,
@@ -43,6 +43,8 @@ import {
   listRefs,
   listRuns,
   listSecrets,
+  promoteRef,
+  pushDefinition,
   saveDefinitionDraft,
 } from '#/lib/api/client'
 import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
@@ -101,7 +103,12 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
   const [replayOf, setReplayOf] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
+  const router = useRouter()
   const [saveOpen, setSaveOpen] = useState(false)
+  /* One line under the toolbar, because a push and a promotion each produce
+     exactly one fact worth reading: which hash, or which pointer moved. */
+  const [notice, setNotice] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(workflow.revision)
   const narrow = useNarrow()
   const canvas = useRef<HTMLDivElement>(null)
@@ -234,6 +241,46 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
       .sort((a, b) => a.rank - b.rank)
       .find((e) => !holds.has(e.slug))
   }, [environments, refs, hash])
+
+  /* Push publishes the version. The server hashes what it parses, so the hash
+     it answers with is the one the editor has been showing all along — and if
+     it ever were not, that is worth saying rather than swallowing. */
+  const push = useCallback(async () => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      const { hash: stored } = await pushDefinition(def)
+      setNotice(
+        stored === hashDefinition(def)
+          ? `pushed ${shortHash(stored)}`
+          : `the server stored ${shortHash(stored)}, this editor hashed ${shortHash(hashDefinition(def))}`,
+      )
+      await router.invalidate()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'the push was refused')
+    } finally {
+      setBusy(false)
+    }
+  }, [def, router])
+
+  /* Promote moves a pointer at a version that already exists, so it pushes
+     first: promoting a hash the server has never seen is refused, and asking
+     someone to press two buttons in the right order is a worse answer. */
+  const promote = useCallback(async () => {
+    if (!target) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const { hash: stored } = await pushDefinition(def)
+      const moved = await promoteRef(workflow.slug, target.slug, stored)
+      setNotice(`${target.name} now runs ${shortHash(moved.hash ?? stored)}`)
+      await router.invalidate()
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'the promotion was refused')
+    } finally {
+      setBusy(false)
+    }
+  }, [def, target, workflow.slug, router])
 
   const problemByNode = useMemo(() => {
     const map = new Map<string, string>()
@@ -596,15 +643,34 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
             {m.common_save()}
           </Btn>
 
-          <Btn variant="ghost" size="sm" disabled={problems.length > 0 || !target}>
+          <Btn
+            variant="ghost"
+            size="sm"
+            disabled={problems.length > 0 || !target || busy}
+            onClick={() => void promote()}
+          >
             {target ? m.editor_promote_to({ env: target.name }) : m.editor_promote_done()}
           </Btn>
-          <Btn variant="primary" size="sm" disabled={problems.length > 0}>
+          <Btn
+            variant="primary"
+            size="sm"
+            disabled={problems.length > 0 || busy}
+            onClick={() => void push()}
+          >
             <UploadCloud className="size-3.5" />
             {m.editor_push()}
           </Btn>
         </span>
       </header>
+
+      {/* What the last push or promotion did, in one line. It stays until the
+          next one, because a message that vanishes on a timer is a message
+          somebody misses. */}
+      {notice ? (
+        <output className="shrink-0 app-data border-b border-rule px-5 py-2 text-bone-faint">
+          {notice}
+        </output>
+      ) : null}
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)_360px] min-h-0">
         {/* ----------------------------------------------------- palette */}

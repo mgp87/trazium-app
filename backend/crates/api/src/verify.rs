@@ -174,14 +174,22 @@ pub async fn verify(
         match &walk {
             None => Check::pass(
                 "chain.walk",
-                format!("{counted} events recompute from the first forward"),
+                format!(
+                    "{counted} event{} recompute{} from the first forward",
+                    if counted == 1 { "" } else { "s" },
+                    if counted == 1 { "s" } else { "" }
+                ),
             ),
             Some((seq, detail)) => Check::fail("chain.walk", format!("seq {seq}: {detail}")),
         },
         match &payloads {
             None => Check::pass(
                 "payload.rehash",
-                format!("{counted} payloads match their hash"),
+                format!(
+                    "{counted} payload{} match{} their hash",
+                    if counted == 1 { "" } else { "s" },
+                    if counted == 1 { "es" } else { "" }
+                ),
             ),
             Some((seq, detail)) => Check::fail("payload.rehash", format!("seq {seq}: {detail}")),
         },

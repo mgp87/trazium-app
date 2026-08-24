@@ -163,7 +163,10 @@ export const workflowRefSchema = z.object({
   previousHash: hashSchema.nullable(),
   updatedBy: z.string().nullable(),
   updatedAt: isoSchema.nullable(),
-  behind: z.number().int().nonnegative(),
+  /* Derived beside the version list, not served: the API returns the pointer,
+     and how far behind it is only means something next to the versions the
+     caller already loaded. A server that invented a number would be guessing. */
+  behind: z.number().int().nonnegative().optional(),
 })
 
 export const runSchema = z.object({

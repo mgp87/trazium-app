@@ -1,0 +1,396 @@
+//! `trazium` — the versioning cycle from a terminal.
+//!
+//! Everything here goes through `/v1` with a token, exactly as a customer's
+//! pipeline does. There is no privileged path: the CLI is a client, and if a
+//! command works here it works from `curl`.
+//!
+//! The commands are the GitOps loop and nothing else — `validate`, `push`,
+//! `promote`, `verify` — because the loop is what has to work on day one. The
+//! rest (`runs --watch`, `logs`, `diff`, completions) is F-080.
+//!
+//! Exit codes are the contract with CI:
+//!
+//!   0  what was asked for happened
+//!   1  it did not — a file that will not validate, a rejected request, a run
+//!      whose chain diverges
+//!
+//! `verify` returns the report's own exit code, so `trazium verify $RUN` in a
+//! pipeline is a gate without anything to parse.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde::{Deserialize, Serialize};
+use trazium_core::def::Definition;
+
+/// Where the token lives. `~/.trazium/config.json`, or wherever `TRAZIUM_HOME`
+/// says — which is how the tests get their own, and how a CI job gets a
+/// throwaway one that dies with the container.
+pub fn config_dir() -> PathBuf {
+    if let Ok(home) = std::env::var("TRAZIUM_HOME") {
+        return PathBuf::from(home);
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".into());
+    PathBuf::from(home).join(".trazium")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Config {
+    pub api: String,
+    pub token: String,
+}
+
+impl Config {
+    fn path() -> PathBuf {
+        config_dir().join("config.json")
+    }
+
+    /// The environment wins over the file: a pipeline sets `TRAZIUM_TOKEN` from
+    /// its secret store and never writes a credential to a disk it shares.
+    pub fn load() -> Result<Self> {
+        let file: Option<Self> = std::fs::read_to_string(Self::path())
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok());
+
+        let api = std::env::var("TRAZIUM_API")
+            .ok()
+            .or_else(|| file.as_ref().map(|c| c.api.clone()))
+            .unwrap_or_else(|| "https://api.trazium.com".into());
+
+        let token = std::env::var("TRAZIUM_TOKEN")
+            .ok()
+            .or_else(|| file.as_ref().map(|c| c.token.clone()))
+            .ok_or_else(|| anyhow!("no token — run `trazium login` or set TRAZIUM_TOKEN"))?;
+
+        Ok(Self { api, token })
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let dir = config_dir();
+        std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+        let path = Self::path();
+        std::fs::write(&path, serde_json::to_string_pretty(self)?)
+            .with_context(|| format!("writing {}", path.display()))?;
+
+        /* The file holds a bearer token. On a shared machine, mode 600 is the
+        difference between a credential and a published one. */
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("locking down {}", path.display()))?;
+        }
+        Ok(())
+    }
+}
+
+/// A thin client over `/v1`. Nothing clever: the api is the interface, and a
+/// clever client is a second place for the contract to live.
+pub struct Client {
+    config: Config,
+    http: reqwest::Client,
+}
+
+impl Client {
+    pub fn new(config: Config) -> Self {
+        Self {
+            config,
+            http: reqwest::Client::new(),
+        }
+    }
+
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<(&'static str, String)>,
+    ) -> Result<serde_json::Value> {
+        let url = format!("{}{path}", self.config.api.trim_end_matches('/'));
+        let mut req = self
+            .http
+            .request(method, &url)
+            .bearer_auth(&self.config.token);
+        if let Some((content_type, body)) = body {
+            req = req
+                .header(reqwest::header::CONTENT_TYPE, content_type)
+                .body(body);
+        }
+
+        let res = req.send().await.with_context(|| format!("calling {url}"))?;
+        let status = res.status();
+        let text = res.text().await.unwrap_or_default();
+        let parsed: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+
+        if status.is_success() {
+            return Ok(parsed);
+        }
+
+        /* The api's error body is `{code, message}` — show the message, which
+        is the sentence written for a person, and fall back to the status
+        when something else answered (a proxy, a wrong URL). */
+        let message = parsed
+            .get("message")
+            .and_then(|m| m.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{status}"));
+        bail!("{message}")
+    }
+
+    pub async fn me(&self) -> Result<serde_json::Value> {
+        self.send(reqwest::Method::GET, "/v1/me", None).await
+    }
+
+    pub async fn push(&self, source: &str) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::POST,
+            "/v1/definitions",
+            Some(("application/yaml", source.to_string())),
+        )
+        .await
+    }
+
+    pub async fn promote(
+        &self,
+        workflow: &str,
+        env: &str,
+        def_hash: &str,
+    ) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::PUT,
+            &format!("/v1/workflows/{workflow}/refs/{env}"),
+            Some((
+                "application/json",
+                serde_json::json!({ "defHash": def_hash }).to_string(),
+            )),
+        )
+        .await
+    }
+
+    pub async fn verify(&self, run: &str) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::POST,
+            &format!("/v1/runs/{run}/verify"),
+            None,
+        )
+        .await
+    }
+}
+
+/* ------------------------------------------------------------- commands */
+
+/// `trazium login` — store the token, and prove it works before saying so.
+pub async fn login(api: String, token: String) -> Result<String> {
+    let config = Config { api, token };
+    let who = Client::new(config.clone())
+        .me()
+        .await
+        .context("that token was not accepted")?;
+    config.save()?;
+
+    Ok(format!(
+        "logged in to {} as {}",
+        config.api,
+        who["org"]["name"].as_str().unwrap_or("an organisation")
+    ))
+}
+
+/// `trazium validate` — the pre-push hook. No network, no token, no account:
+/// the same parser and the same rules the server applies, run against files on
+/// disk, so a broken definition fails in the editor rather than in the pipeline.
+pub fn validate(paths: &[PathBuf]) -> Result<Vec<String>> {
+    if paths.is_empty() {
+        bail!("nothing to validate");
+    }
+
+    let mut lines = Vec::new();
+    let mut failed = 0;
+    for path in paths {
+        match read_definition(path) {
+            Ok(def) => lines.push(format!(
+                "ok    {}  {}  {}",
+                path.display(),
+                def.hash().map_err(|e| anyhow!("{e}"))?,
+                def.name
+            )),
+            Err(e) => {
+                failed += 1;
+                lines.push(format!("FAIL  {}  {e}", path.display()));
+            }
+        }
+    }
+
+    if failed > 0 {
+        // The lines are the report; the error is the exit code.
+        for line in &lines {
+            println!("{line}");
+        }
+        bail!("{failed} of {} definitions did not validate", paths.len());
+    }
+    Ok(lines)
+}
+
+/// `trazium push` — every file, or none of them.
+///
+/// Each file is validated locally first: a set of definitions where the third
+/// is broken should not leave two of them pushed and a pipeline to reason
+/// about. Pushing an unchanged file is a no-op the server already handles.
+pub async fn push(client: &Client, paths: &[PathBuf]) -> Result<Vec<String>> {
+    if paths.is_empty() {
+        bail!("nothing to push");
+    }
+
+    let mut sources = Vec::new();
+    for path in paths {
+        let def = read_definition(path)?;
+        let source = std::fs::read_to_string(path)?;
+        sources.push((path.clone(), def, source));
+    }
+
+    let mut lines = Vec::new();
+    for (path, def, source) in sources {
+        let stored = client.push(&source).await?;
+        let hash = stored["defHash"].as_str().unwrap_or_default();
+
+        /* The server hashes what it parsed; the CLI hashed the same file
+        before sending it. They must agree, and if they ever do not, the
+        customer hears it here rather than discovering two versions of one
+        definition in their history. */
+        let local = def.hash().map_err(|e| anyhow!("{e}"))?;
+        if local != hash {
+            bail!(
+                "{}: the server stored {hash}, this build hashes the same file as {local} — \
+                 do not trust either until the versions of the CLI and the api match",
+                path.display()
+            );
+        }
+        lines.push(format!("{hash}  {}  {}", def.name, path.display()));
+    }
+    Ok(lines)
+}
+
+/// `trazium promote` — point an environment at a version.
+///
+/// `what` is a hash or a path: a pipeline that just pushed a file should not
+/// have to scrape the hash out of the previous command's output.
+pub async fn promote(client: &Client, workflow: &str, env: &str, what: &str) -> Result<String> {
+    let def_hash = if is_hash(what) {
+        what.to_string()
+    } else {
+        read_definition(Path::new(what))?
+            .hash()
+            .map_err(|e| anyhow!("{e}"))?
+    };
+
+    let moved = client.promote(workflow, env, &def_hash).await?;
+    let from = moved["previousHash"]
+        .as_str()
+        .map(short)
+        .unwrap_or_else(|| "nothing".into());
+
+    Ok(format!(
+        "{workflow} @ {env}: {from} -> {}",
+        short(moved["hash"].as_str().unwrap_or(&def_hash))
+    ))
+}
+
+/// `trazium verify` — the gate. Returns the report's own exit code, so a
+/// pipeline needs no parser: 0 is intact, 1 is not.
+pub async fn verify(client: &Client, run: &str) -> Result<(i32, Vec<String>)> {
+    let report = client.verify(run).await?;
+    let exit = report["exitCode"].as_i64().unwrap_or(1) as i32;
+
+    let mut lines = vec![format!(
+        "run {run}  chain head {}",
+        short(report["chainHead"].as_str().unwrap_or_default())
+    )];
+    for check in report["checks"].as_array().unwrap_or(&Vec::new()) {
+        lines.push(format!(
+            "  {}  {:<16} {}",
+            if check["verdict"] == "pass" {
+                "ok  "
+            } else {
+                "FAIL"
+            },
+            check["name"].as_str().unwrap_or_default(),
+            check["detail"].as_str().unwrap_or_default()
+        ));
+    }
+    Ok((exit, lines))
+}
+
+fn read_definition(path: &Path) -> Result<Definition> {
+    let source =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    Definition::parse(&source).map_err(|e| anyhow!("{e}"))
+}
+
+fn is_hash(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn short(hash: &str) -> String {
+    hash.chars().take(12).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hash_is_told_from_a_path() {
+        assert!(is_hash(&"a".repeat(64)));
+        assert!(!is_hash(&"a".repeat(63)));
+        assert!(!is_hash("workflows/screening.yaml"));
+        // A file could be named 64 hex characters, and then it is a hash. That
+        // is a trade for not needing a flag on the common case.
+        assert!(is_hash(&"0123456789abcdef".repeat(4)));
+    }
+
+    #[test]
+    fn the_environment_outranks_the_file() {
+        let dir = std::env::temp_dir().join(format!("trazium-cli-{}", std::process::id()));
+        unsafe {
+            std::env::set_var("TRAZIUM_HOME", &dir);
+            std::env::remove_var("TRAZIUM_TOKEN");
+            std::env::remove_var("TRAZIUM_API");
+        }
+
+        Config {
+            api: "https://file.example".into(),
+            token: "from-file".into(),
+        }
+        .save()
+        .expect("save");
+
+        let loaded = Config::load().expect("load");
+        assert_eq!(loaded.token, "from-file");
+        assert_eq!(loaded.api, "https://file.example");
+
+        unsafe {
+            std::env::set_var("TRAZIUM_TOKEN", "from-env");
+        }
+        assert_eq!(
+            Config::load().expect("load").token,
+            "from-env",
+            "a pipeline's secret store beats a file on a shared disk"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("config.json"))
+                .expect("stat")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "the token file is not world-readable");
+        }
+
+        unsafe {
+            std::env::remove_var("TRAZIUM_TOKEN");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

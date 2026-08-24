@@ -4,3 +4,25 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+trazium-core = { path = "../core" }
+clap.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lib]
+name = "trazium_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "trazium"
+path = "src/main.rs"
+
+[dev-dependencies]
+axum.workspace = true
+trazium-core = { path = "../core" }
+api = { path = "../api" }
+sqlx.workspace = true
+uuid.workspace = true

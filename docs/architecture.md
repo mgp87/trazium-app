@@ -12,6 +12,8 @@ These are the decisions that are not retrofittable (`CORE` in the backlog). Ever
 4. **Secrets never materialise outside the executing node.** Resolved in memory immediately before the node runs; the log records the reference `{{secrets.x}}`, never the value.
 5. **One write path.** The UI calls the same `/v1` endpoints as the CLI. No privileged internal route.
 
+The CLI (`crates/cli`, binary `trazium`) is the launch interface: `login`, `validate`, `push`, `promote`, `verify`. `validate` runs the server's own parser and rules against files on disk with no network and no token — the pre-push hook — and `verify` exits with the report's own code, so a pipeline gates on the chain without parsing anything. Config lives in `~/.trazium/config.json` (mode 600); `TRAZIUM_TOKEN` and `TRAZIUM_API` override it, so CI never writes a credential to disk.
+
 ## Component map
 
 ```

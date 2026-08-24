@@ -29,7 +29,7 @@ use trazium_core::{
 use uuid::Uuid;
 
 use crate::{
-    auth::{Auth, Scope},
+    auth::{Principal, Scope},
     db,
     error::{ApiError, ApiResult},
 };
@@ -206,14 +206,14 @@ pub struct EventPage {
 /// end, so a cursor cannot skip or repeat a row the way an offset can.
 pub async fn list(
     State(pool): State<PgPool>,
-    auth: Auth,
+    auth: Principal,
     Path(run_id): Path<Uuid>,
     Query(page): Query<Page>,
 ) -> ApiResult<Json<EventPage>> {
     auth.require(Scope::Read)?;
     let limit = page.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let events = fetch(&mut tx, run_id, page.after, limit).await?;
     tx.commit().await?;
 

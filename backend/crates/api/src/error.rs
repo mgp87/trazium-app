@@ -25,6 +25,17 @@ pub enum ApiError {
     #[error("not found")]
     NotFound,
 
+    /// An API key reached an endpoint that only a person may use. Named
+    /// separately from a scope refusal because the answer is not "get a better
+    /// key" — it is "a key cannot do this at all".
+    #[error("this endpoint is for signed-in people; an API key cannot use it")]
+    KeyPlane,
+
+    /// A verified session that names no organisation. WorkOS can issue one
+    /// before the person has picked which organisation they are acting in.
+    #[error("this session is not scoped to an organisation")]
+    NoOrganisation,
+
     #[error("{0}")]
     BadRequest(String),
 
@@ -55,6 +66,8 @@ impl ApiError {
                 format!("this token needs the `{scope}` scope"),
             ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
+            Self::KeyPlane => (StatusCode::FORBIDDEN, "wrong_credential", self.to_string()),
+            Self::NoOrganisation => (StatusCode::FORBIDDEN, "no_organisation", self.to_string()),
             Self::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,

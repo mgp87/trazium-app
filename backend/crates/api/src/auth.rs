@@ -56,21 +56,60 @@ impl Scope {
     }
 }
 
-/// What the presented token turned out to be. Handlers take this by extractor,
-/// so a route that forgets to ask for it simply has no tenant to query with —
-/// and RLS gives it nothing.
+/// Who is making this request, and by which of the two doors.
+///
+/// A person signs in with WorkOS and acts with the role their organisation gave
+/// them. A machine presents an API key and acts with the scopes that key was
+/// minted with. The planes never mix: a key carries no user identity, and a
+/// session is never replayed as a key, so the actor in the log is always either
+/// a named person or a named key.
 #[derive(Debug, Clone)]
-pub struct Auth {
-    pub token_id: Uuid,
-    pub org_id: Uuid,
-    pub scopes: Vec<Scope>,
+pub enum Principal {
+    /// A signed-in person.
+    User {
+        user_id: Uuid,
+        org_id: Uuid,
+        role: String,
+    },
+    /// A key, in a pipeline.
+    Key {
+        token_id: Uuid,
+        org_id: Uuid,
+        scopes: Vec<Scope>,
+    },
 }
 
-impl Auth {
-    /// `admin` is the only scope that implies the others: it is the one a
-    /// person holds, the rest are what a pipeline holds.
+impl Principal {
+    pub fn org_id(&self) -> Uuid {
+        match self {
+            Self::User { org_id, .. } | Self::Key { org_id, .. } => *org_id,
+        }
+    }
+
+    /// How the log names whoever did this.
+    pub fn actor(&self) -> String {
+        match self {
+            Self::User { user_id, .. } => format!("user:{user_id}"),
+            Self::Key { token_id, .. } => format!("token:{token_id}"),
+        }
+    }
+
+    pub fn user_id(&self) -> Option<Uuid> {
+        match self {
+            Self::User { user_id, .. } => Some(*user_id),
+            Self::Key { .. } => None,
+        }
+    }
+
+    /// For a key, the scopes it was minted with — `admin` implying the rest,
+    /// since it is the one a person delegates rather than a pipeline needs. For
+    /// a person, what their role allows.
     pub fn require(&self, scope: Scope) -> ApiResult<()> {
-        if self.scopes.contains(&scope) || self.scopes.contains(&Scope::Admin) {
+        let allowed = match self {
+            Self::Key { scopes, .. } => scopes.contains(&scope) || scopes.contains(&Scope::Admin),
+            Self::User { role, .. } => crate::workos::role_allows(role, scope),
+        };
+        if allowed {
             return Ok(());
         }
         Err(ApiError::Forbidden {
@@ -79,11 +118,39 @@ impl Auth {
     }
 }
 
+/// A person, and only a person.
+///
+/// Endpoints that take this are refused to API keys outright, whatever scopes
+/// the key holds — key management above all. A leaked CI token that could mint
+/// an admin key is not a leaked token, it is a compromised organisation.
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub user_id: Uuid,
+    pub org_id: Uuid,
+    pub role: String,
+}
+
+impl Session {
+    pub fn require(&self, scope: Scope) -> ApiResult<()> {
+        if crate::workos::role_allows(&self.role, scope) {
+            return Ok(());
+        }
+        Err(ApiError::Forbidden {
+            scope: scope.as_str(),
+        })
+    }
+
+    pub fn actor(&self) -> String {
+        format!("user:{}", self.user_id)
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
     pub limits: Arc<RateLimiter>,
     pub payloads: Arc<trazium_core::payload::PayloadStore>,
+    pub workos: crate::workos::Workos,
 }
 
 impl FromRef<AppState> for PgPool {
@@ -98,26 +165,94 @@ impl FromRef<AppState> for Arc<trazium_core::payload::PayloadStore> {
     }
 }
 
-impl FromRequestParts<AppState> for Auth {
+fn bearer(parts: &Parts) -> ApiResult<&str> {
+    parts
+        .headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .ok_or(ApiError::Unauthenticated)
+}
+
+impl FromRequestParts<AppState> for Principal {
     type Rejection = ApiError;
 
     async fn from_request_parts(
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let presented = parts
-            .headers
-            .get(axum::http::header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .ok_or(ApiError::Unauthenticated)?;
+        let presented = bearer(parts)?;
 
-        let auth = authenticate(&state.pool, presented).await?;
-        state.limits.check(auth.token_id)?;
-        Ok(auth)
+        /* The prefix decides which plane, and there is no falling back to the
+        other one. A request's identity must not depend on which attempt
+        happened to succeed. */
+        if crate::workos::looks_like_api_key(presented) {
+            let key = authenticate(&state.pool, presented).await?;
+            let Principal::Key { token_id, .. } = &key else {
+                unreachable!("authenticate returns a key")
+            };
+            state.limits.check(*token_id)?;
+            return Ok(key);
+        }
+
+        let session = authenticate_session(state, presented).await?;
+        // Sessions are rate limited per user, on the same coarse window.
+        state.limits.check(session.user_id)?;
+        Ok(Principal::User {
+            user_id: session.user_id,
+            org_id: session.org_id,
+            role: session.role,
+        })
     }
+}
+
+impl FromRequestParts<AppState> for Session {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let presented = bearer(parts)?;
+        if crate::workos::looks_like_api_key(presented) {
+            /* Deliberately explicit. This is the one refusal a customer will
+            hit and wonder about, and "your key is fine, it just cannot do
+            this" saves them an hour of thinking it is broken. */
+            return Err(ApiError::KeyPlane);
+        }
+        let session = authenticate_session(state, presented).await?;
+        state.limits.check(session.user_id)?;
+        Ok(session)
+    }
+}
+
+async fn authenticate_session(state: &AppState, presented: &str) -> ApiResult<Session> {
+    if !state.workos.configured() {
+        return Err(ApiError::Unauthenticated);
+    }
+    let claims = state.workos.verify(presented).await?;
+    let org = claims.org_id.clone().ok_or(ApiError::NoOrganisation)?;
+
+    let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT out_user_id, out_org_id, out_role::text
+         FROM app_principal_from_workos($1, $2, $3, $4, $5)",
+    )
+    .bind(&claims.sub)
+    .bind(&org)
+    .bind(claims.email())
+    .bind(claims.name())
+    .bind(claims.role.clone().unwrap_or_default())
+    .fetch_optional(&state.pool)
+    .await?;
+
+    let (user_id, org_id, role) = row.ok_or(ApiError::Unauthenticated)?;
+    Ok(Session {
+        user_id,
+        org_id,
+        role,
+    })
 }
 
 /// `trz_api_9f3a_<secret>` → `trz_api_9f3a`.
@@ -129,7 +264,7 @@ fn prefix_of(token: &str) -> Option<&str> {
     Some(&token[..at - 1])
 }
 
-pub async fn authenticate(pool: &PgPool, presented: &str) -> ApiResult<Auth> {
+pub async fn authenticate(pool: &PgPool, presented: &str) -> ApiResult<Principal> {
     let prefix = prefix_of(presented).ok_or(ApiError::Unauthenticated)?;
 
     let candidates: Vec<(Uuid, Uuid, String, Vec<Scope>)> =
@@ -155,7 +290,7 @@ pub async fn authenticate(pool: &PgPool, presented: &str) -> ApiResult<Auth> {
                 .execute(pool)
                 .await;
 
-            return Ok(Auth {
+            return Ok(Principal::Key {
                 token_id,
                 org_id,
                 scopes,
@@ -279,22 +414,46 @@ mod tests {
         assert_ne!(mint("api").secret, mint("api").secret, "two mints differ");
     }
 
-    #[test]
-    fn admin_implies_every_other_scope() {
-        let admin = Auth {
+    fn key(scopes: Vec<Scope>) -> Principal {
+        Principal::Key {
             token_id: Uuid::nil(),
             org_id: Uuid::nil(),
-            scopes: vec![Scope::Admin],
-        };
-        assert!(admin.require(Scope::Deploy).is_ok());
+            scopes,
+        }
+    }
 
-        let reader = Auth {
-            scopes: vec![Scope::Read],
-            ..admin.clone()
-        };
+    #[test]
+    fn a_key_carries_its_scopes_and_admin_implies_the_rest() {
+        assert!(key(vec![Scope::Admin]).require(Scope::Deploy).is_ok());
+
+        let reader = key(vec![Scope::Read]);
         assert!(reader.require(Scope::Read).is_ok());
         assert!(reader.require(Scope::Write).is_err());
         assert!(reader.require(Scope::Admin).is_err());
+    }
+
+    #[test]
+    fn a_person_carries_a_role_and_a_key_carries_no_person() {
+        let person = Principal::User {
+            user_id: Uuid::from_u128(7),
+            org_id: Uuid::nil(),
+            role: "developer".into(),
+        };
+        assert!(person.require(Scope::Write).is_ok());
+        assert!(
+            person.require(Scope::Admin).is_err(),
+            "a developer does not mint keys"
+        );
+        assert_eq!(person.actor(), format!("user:{}", Uuid::from_u128(7)));
+        assert_eq!(person.user_id(), Some(Uuid::from_u128(7)));
+
+        let machine = key(vec![Scope::Admin]);
+        assert_eq!(
+            machine.user_id(),
+            None,
+            "a key is never a person, whatever it may do"
+        );
+        assert!(machine.actor().starts_with("token:"));
     }
 
     #[test]

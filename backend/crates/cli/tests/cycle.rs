@@ -91,6 +91,7 @@ async fn the_whole_cycle_without_touching_the_ui() {
     let state = AppState {
         pool: api::db::connect(&app_url),
         limits: Arc::new(RateLimiter::per_minute(10_000)),
+        workos: api::workos::Workos::from_env(),
         payloads: Arc::new(trazium_core::payload::PayloadStore::Fs(
             trazium_core::payload::FsStore::new(std::env::temp_dir().join("trazium-cli-payloads")),
         )),

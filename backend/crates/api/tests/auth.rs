@@ -1,14 +1,16 @@
-//! What `/v1` promises about tokens, checked against a real Postgres and the
-//! real router — no mocked pool, no handler called directly.
+//! The key plane: a machine, authenticated by an API key.
+//!
+//! Checked against a real Postgres and the real router — no mocked pool, no
+//! handler called directly. The session plane, and the wall between the two,
+//! live in `session.rs`.
 //!
 //! The promises:
-//!   1. no token, or a wrong one, is 401 with the uniform error body;
-//!   2. scopes are enforced per action — a `read` token cannot write;
+//!   1. no key, or a wrong one, is 401 with the uniform error body;
+//!   2. scopes are enforced per action — a `read` key cannot write;
 //!   3. revocation is immediate: the next request is already refused;
-//!   4. a token reads its own organisation and nothing else;
-//!   5. the rate limit refuses rather than queues.
-//!
-//! Skipped when TEST_DATABASE_URL is unset, like the schema tests.
+//!   4. a key reads its own organisation and nothing else;
+//!   5. a key cannot manage keys, whatever it holds;
+//!   6. the rate limit refuses rather than queues.
 
 use std::sync::Arc;
 
@@ -24,8 +26,10 @@ use tower::ServiceExt;
 
 const TEST_DB: &str = "trazium_auth_test";
 
+const DEMO: &str = "version: 1\nname: demo\nnodes:\n  - id: a\n    type: trigger.manual\n";
+
 #[tokio::test]
-async fn tokens_authenticate_scope_and_revoke() {
+async fn keys_authenticate_carry_scopes_and_stop_when_revoked() {
     let Ok(admin_url) = std::env::var("TEST_DATABASE_URL") else {
         eprintln!("TEST_DATABASE_URL unset — skipping the database tests");
         return;
@@ -49,7 +53,6 @@ async fn tokens_authenticate_scope_and_revoke() {
         .await
         .expect("create");
     admin.close().await;
-
     api::db::migrate(&owner_url).await.expect("migrations");
 
     // ------------------------------------------------------------- seeding
@@ -57,10 +60,9 @@ async fn tokens_authenticate_scope_and_revoke() {
     let org_a = seed_org(&owner, "Tenant A", "auth-a").await;
     let org_b = seed_org(&owner, "Tenant B", "auth-b").await;
 
-    let reader = seed_token(&owner, &org_a, "reader", &["read"]).await;
-    let operator = seed_token(&owner, &org_a, "operator", &["admin"]).await;
-    let stranger = seed_token(&owner, &org_b, "stranger", &["read"]).await;
-    owner.close().await;
+    let reader = seed_key(&owner, &org_a, "reader", &["read"]).await;
+    let writer = seed_key(&owner, &org_a, "writer", &["read", "write"]).await;
+    let stranger = seed_key(&owner, &org_b, "stranger", &["read"]).await;
 
     let app = router(&app_url, 600);
 
@@ -69,7 +71,7 @@ async fn tokens_authenticate_scope_and_revoke() {
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
-        "no token is not anonymous access"
+        "no credential is not anonymous access"
     );
     assert_eq!(body["code"], "unauthenticated", "the error body is uniform");
 
@@ -77,11 +79,11 @@ async fn tokens_authenticate_scope_and_revoke() {
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
-        "an invented token is refused"
+        "an invented key is refused"
     );
 
-    // A real prefix with the wrong secret must not authenticate either: the
-    // prefix is an index, not a credential.
+    /* A real prefix with the wrong secret must not authenticate either: the
+    prefix is an index, not a credential. */
     let forged = format!(
         "{}_deadbeef",
         reader.split('_').take(3).collect::<Vec<_>>().join("_")
@@ -96,138 +98,76 @@ async fn tokens_authenticate_scope_and_revoke() {
     let (status, body) = call(&app, "GET", "/v1/me", Some(&reader), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["org"]["slug"], "auth-a");
-    assert_eq!(body["token"]["scopes"][0], "read");
+    assert_eq!(body["principal"]["kind"], "key");
+    assert_eq!(body["principal"]["scopes"][0], "read");
+    assert!(
+        body["principal"]["role"].is_null(),
+        "a key holds scopes, never a role"
+    );
 
     // -------------------------------------------------------- 2. scopes
-    let new_token = serde_json::json!({ "name": "minted", "scopes": ["read"] });
-    let (status, body) = call(&app, "POST", "/v1/tokens", Some(&reader), Some(&new_token)).await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "a read token cannot mint tokens"
-    );
+    let (status, body) = call(&app, "POST", "/v1/definitions", Some(&reader), Some(DEMO)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "a read key cannot write");
     assert_eq!(body["code"], "forbidden");
     assert!(
         body["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("admin"),
+            .contains("write"),
         "the error names the scope that was missing: {body}"
     );
 
-    let (status, body) = call(
-        &app,
-        "POST",
-        "/v1/tokens",
-        Some(&operator),
-        Some(&new_token),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "an admin token can: {body}");
-    let minted = body["secret"]
-        .as_str()
-        .expect("the secret is returned once")
-        .to_string();
-    let minted_id = body["token"]["id"].as_str().expect("id").to_string();
-    assert!(minted.starts_with(&format!("{}_", body["token"]["prefix"].as_str().unwrap())));
-
-    let (status, body) = call(&app, "GET", "/v1/me", Some(&minted), None).await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "the minted secret works immediately"
-    );
-    assert_eq!(body["org"]["slug"], "auth-a");
-
-    // The secret is returned by the call that creates it and never again.
-    let (status, body) = call(&app, "GET", "/v1/tokens", Some(&reader), None).await;
-    assert_eq!(status, StatusCode::OK);
-    let listed = body.as_array().expect("a list of tokens");
-    assert!(
-        listed
-            .iter()
-            .all(|t| t.get("secret").is_none() && t.get("tokenHash").is_none()),
-        "listing must never carry the secret or its hash: {body}"
-    );
+    let (status, body) = call(&app, "POST", "/v1/definitions", Some(&writer), Some(DEMO)).await;
+    assert_eq!(status, StatusCode::CREATED, "a write key can: {body}");
 
     // ---------------------------------------------------- 3. revocation
-    let (status, _) = call(
-        &app,
-        "DELETE",
-        &format!("/v1/tokens/{minted_id}"),
-        Some(&reader),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "revoking is an admin action");
+    /* Revoked the way the product revokes it — by writing `revoked_at`, which
+    is what the session-plane handler does. What is checked here is that the
+    *next request* is refused, not who pressed the button. */
+    sqlx::query("UPDATE api_tokens SET revoked_at = now() WHERE name = 'writer'")
+        .execute(&owner)
+        .await
+        .expect("revoke");
 
-    let (status, _) = call(
-        &app,
-        "DELETE",
-        &format!("/v1/tokens/{minted_id}"),
-        Some(&operator),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-
-    let (status, body) = call(&app, "GET", "/v1/me", Some(&minted), None).await;
+    let (status, body) = call(&app, "GET", "/v1/me", Some(&writer), None).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
-        "a revoked token stops working on the very next request: {body}"
+        "a revoked key stops working on the very next request: {body}"
     );
-
-    // Revoking it twice is a 404, not a silent success.
-    let (status, _) = call(
-        &app,
-        "DELETE",
-        &format!("/v1/tokens/{minted_id}"),
-        Some(&operator),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 
     // -------------------------------------------------- 4. one tenant only
-    let (_, mine) = call(&app, "GET", "/v1/tokens", Some(&reader), None).await;
-    let names: Vec<&str> = mine
-        .as_array()
-        .expect("list")
-        .iter()
-        .map(|t| t["name"].as_str().unwrap_or_default())
-        .collect();
-    assert!(names.contains(&"reader") && names.contains(&"operator"));
-    assert!(
-        !names.contains(&"stranger"),
-        "tenant A must not see tenant B's tokens"
+    let (status, body) = call(&app, "GET", "/v1/definitions", Some(&stranger), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body.as_array().map(|a| a.len()),
+        Some(0),
+        "tenant B sees nothing tenant A pushed"
     );
+
+    let (status, body) = call(&app, "GET", "/v1/definitions", Some(&reader), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().map(|a| a.len()), Some(1));
 
     let (status, body) = call(&app, "GET", "/v1/me", Some(&stranger), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body["org"]["slug"], "auth-b",
-        "each token answers for its own org"
+        "each key answers for its own org"
     );
 
-    // Tenant B cannot revoke tenant A's token: RLS makes it indistinguishable
-    // from a token that never existed.
-    let a_token_id = mine.as_array().unwrap()[0]["id"].as_str().unwrap();
-    let (status, _) = call(
-        &app,
-        "DELETE",
-        &format!("/v1/tokens/{a_token_id}"),
-        Some(&stranger),
-        None,
-    )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::FORBIDDEN,
-        "read scope first, and then it would 404"
-    );
+    // ------------------------------------------- 5. keys cannot manage keys
+    /* Even an `admin` key. The message says the credential is the wrong kind
+    rather than the scope being wrong, because "get a better key" is not the
+    fix — no key can do this. */
+    let root = seed_key(&owner, &org_a, "root", &["admin"]).await;
+    for (method, uri) in [("GET", "/v1/tokens"), ("POST", "/v1/tokens")] {
+        let (status, body) = call(&app, method, uri, Some(&root), Some("{}")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {body}");
+        assert_eq!(body["code"], "wrong_credential", "{body}");
+    }
 
-    // ----------------------------------------------------- 5. rate limit
+    // ----------------------------------------------------- 6. rate limit
     let tight = router(&app_url, 1);
     let (status, _) = call(&tight, "GET", "/v1/me", Some(&reader), None).await;
     assert_eq!(status, StatusCode::OK);
@@ -235,10 +175,12 @@ async fn tokens_authenticate_scope_and_revoke() {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(body["code"], "rate_limited");
 
-    // Health is not behind the limiter, or a saturated tenant would take the
-    // container's health check down with it.
+    /* Health is not behind the limiter, or a saturated tenant would take the
+    container's health check down with it. */
     let (status, _) = call(&tight, "GET", "/v1/health", None, None).await;
     assert_eq!(status, StatusCode::OK);
+
+    owner.close().await;
 }
 
 fn router(app_url: &str, per_minute: u32) -> Router {
@@ -248,17 +190,18 @@ fn router(app_url: &str, per_minute: u32) -> Router {
         payloads: Arc::new(trazium_core::payload::PayloadStore::Fs(
             trazium_core::payload::FsStore::new(std::env::temp_dir().join("trazium-auth-test")),
         )),
+        workos: api::workos::Workos::from_env(),
     })
 }
 
-/// One request through the real router. Returns the status and the body
-/// parsed as JSON (`Value::Null` when the body is not JSON).
+/// One request through the real router. Returns the status and the body parsed
+/// as JSON (`Value::Null` when the body is not JSON).
 async fn call(
     app: &Router,
     method: &str,
     uri: &str,
     token: Option<&str>,
-    body: Option<&Value>,
+    body: Option<&str>,
 ) -> (StatusCode, Value) {
     let mut req = Request::builder().method(method).uri(uri);
     if let Some(token) = token {
@@ -266,7 +209,7 @@ async fn call(
     }
     let req = match body {
         Some(b) => req
-            .header("content-type", "application/json")
+            .header("content-type", "application/yaml")
             .body(Body::from(b.to_string())),
         None => req.body(Body::empty()),
     }
@@ -292,8 +235,8 @@ async fn seed_org(owner: &PgPool, name: &str, slug: &str) -> String {
         .expect("insert org")
 }
 
-/// Mints a real token the same way the API does and returns the secret.
-async fn seed_token(owner: &PgPool, org: &str, name: &str, scopes: &[&str]) -> String {
+/// Mints a real key the same way the API does and returns the secret.
+async fn seed_key(owner: &PgPool, org: &str, name: &str, scopes: &[&str]) -> String {
     let minted = mint("api");
     sqlx::query(
         "INSERT INTO api_tokens (org_id, name, prefix, token_hash, scopes, created_by)

@@ -22,7 +22,7 @@ use axum::{
 use trazium_core::payload::PayloadStore;
 
 use crate::{
-    auth::{Auth, Scope},
+    auth::{Principal, Scope},
     error::{ApiError, ApiResult},
 };
 
@@ -33,7 +33,7 @@ const SIGNED_URL_TTL: Duration = Duration::from_secs(300);
 
 pub async fn get(
     State(store): State<Arc<PayloadStore>>,
-    auth: Auth,
+    auth: Principal,
     Path(hash): Path<String>,
 ) -> ApiResult<Response> {
     auth.require(Scope::Read)?;

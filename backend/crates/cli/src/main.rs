@@ -87,18 +87,28 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         }
         Command::Whoami => {
             let who = Client::new(Config::load()?).me().await?;
+            // A key holds scopes, a person holds a role. Saying which is which
+            // is half the answer to "why can I not do this?".
+            let can = match who["principal"]["kind"].as_str() {
+                Some("user") => {
+                    format!("role: {}", who["principal"]["role"].as_str().unwrap_or("?"))
+                }
+                _ => format!(
+                    "scopes: {}",
+                    who["principal"]["scopes"]
+                        .as_array()
+                        .map(|s| s
+                            .iter()
+                            .filter_map(|v| v.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "))
+                        .unwrap_or_default()
+                ),
+            };
             println!(
-                "{} ({}) — scopes: {}",
+                "{} ({}) — {can}",
                 who["org"]["name"].as_str().unwrap_or("?"),
                 who["org"]["slug"].as_str().unwrap_or("?"),
-                who["token"]["scopes"]
-                    .as_array()
-                    .map(|s| s
-                        .iter()
-                        .filter_map(|v| v.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", "))
-                    .unwrap_or_default()
             );
         }
         Command::Validate { paths } => {

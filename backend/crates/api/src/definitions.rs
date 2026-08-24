@@ -22,7 +22,7 @@ use sqlx::{PgPool, Row};
 use trazium_core::def::{DefError, Definition};
 
 use crate::{
-    auth::{Auth, Scope},
+    auth::{Principal, Scope},
     db,
     error::{ApiError, ApiResult},
 };
@@ -53,7 +53,7 @@ impl From<DefError> for ApiError {
 /// an error, it is the normal state of a pipeline that runs on every commit.
 pub async fn create(
     State(pool): State<PgPool>,
-    auth: Auth,
+    auth: Principal,
     headers: HeaderMap,
     body: String,
 ) -> ApiResult<impl IntoResponse> {
@@ -72,16 +72,16 @@ pub async fn create(
     let content: serde_json::Value =
         serde_json::from_str(&def.canonical()?).expect("canonical JSON parses");
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let inserted = sqlx::query(
         "INSERT INTO definitions (org_id, def_hash, kind, content, created_by)
          VALUES ($1, $2, 'workflow', $3, $4)
          ON CONFLICT (org_id, def_hash) DO NOTHING",
     )
-    .bind(auth.org_id)
+    .bind(auth.org_id())
     .bind(&def_hash)
     .bind(&content)
-    .bind(format!("token:{}", auth.token_id))
+    .bind(auth.actor())
     .execute(&mut *tx)
     .await?
     .rows_affected()
@@ -114,11 +114,11 @@ pub struct DefinitionSummary {
 /// them, and a page of it should not carry a megabyte of workflow bodies.
 pub async fn list(
     State(pool): State<PgPool>,
-    auth: Auth,
+    auth: Principal,
 ) -> ApiResult<Json<Vec<DefinitionSummary>>> {
     auth.require(Scope::Read)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let rows = sqlx::query(
         "SELECT def_hash, kind::text AS kind, content ->> 'name' AS name,
                 created_by, created_at
@@ -144,12 +144,12 @@ pub async fn list(
 /// `GET /v1/definitions/{hash}`
 pub async fn get(
     State(pool): State<PgPool>,
-    auth: Auth,
+    auth: Principal,
     Path(def_hash): Path<String>,
 ) -> ApiResult<Json<StoredDefinition>> {
     auth.require(Scope::Read)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let found = load(&mut tx, &def_hash).await?;
     tx.commit().await?;
 

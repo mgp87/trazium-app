@@ -127,6 +127,10 @@ services:
       # which is what a production deploy that migrates in its own step does.
       MIGRATE_DATABASE_URL: postgres://trazium:trazium@db:5432/trazium
       CACHE_URL: redis://cache:6379
+      # The session plane. Without it the api still serves API keys and refuses
+      # every session token — which is the right way to fail when a deployment
+      # has not been told who signs its users in.
+      WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:-}
       # Set together, these four select the S3 backend; drop them and the api
       # falls back to PAYLOAD_STORE_DIR on disk, which is what self-hosted and
       # air-gapped installations run.

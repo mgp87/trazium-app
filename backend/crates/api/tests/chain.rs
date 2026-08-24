@@ -364,6 +364,7 @@ fn router(app_url: &str, payloads: Arc<PayloadStore>) -> Router {
         pool: api::db::connect(app_url),
         limits: Arc::new(RateLimiter::per_minute(10_000)),
         payloads,
+        workos: api::workos::Workos::from_env(),
     })
 }
 

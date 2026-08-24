@@ -60,15 +60,21 @@ impl Snapshot {
                 snap.org = me["org"]["name"].as_str().unwrap_or("?").into();
                 snap.slug = me["org"]["slug"].as_str().unwrap_or("?").into();
                 snap.plan = me["org"]["plan"].as_str().unwrap_or("").into();
-                snap.scopes = me["token"]["scopes"]
-                    .as_array()
-                    .map(|s| {
-                        s.iter()
-                            .filter_map(|v| v.as_str())
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    })
-                    .unwrap_or_default();
+                // Whichever door this credential came through, say so.
+                snap.scopes = match me["principal"]["kind"].as_str() {
+                    Some("user") => {
+                        format!("role: {}", me["principal"]["role"].as_str().unwrap_or("?"))
+                    }
+                    _ => me["principal"]["scopes"]
+                        .as_array()
+                        .map(|s| {
+                            s.iter()
+                                .filter_map(|v| v.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        })
+                        .unwrap_or_default(),
+                };
             }
             Err(e) => snap.error = Some(e.to_string()),
         }
@@ -222,7 +228,7 @@ fn header(frame: &mut Frame, area: Rect, snap: &Snapshot) {
     ];
     if !snap.scopes.is_empty() {
         spans.push(Span::styled(
-            format!("   scopes: {}", snap.scopes),
+            format!("   {}", snap.scopes),
             Style::default().fg(FAINT),
         ));
     }

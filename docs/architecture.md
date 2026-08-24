@@ -58,6 +58,8 @@ The CLI (`crates/cli`, binary `trazium`) is the launch interface: `login`, `vali
 | `secrets` | Generic workspace secrets | Same envelope scheme. Write-only API: reads return metadata, never the value |
 | `tenant_limits` | Concurrency, retention, per-run caps | Fed by entitlements from billing |
 
+**Two auth planes, and they do not meet.** A person signs in with WorkOS; the api verifies the AuthKit access token against WorkOS's published keys, provisions the organisation, user and membership on first sight, and acts with the role the membership holds. A machine presents an API key and acts with the scopes that key was minted with. The `trz_` prefix decides which plane a credential belongs to and there is no fallback between them — a request's identity must never depend on which attempt happened to succeed. Key management (`/v1/tokens`) is session-only: no API key can mint or revoke an API key, whatever scopes it holds, because a leaked CI token that could mint an admin key is not a leaked token but a compromised organisation. Both planes land on the same `app.tenant_id`, so RLS is unchanged.
+
 All data tables carry `tenant_id` with RLS `tenant_id = current_setting('app.tenant_id')`. The API middleware issues `SET LOCAL` per request; the CLI and webhooks go through the same middleware.
 
 ## The chain

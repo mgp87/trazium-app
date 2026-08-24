@@ -18,6 +18,7 @@ pub mod payloads;
 pub mod refs;
 pub mod tokens;
 pub mod verify;
+pub mod workos;
 
 use axum::{
     Router,

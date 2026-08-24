@@ -7,8 +7,11 @@
 //! because `app_token_by_prefix` filters on it, the next request with that
 //! token is already a 401.
 //!
-//! Every write here is scoped `admin`. A `deploy` token that could mint itself
-//! an `admin` token would make scopes decorative.
+//! Every endpoint here is on the session plane: a person, signed in with
+//! WorkOS, whose role allows it. An API key cannot reach any of them, whatever
+//! scopes it holds — not to mint, not to list, not to revoke. A key that could
+//! mint an admin key is not a leaked key, it is a compromised organisation, and
+//! scopes would be decorative.
 
 use axum::{Json, extract::Path, extract::State};
 use chrono::{DateTime, Duration, Utc};
@@ -17,7 +20,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    auth::{Auth, Scope, mint},
+    auth::{Principal, Scope, Session, mint},
     db,
     error::{ApiError, ApiResult},
 };
@@ -38,10 +41,10 @@ pub struct ApiToken {
 const COLUMNS: &str = "id, name, prefix, scopes, created_by, created_at, last_used_at, expires_at";
 
 /// `GET /v1/tokens` — the live tokens of this organisation, newest first.
-pub async fn list(State(pool): State<PgPool>, auth: Auth) -> ApiResult<Json<Vec<ApiToken>>> {
-    auth.require(Scope::Read)?;
+pub async fn list(State(pool): State<PgPool>, who: Session) -> ApiResult<Json<Vec<ApiToken>>> {
+    who.require(Scope::Read)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &who.org_id.to_string()).await?;
     let tokens = sqlx::query_as::<_, ApiToken>(&format!(
         "SELECT {COLUMNS} FROM api_tokens
          WHERE revoked_at IS NULL ORDER BY created_at DESC"
@@ -79,10 +82,10 @@ pub struct IssuedToken {
 /// `POST /v1/tokens`
 pub async fn create(
     State(pool): State<PgPool>,
-    auth: Auth,
+    who: Session,
     Json(input): Json<NewToken>,
 ) -> ApiResult<Json<IssuedToken>> {
-    auth.require(Scope::Admin)?;
+    who.require(Scope::Admin)?;
 
     let name = input.name.trim();
     if name.is_empty() {
@@ -108,18 +111,18 @@ pub async fn create(
 
     let minted = mint(&input.kind);
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &who.org_id.to_string()).await?;
     let token = sqlx::query_as::<_, ApiToken>(&format!(
         "INSERT INTO api_tokens (org_id, name, prefix, token_hash, scopes, created_by, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING {COLUMNS}"
     ))
-    .bind(auth.org_id)
+    .bind(who.org_id)
     .bind(name)
     .bind(&minted.prefix)
     .bind(&minted.hash)
     .bind(&input.scopes)
-    .bind(format!("token:{}", auth.token_id))
+    .bind(who.actor())
     .bind(expires_at)
     .fetch_one(&mut *tx)
     .await?;
@@ -134,18 +137,18 @@ pub async fn create(
 /// `DELETE /v1/tokens/{id}` — takes effect on the next request that presents it.
 pub async fn revoke(
     State(pool): State<PgPool>,
-    auth: Auth,
+    who: Session,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    auth.require(Scope::Admin)?;
+    who.require(Scope::Admin)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &who.org_id.to_string()).await?;
     let done = sqlx::query(
         "UPDATE api_tokens SET revoked_at = now(), revoked_by = $2
          WHERE id = $1 AND revoked_at IS NULL",
     )
     .bind(id)
-    .bind(format!("token:{}", auth.token_id))
+    .bind(who.actor())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -158,19 +161,41 @@ pub async fn revoke(
     Ok(Json(serde_json::json!({ "revoked": id })))
 }
 
-/// `GET /v1/me` — the smoke test: who am I, and what may I do?
-pub async fn me(State(pool): State<PgPool>, auth: Auth) -> ApiResult<Json<serde_json::Value>> {
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+/// `GET /v1/me` — the smoke test, and the only endpoint both planes answer for.
+///
+/// The `principal` says which door the caller came through, because a UI that
+/// cannot tell a person from a pipeline will eventually show one the other's
+/// affordances.
+pub async fn me(
+    State(pool): State<PgPool>,
+    principal: Principal,
+) -> ApiResult<Json<serde_json::Value>> {
+    let mut tx = db::tenant_tx(&pool, &principal.org_id().to_string()).await?;
     let org: Option<(Uuid, String, String, String)> =
         sqlx::query_as("SELECT id, name, slug, plan FROM orgs WHERE id = $1")
-            .bind(auth.org_id)
+            .bind(principal.org_id())
             .fetch_optional(&mut *tx)
             .await?;
     tx.commit().await?;
 
     let (id, name, slug, plan) = org.ok_or(ApiError::NotFound)?;
+    let who = match &principal {
+        Principal::User { user_id, role, .. } => serde_json::json!({
+            "kind": "user",
+            "id": user_id,
+            "role": role,
+        }),
+        Principal::Key {
+            token_id, scopes, ..
+        } => serde_json::json!({
+            "kind": "key",
+            "id": token_id,
+            "scopes": scopes,
+        }),
+    };
+
     Ok(Json(serde_json::json!({
         "org": { "id": id, "name": name, "slug": slug, "plan": plan },
-        "token": { "id": auth.token_id, "scopes": auth.scopes },
+        "principal": who,
     })))
 }

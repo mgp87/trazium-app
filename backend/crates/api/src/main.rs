@@ -34,6 +34,7 @@ async fn main() {
         pool: db::connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL")),
         limits: Arc::new(RateLimiter::per_minute(per_minute)),
         payloads: Arc::new(api::payloads::from_env()),
+        workos: api::workos::Workos::from_env(),
     };
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");

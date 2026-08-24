@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use crate::{
-    auth::{Auth, Scope},
+    auth::{Principal, Scope},
     db,
     error::{ApiError, ApiResult},
     events::{self, NewEvent},
@@ -57,10 +57,10 @@ fn row_to_ref(r: &sqlx::postgres::PgRow) -> Ref {
 }
 
 /// `GET /v1/refs` — every pointer in the organisation. What is live, everywhere.
-pub async fn list(State(pool): State<PgPool>, auth: Auth) -> ApiResult<Json<Vec<Ref>>> {
+pub async fn list(State(pool): State<PgPool>, auth: Principal) -> ApiResult<Json<Vec<Ref>>> {
     auth.require(Scope::Read)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let rows = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM refs ORDER BY workflow_slug, env_slug"
     ))
@@ -79,12 +79,12 @@ pub async fn list(State(pool): State<PgPool>, auth: Auth) -> ApiResult<Json<Vec<
 /// environment instead.
 pub async fn for_workflow(
     State(pool): State<PgPool>,
-    auth: Auth,
+    auth: Principal,
     Path(slug): Path<String>,
 ) -> ApiResult<Json<Vec<Ref>>> {
     auth.require(Scope::Read)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
 
     let known: i64 = sqlx::query_scalar("SELECT count(*) FROM workflows WHERE slug = $1")
         .bind(&slug)
@@ -124,13 +124,13 @@ pub struct Promotion {
 pub async fn promote(
     State(pool): State<PgPool>,
     State(store): State<Arc<trazium_core::payload::PayloadStore>>,
-    auth: Auth,
+    auth: Principal,
     Path((slug, env)): Path<(String, String)>,
     Json(input): Json<Promotion>,
 ) -> ApiResult<Json<Ref>> {
     auth.require(Scope::Deploy)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
 
     /* Each of these is a different sentence to read at 3am, so they are three
     checks rather than one foreign key violation. */
@@ -190,7 +190,7 @@ pub async fn promote(
         return Ok(Json(row_to_ref(&row)));
     }
 
-    let actor = format!("token:{}", auth.token_id);
+    let actor = auth.actor();
     let row = sqlx::query(&format!(
         "INSERT INTO refs (org_id, workflow_slug, env_slug, def_hash, previous_hash, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6)
@@ -201,7 +201,7 @@ pub async fn promote(
                updated_at = now()
          RETURNING {COLUMNS}"
     ))
-    .bind(auth.org_id)
+    .bind(auth.org_id())
     .bind(&slug)
     .bind(&env)
     .bind(&input.def_hash)
@@ -216,9 +216,9 @@ pub async fn promote(
     events::append(
         &mut tx,
         &store,
-        auth.org_id,
+        auth.org_id(),
         NewEvent {
-            run_id: control_run(auth.org_id),
+            run_id: control_run(auth.org_id()),
             event_type: "ref.updated".into(),
             actor,
             node: Some(format!("{slug}@{env}")),
@@ -250,11 +250,11 @@ pub struct EnvironmentDef {
 
 pub async fn environments(
     State(pool): State<PgPool>,
-    auth: Auth,
+    auth: Principal,
 ) -> ApiResult<Json<Vec<EnvironmentDef>>> {
     auth.require(Scope::Read)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let rows = sqlx::query(
         "SELECT slug, name, rank, kind::text AS kind, mandatory, description
          FROM environments ORDER BY rank",

@@ -30,7 +30,7 @@ use trazium_core::{
 use uuid::Uuid;
 
 use crate::{
-    auth::{Auth, Scope},
+    auth::{Principal, Scope},
     db,
     error::{ApiError, ApiResult},
     events::{StoredEvent, fetch},
@@ -285,13 +285,13 @@ async fn record(tx: &mut PgConnection, org_id: Uuid, report: &VerifyReport) -> A
 pub async fn run(
     State(pool): State<PgPool>,
     State(store): State<Arc<PayloadStore>>,
-    auth: Auth,
+    auth: Principal,
     Path(run_id): Path<Uuid>,
 ) -> ApiResult<Json<VerifyReport>> {
     auth.require(Scope::Read)?;
 
-    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
-    let report = verify(&mut tx, &store, auth.org_id, run_id).await?;
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let report = verify(&mut tx, &store, auth.org_id(), run_id).await?;
     tx.commit().await?;
 
     Ok(Json(report))

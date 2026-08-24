@@ -46,6 +46,17 @@ export function RunDetailScreen({
     events.find((e) => e.recomputedHash) ?? events[events.length - 1] ?? null,
   )
 
+  /* The `run.failed` event's own words. Only limits carry a detail today; a
+     failure from a step keeps its message on the step, where the trace shows
+     it. */
+  const failure = useMemo(() => {
+    const event = events.find((e) => e.type === 'run.failed')
+    const payload = event?.payload as { error?: string; detail?: string; docs?: string } | undefined
+    return payload?.error === 'limit_exceeded' && payload.detail
+      ? { detail: payload.detail, docs: payload.docs }
+      : null
+  }, [events])
+
   const passed = verification.checks.filter((c) => c.verdict === 'pass').length
 
   return (
@@ -58,6 +69,21 @@ export function RunDetailScreen({
         <ArrowLeft className="size-3.5" />
         {m.run_back()}
       </Link>
+
+      {/* Why a run stopped, before anything else on the page. A run that hit a
+          limit is not a bug in the workflow and the difference matters: the
+          event carries the number that was broken, the number allowed, and
+          where to read about changing it. */}
+      {failure ? (
+        <p className="app-data border-l-2 border-copper-deep bg-ink-deep px-4 py-3 mb-6 text-bone">
+          {failure.detail}{' '}
+          {failure.docs ? (
+            <a href={failure.docs} className="text-copper hover:underline">
+              {m.common_learn_more()}
+            </a>
+          ) : null}
+        </p>
+      ) : null}
 
       <PageHeader
         title={run.id}

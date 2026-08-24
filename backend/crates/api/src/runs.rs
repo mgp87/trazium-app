@@ -25,7 +25,7 @@ use sqlx::{PgPool, Row};
 use trazium_core::{def::Definition, payload::PayloadStore};
 use trazium_runtime::{
     EngineError,
-    engine::{self, State as RunState},
+    engine::{self, Limits, State as RunState},
     events::{NewEvent, append},
     queue,
 };
@@ -325,15 +325,27 @@ pub struct Slots {
     pub running: i64,
     pub queued: i64,
     pub concurrency: i32,
+    /// What one run may consume. The same numbers the engine enforces, so a
+    /// customer reading this page and a customer reading a failed run's event
+    /// are told the same thing.
+    pub max_run_minutes: i32,
+    pub max_step_payload_mb: i32,
+    pub max_steps: i32,
 }
 
 pub async fn slots(State(pool): State<PgPool>, auth: Principal) -> ApiResult<Json<Slots>> {
     auth.require(Scope::Read)?;
-    let (running, queued, concurrency) = queue::slots(&pool, auth.org_id()).await?;
+    let org = auth.org_id();
+    let (running, queued, concurrency) = queue::slots(&pool, org).await?;
+    let limits = Limits::load(&pool, org).await?;
+
     Ok(Json(Slots {
         running,
         queued,
         concurrency,
+        max_run_minutes: limits.max_run_minutes,
+        max_step_payload_mb: limits.max_step_payload_mb,
+        max_steps: limits.max_steps,
     }))
 }
 

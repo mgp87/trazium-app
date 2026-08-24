@@ -115,7 +115,9 @@ pub async fn work(pool: PgPool, store: PayloadStore, worker: String) {
         match claim(&pool, &worker).await {
             Ok(Some(Claim { run, def })) => {
                 let (id, org) = (run.id, run.org_id);
-                let input = engine::input_of(&pool, &run).await.unwrap_or(Value::Null);
+                let input = engine::input_of(&pool, &store, &run)
+                    .await
+                    .unwrap_or(Value::Null);
 
                 if let Err(e) = engine::execute(&pool, &store, &run, &def, input).await {
                     /* The run keeps whatever state the engine last wrote. A

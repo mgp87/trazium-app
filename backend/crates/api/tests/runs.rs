@@ -205,15 +205,27 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
         org_id: org,
         actor: "test".into(),
     };
-    let outcome = engine::execute(
-        &pool,
+
+    /* Deliberately over the 32 KiB inline threshold, so every step's payload
+    goes to the payload store and the row keeps only its hash. A resumed run
+    has to read those back from the store — a reader that only looks at the
+    column sees `null` for exactly the payloads big enough to matter, and
+    continues with nothing. */
+    let input = json!({ "decision": "advance", "transcript": "x".repeat(64 * 1024) });
+    engine::start(
+        &mut api::db::tenant_tx(&pool, &org.to_string())
+            .await
+            .expect("tx"),
         &store,
         &run,
-        &interrupted,
-        json!({ "decision": "advance" }),
+        input.clone(),
     )
     .await
-    .expect("the engine reports rather than panics");
+    .expect("recorded");
+
+    let outcome = engine::execute(&pool, &store, &run, &interrupted, input.clone())
+        .await
+        .expect("the engine reports rather than panics");
     assert_eq!(
         outcome,
         State::Failed,
@@ -231,7 +243,7 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
         &store,
         &run,
         &Definition::parse(SCREENING).expect("valid"),
-        json!({ "decision": "advance" }),
+        input,
     )
     .await
     .expect("resumed");

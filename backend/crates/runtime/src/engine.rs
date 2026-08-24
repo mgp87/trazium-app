@@ -20,9 +20,10 @@
 
 use std::collections::BTreeSet;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
-use trazium_core::{def::Definition, payload::PayloadStore};
+use trazium_core::{canon, def::Definition, payload::PayloadStore};
 use uuid::Uuid;
 
 use crate::{
@@ -51,6 +52,89 @@ impl State {
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// What a run is allowed to consume, from `tenant_limits`.
+///
+/// Per tenant, not per build: an early-access customer and an enterprise one
+/// run the same engine, and the difference between them is a row.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub max_run_minutes: i32,
+    pub max_step_payload_mb: i32,
+    pub max_steps: i32,
+}
+
+impl Default for Limits {
+    /// The early-access tier, for an organisation billing has not reached yet.
+    /// Matching the column defaults in 0002 — a run that hits one of these must
+    /// hit the same number whether or not somebody has written the row.
+    fn default() -> Self {
+        Self {
+            max_run_minutes: 30,
+            max_step_payload_mb: 10,
+            max_steps: 500,
+        }
+    }
+}
+
+impl Limits {
+    pub async fn load(pool: &PgPool, org_id: Uuid) -> Result<Self, EngineError> {
+        let mut tx = tenant_tx(pool, org_id).await?;
+        let row = sqlx::query(
+            "SELECT max_run_minutes, max_step_payload_mb, max_steps
+               FROM tenant_limits WHERE org_id = $1",
+        )
+        .bind(org_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        Ok(row.map_or_else(Self::default, |r| Self {
+            max_run_minutes: r.get("max_run_minutes"),
+            max_step_payload_mb: r.get("max_step_payload_mb"),
+            max_steps: r.get("max_steps"),
+        }))
+    }
+
+    fn max_payload_bytes(&self) -> usize {
+        (self.max_step_payload_mb.max(0) as usize) * 1024 * 1024
+    }
+}
+
+/// Why a run was stopped rather than allowed to finish. Each carries the
+/// number it broke and the number it was allowed, because "limit exceeded" on
+/// its own tells a customer nothing they can act on.
+#[derive(Debug, Clone, Copy)]
+enum Exceeded {
+    Time { minutes: i64, allowed: i32 },
+    Steps { steps: i32, allowed: i32 },
+    Payload { bytes: usize, allowed: usize },
+}
+
+impl Exceeded {
+    fn limit(self) -> &'static str {
+        match self {
+            Self::Time { .. } => "max_run_minutes",
+            Self::Steps { .. } => "max_steps",
+            Self::Payload { .. } => "max_step_payload_mb",
+        }
+    }
+
+    fn detail(self) -> String {
+        match self {
+            Self::Time { minutes, allowed } => {
+                format!("this run has been going for {minutes} minutes; the limit is {allowed}")
+            }
+            Self::Steps { steps, allowed } => {
+                format!("this run reached {steps} steps; the limit is {allowed}")
+            }
+            Self::Payload { bytes, allowed } => format!(
+                "a step produced {bytes} bytes; the limit is {allowed} ({} MB)",
+                allowed / (1024 * 1024)
+            ),
         }
     }
 }
@@ -102,7 +186,15 @@ pub async fn execute(
     def: &Definition,
     input: Value,
 ) -> Result<State, EngineError> {
+    let limits = Limits::load(pool, run.org_id).await?;
+    let started_at = started_at(pool, run).await?;
+
     let done = completed_steps(pool, run).await?;
+    /* Steps a previous life of this run already spent count against the
+    ceiling. A limit somebody could reset by restarting a process would not
+    be a limit. */
+    let mut steps = done.len() as i32;
+
     if done.is_empty() {
         emit(
             pool,
@@ -128,6 +220,37 @@ pub async fn execute(
             return Ok(State::Cancelled);
         }
 
+        /* Checked between steps, like cancellation: a run is stopped at a
+        boundary, never halfway through something. A wall clock rather than
+        the engine's own accounting, because what a customer is paying for is
+        elapsed time and a run that was queued or resumed spent some of it
+        without this process watching. */
+        let minutes = (Utc::now() - started_at).num_minutes();
+        if minutes >= limits.max_run_minutes as i64 {
+            return stop(
+                pool,
+                store,
+                run,
+                Exceeded::Time {
+                    minutes,
+                    allowed: limits.max_run_minutes,
+                },
+            )
+            .await;
+        }
+        if steps >= limits.max_steps {
+            return stop(
+                pool,
+                store,
+                run,
+                Exceeded::Steps {
+                    steps,
+                    allowed: limits.max_steps,
+                },
+            )
+            .await;
+        }
+
         let node = def
             .nodes
             .iter()
@@ -136,7 +259,7 @@ pub async fn execute(
 
         let incoming = carried.clone();
 
-        let step = if let Some(recorded) = output_of(pool, run, &node.id, &done).await? {
+        let step = if let Some(recorded) = output_of(pool, store, run, &node.id, &done).await? {
             // Already done, in a previous life of this process. Not repeated.
             recorded
         } else {
@@ -152,6 +275,34 @@ pub async fn execute(
 
             match run_node(node, &incoming) {
                 Ok(step) => {
+                    /* Sized before it is written: an oversized payload that
+                    reached the log would already have cost the storage the
+                    limit exists to bound. */
+                    let bytes = canon::canonicalise(&step.output)
+                        .map(|c| c.len())
+                        .unwrap_or(0);
+                    if bytes > limits.max_payload_bytes() {
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "step.failed",
+                            Some(&node.id),
+                            json!({ "type": node.kind, "error": "payload too large" }),
+                        )
+                        .await?;
+                        return stop(
+                            pool,
+                            store,
+                            run,
+                            Exceeded::Payload {
+                                bytes,
+                                allowed: limits.max_payload_bytes(),
+                            },
+                        )
+                        .await;
+                    }
+
                     emit(
                         pool,
                         store,
@@ -192,6 +343,7 @@ pub async fn execute(
             }
         };
 
+        steps += 1;
         carried = step.output.clone();
 
         let Some(next) = next_node(def, &node.id, step.branch.as_deref())? else {
@@ -209,6 +361,36 @@ pub async fn execute(
         };
         current = next;
     }
+}
+
+/// Stop a run because it asked for more than its tenant is allowed.
+///
+/// A failure, not a crash: the run ends in the same state any other failure
+/// ends in, and the event says which limit, what it was, and what was allowed —
+/// which is the difference between a customer changing their workflow and a
+/// customer opening a ticket.
+async fn stop(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    exceeded: Exceeded,
+) -> Result<State, EngineError> {
+    emit(
+        pool,
+        store,
+        run,
+        "run.failed",
+        None,
+        json!({
+            "error": "limit_exceeded",
+            "limit": exceeded.limit(),
+            "detail": exceeded.detail(),
+            "docs": "https://trazium.dev/operate/limits/",
+        }),
+    )
+    .await?;
+    set_state(pool, run, State::Failed).await?;
+    Ok(State::Failed)
 }
 
 /// The trigger. A definition has exactly one (F-013 refuses anything else), so
@@ -375,10 +557,31 @@ async fn completed_steps(pool: &PgPool, run: &Run) -> Result<BTreeSet<String>, E
         .collect())
 }
 
+/// An event's payload, wherever it ended up.
+///
+/// Above the inline threshold (F-003) the row keeps NULL and the bytes go to
+/// the store, addressed by the hash that is inside the hashed event. Anything
+/// reading a payload back has to know that — a reader that only looks at the
+/// column sees `null` for exactly the payloads big enough to matter, and says
+/// nothing about it.
+async fn payload_of(
+    store: &PayloadStore,
+    inline: Option<Value>,
+    payload_hash: &str,
+) -> Result<Value, EngineError> {
+    if let Some(payload) = inline {
+        return Ok(payload);
+    }
+    let bytes = store.get(payload_hash).await?;
+    serde_json::from_slice(&bytes)
+        .map_err(|e| EngineError::Unrunnable(format!("stored payload unreadable: {e}")))
+}
+
 /// The output a completed step recorded, so a resumed run continues with what
 /// it produced rather than running it again.
 async fn output_of(
     pool: &PgPool,
+    store: &PayloadStore,
     run: &Run,
     node: &str,
     done: &BTreeSet<String>,
@@ -388,7 +591,7 @@ async fn output_of(
     }
     let mut tx = tenant_tx(pool, run.org_id).await?;
     let row = sqlx::query(
-        "SELECT payload FROM events
+        "SELECT payload, payload_hash FROM events
          WHERE run_id = $1 AND node = $2 AND event_type = 'step.completed'
          ORDER BY seq DESC LIMIT 1",
     )
@@ -398,14 +601,23 @@ async fn output_of(
     .await?;
     tx.commit().await?;
 
-    Ok(row
-        .and_then(|r| r.get::<Option<Value>, _>("payload"))
-        .map(|p| Step {
-            output: p.get("output").cloned().unwrap_or(Value::Null),
-            // The routing decision is recorded with the step, so a resumed run
-            // leaves by the same edge it would have the first time.
-            branch: p.get("branch").and_then(|b| b.as_str()).map(str::to_string),
-        }))
+    let Some(row) = row else { return Ok(None) };
+    let recorded = payload_of(
+        store,
+        row.get::<Option<Value>, _>("payload"),
+        &row.get::<String, _>("payload_hash"),
+    )
+    .await?;
+
+    Ok(Some(Step {
+        output: recorded.get("output").cloned().unwrap_or(Value::Null),
+        // The routing decision is recorded with the step, so a resumed run
+        // leaves by the same edge it would have the first time.
+        branch: recorded
+            .get("branch")
+            .and_then(|b| b.as_str())
+            .map(str::to_string),
+    }))
 }
 
 /// Has somebody asked this run to stop? Read between steps, from the database,
@@ -517,17 +729,33 @@ pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize
 
         // The input is in the run's own first event, which is why nothing else
         // has to remember it.
-        let input = input_of(pool, &run).await?;
+        let input = input_of(pool, store, &run).await?;
         execute(pool, store, &run, &def, input).await?;
         resumed += 1;
     }
     Ok(resumed)
 }
 
-pub async fn input_of(pool: &PgPool, run: &Run) -> Result<Value, EngineError> {
+/// When the run began, from the projection. The engine needs a start it can
+/// trust across processes, and `runs.started_at` is written once.
+async fn started_at(pool: &PgPool, run: &Run) -> Result<DateTime<Utc>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let at: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT started_at FROM runs WHERE id = $1")
+        .bind(run.id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(at.unwrap_or_else(Utc::now))
+}
+
+pub async fn input_of(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+) -> Result<Value, EngineError> {
     let mut tx = tenant_tx(pool, run.org_id).await?;
     let row = sqlx::query(
-        "SELECT payload FROM events
+        "SELECT payload, payload_hash FROM events
           WHERE run_id = $1 AND event_type = 'run.started' ORDER BY seq LIMIT 1",
     )
     .bind(run.id)
@@ -535,10 +763,16 @@ pub async fn input_of(pool: &PgPool, run: &Run) -> Result<Value, EngineError> {
     .await?;
     tx.commit().await?;
 
-    Ok(row
-        .and_then(|r| r.get::<Option<Value>, _>("payload"))
-        .and_then(|p| p.get("input").cloned())
-        .unwrap_or(Value::Null))
+    let Some(row) = row else {
+        return Ok(Value::Null);
+    };
+    let started = payload_of(
+        store,
+        row.get::<Option<Value>, _>("payload"),
+        &row.get::<String, _>("payload_hash"),
+    )
+    .await?;
+    Ok(started.get("input").cloned().unwrap_or(Value::Null))
 }
 
 #[cfg(test)]

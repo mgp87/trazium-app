@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use trazium_cli::{Client, Config, login, promote, push, tui, validate, verify};
+use trazium_cli::{Client, Config, login, promote, push, runs, tui, validate, verify};
 
 #[derive(Parser)]
 #[command(
@@ -55,6 +55,15 @@ enum Command {
         /// A definition hash, or a path to the file that produces it.
         #[arg(long, value_name = "HASH|PATH")]
         def: String,
+    },
+    /// What has executed, newest first.
+    Runs {
+        /// Only this workflow.
+        #[arg(long)]
+        workflow: Option<String>,
+        /// Only runs in this state.
+        #[arg(long)]
+        state: Option<String>,
     },
     /// What is live, who moved it, and whether the record still adds up.
     Dash,
@@ -125,6 +134,12 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Promote { workflow, env, def } => {
             let client = Client::new(Config::load()?);
             println!("{}", promote(&client, &workflow, &env, &def).await?);
+        }
+        Command::Runs { workflow, state } => {
+            let client = Client::new(Config::load()?);
+            for line in runs(&client, workflow.as_deref(), state.as_deref()).await? {
+                println!("{line}");
+            }
         }
         Command::Dash => {
             tui::dashboard(&Client::new(Config::load()?)).await?;

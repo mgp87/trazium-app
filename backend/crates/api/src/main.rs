@@ -37,6 +37,15 @@ async fn main() {
         workos: api::workos::Workos::from_env(),
     };
 
+    /* Runs that were executing when this process (or its predecessor) stopped.
+    Each continues from the first step that never completed — the difference
+    between "we lost your run" and a pause nobody noticed. */
+    match trazium_runtime::engine::resume_orphans(&state.pool, &state.payloads).await {
+        Ok(0) => {}
+        Ok(n) => println!("resumed {n} interrupted run(s)"),
+        Err(e) => eprintln!("could not resume interrupted runs: {e}"),
+    }
+
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     println!("trazium-api listening on {addr}");
     axum::serve(listener, api::router(state))

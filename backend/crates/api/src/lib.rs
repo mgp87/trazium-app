@@ -16,6 +16,7 @@ pub mod error;
 pub mod events;
 pub mod payloads;
 pub mod refs;
+pub mod runs;
 pub mod tokens;
 pub mod verify;
 pub mod workos;
@@ -51,6 +52,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/refs", get(refs::list))
         .route("/v1/workflows/{slug}/refs", get(refs::for_workflow))
         .route("/v1/workflows/{slug}/refs/{env}", put(refs::promote))
+        .route("/v1/runs", get(runs::list).post(runs::create))
+        .route("/v1/runs/{id}", get(runs::get))
+        .route("/v1/runs/{id}/cancel", post(runs::cancel))
         .route("/v1/runs/{id}/events", get(events::list))
         .route("/v1/payloads/{hash}", get(payloads::get))
         .route("/v1/runs/{id}/verify", post(verify::run))

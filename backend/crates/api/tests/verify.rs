@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use api::{
     auth::{AppState, RateLimiter, mint},
-    events::{self, NewEvent},
     verify::verify,
 };
 use axum::{
@@ -23,6 +22,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use trazium_core::payload::{FsStore, PayloadStore};
+use trazium_runtime::events::{NewEvent, append};
 use uuid::Uuid;
 
 const TEST_DB: &str = "trazium_verify_test";
@@ -113,7 +113,7 @@ async fn a_run_verifies_until_something_changes() {
         let mut tx = api::db::tenant_tx(&pool, &org.to_string())
             .await
             .expect("tenant tx");
-        let stored = events::append(
+        let stored = append(
             &mut tx,
             &store,
             org,

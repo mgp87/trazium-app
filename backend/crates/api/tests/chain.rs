@@ -11,10 +11,7 @@
 
 use std::sync::Arc;
 
-use api::{
-    auth::{AppState, RateLimiter, mint},
-    events::{self, NewEvent, StoredEvent},
-};
+use api::auth::{AppState, RateLimiter, mint};
 use axum::{
     Router,
     body::Body,
@@ -27,6 +24,7 @@ use trazium_core::{
     event::{Event, GENESIS},
     payload::{FsStore, PayloadStore},
 };
+use trazium_runtime::events::{NewEvent, StoredEvent, append, fetch};
 use uuid::Uuid;
 
 const TEST_DB: &str = "trazium_chain_test";
@@ -88,7 +86,7 @@ async fn the_chain_survives_contention_and_names_a_tamper() {
             let mut tx = api::db::tenant_tx(&pool, &org_a.to_string())
                 .await
                 .expect("tenant tx");
-            let stored = events::append(
+            let stored = append(
                 &mut tx,
                 &store,
                 org_a,
@@ -219,7 +217,7 @@ async fn the_chain_survives_contention_and_names_a_tamper() {
     let mut tx = api::db::tenant_tx(&pool, &org_a.to_string())
         .await
         .expect("tenant tx");
-    let spilled = events::append(
+    let spilled = append(
         &mut tx,
         &store,
         org_a,
@@ -352,9 +350,7 @@ async fn read_all(pool: &PgPool, org: Uuid, run: Uuid) -> Vec<StoredEvent> {
     let mut tx = api::db::tenant_tx(pool, &org.to_string())
         .await
         .expect("tenant tx");
-    let all = events::fetch(&mut tx, run, 0, EVENTS + 1)
-        .await
-        .expect("fetch");
+    let all = fetch(&mut tx, run, 0, EVENTS + 1).await.expect("fetch");
     tx.commit().await.expect("commit");
     all
 }

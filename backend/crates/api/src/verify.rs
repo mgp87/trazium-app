@@ -22,6 +22,8 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
 use std::sync::Arc;
+use trazium_runtime::events::{StoredEvent, fetch};
+
 use trazium_core::{
     canon,
     event::{Event, GENESIS},
@@ -33,7 +35,6 @@ use crate::{
     auth::{Principal, Scope},
     db,
     error::{ApiError, ApiResult},
-    events::{StoredEvent, fetch},
 };
 
 #[derive(Debug, Serialize)]

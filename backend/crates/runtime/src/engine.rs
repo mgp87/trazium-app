@@ -1,0 +1,634 @@
+//! Executing a definition, one step at a time, with the log as the truth.
+//!
+//! The loop is deliberately dull: take the next node, write `step.started`,
+//! run it, write `step.completed` or `step.failed`, move on. Every one of those
+//! is a transaction, so a process that dies mid-run leaves a chain that says
+//! exactly how far it got — and [`resume`] picks up from the first step that
+//! never completed rather than replaying the ones that did.
+//!
+//! Cancellation is cooperative and durable: `POST /v1/runs/{id}/cancel` writes
+//! an event, and the engine checks for it between steps. Not a signal, not a
+//! channel — a fact in the database, so it survives the process that was asked
+//! to stop and works when the run is executing on a different machine. That is
+//! also the shape F-152's pause/resume needs.
+//!
+//! What this build can execute is small on purpose: triggers, branches, merges
+//! and assertions — everything pure, no I/O. HTTP, code, models and the rest
+//! arrive with F-022, F-023, F-024 and M3, and until then a definition that
+//! uses one fails with a sentence naming the node and the feature, which is a
+//! better answer than a step that silently does nothing.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+use sqlx::{PgPool, Row};
+use trazium_core::{def::Definition, payload::PayloadStore};
+use uuid::Uuid;
+
+use crate::{
+    EngineError,
+    events::{NewEvent, append},
+};
+
+/// A run's state, which is a fold over its events. The names match the
+/// `run_state` enum in the schema and the states the app already renders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Pending,
+    Running,
+    WaitingApproval,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl State {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Running => "running",
+            Self::WaitingApproval => "waiting_approval",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Everything one execution needs. Passed rather than stored so the engine has
+/// no state of its own between steps — which is what lets another process pick
+/// up a run this one dropped.
+pub struct Run {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub actor: String,
+}
+
+/// Start a run that has just been created, or continue one that was
+/// interrupted. Both paths are the same walk; the only difference is what the
+/// log already says.
+pub async fn execute(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    def: &Definition,
+    input: Value,
+) -> Result<State, EngineError> {
+    let done = completed_steps(pool, run).await?;
+    if done.is_empty() {
+        emit(
+            pool,
+            store,
+            run,
+            "run.started",
+            None,
+            json!({ "input": input }),
+        )
+        .await?;
+        set_state(pool, run, State::Running).await?;
+    }
+
+    /* What the previous step produced. The trigger's input starts it, and a
+    resumed run picks it back up from the log rather than from memory. */
+    let mut carried = input.clone();
+    let mut current = start_node(def)?.to_string();
+
+    loop {
+        if cancelled(pool, run).await? {
+            emit(pool, store, run, "run.cancelled", None, json!({})).await?;
+            set_state(pool, run, State::Cancelled).await?;
+            return Ok(State::Cancelled);
+        }
+
+        let node = def
+            .nodes
+            .iter()
+            .find(|n| n.id == current)
+            .ok_or_else(|| EngineError::Unrunnable(format!("no node `{current}`")))?;
+
+        let incoming = carried.clone();
+
+        let step = if let Some(recorded) = output_of(pool, run, &node.id, &done).await? {
+            // Already done, in a previous life of this process. Not repeated.
+            recorded
+        } else {
+            emit(
+                pool,
+                store,
+                run,
+                "step.started",
+                Some(&node.id),
+                json!({ "type": node.kind, "input": incoming }),
+            )
+            .await?;
+
+            match run_node(node, &incoming) {
+                Ok(step) => {
+                    emit(
+                        pool,
+                        store,
+                        run,
+                        "step.completed",
+                        Some(&node.id),
+                        json!({
+                            "type": node.kind,
+                            "output": step.output,
+                            "branch": step.branch,
+                        }),
+                    )
+                    .await?;
+                    step
+                }
+                Err(why) => {
+                    emit(
+                        pool,
+                        store,
+                        run,
+                        "step.failed",
+                        Some(&node.id),
+                        json!({ "type": node.kind, "error": why }),
+                    )
+                    .await?;
+                    emit(
+                        pool,
+                        store,
+                        run,
+                        "run.failed",
+                        Some(&node.id),
+                        json!({ "error": why }),
+                    )
+                    .await?;
+                    set_state(pool, run, State::Failed).await?;
+                    return Ok(State::Failed);
+                }
+            }
+        };
+
+        carried = step.output.clone();
+
+        let Some(next) = next_node(def, &node.id, step.branch.as_deref())? else {
+            emit(
+                pool,
+                store,
+                run,
+                "run.completed",
+                None,
+                json!({ "output": step.output }),
+            )
+            .await?;
+            set_state(pool, run, State::Completed).await?;
+            return Ok(State::Completed);
+        };
+        current = next;
+    }
+}
+
+/// The trigger. A definition has exactly one (F-013 refuses anything else), so
+/// there is no ambiguity about where a run begins.
+fn start_node(def: &Definition) -> Result<&str, EngineError> {
+    def.nodes
+        .iter()
+        .find(|n| n.kind.starts_with("trigger."))
+        .map(|n| n.id.as_str())
+        .ok_or_else(|| EngineError::Unrunnable("this definition has no trigger".into()))
+}
+
+/// Which edge to leave by.
+///
+/// A branch picks the edge whose `when` matches the value at its configured
+/// path; everything else takes its single outgoing edge. An unlabelled edge is
+/// the default, which is what makes a branch total rather than a way to lose a
+/// run.
+fn next_node(
+    def: &Definition,
+    from: &str,
+    branch: Option<&str>,
+) -> Result<Option<String>, EngineError> {
+    let outgoing: Vec<_> = def.edges.iter().filter(|e| e.from == from).collect();
+    if outgoing.is_empty() {
+        return Ok(None);
+    }
+    if outgoing.len() == 1 && outgoing[0].when.is_none() {
+        return Ok(Some(outgoing[0].to.clone()));
+    }
+
+    let chosen = branch
+        .and_then(|b| outgoing.iter().find(|e| e.when.as_deref() == Some(b)))
+        .or_else(|| outgoing.iter().find(|e| e.when.is_none()));
+
+    match chosen {
+        Some(edge) => Ok(Some(edge.to.clone())),
+        None => Err(EngineError::Unrunnable(format!(
+            "`{from}` produced a branch with no matching edge and no default"
+        ))),
+    }
+}
+
+/// What a step produced, and where it says to go next.
+///
+/// The two are separate because a branch *routes*: it decides which edge to
+/// leave by without changing what the next node receives. Folding the decision
+/// into the output would mean every node downstream of a branch reading past a
+/// routing envelope to find its actual input.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub output: Value,
+    pub branch: Option<String>,
+}
+
+impl Step {
+    fn out(output: Value) -> Self {
+        Self {
+            output,
+            branch: None,
+        }
+    }
+}
+
+/// What one node does.
+///
+/// Pure: input in, output out, no I/O and no clock. That is why a resumed run
+/// cannot double an effect — there are no effects yet. When there are (F-024),
+/// each node kind documents its own idempotency and this signature grows the
+/// context it needs.
+fn run_node(node: &trazium_core::def::Node, input: &Value) -> Result<Step, String> {
+    match node.kind.as_str() {
+        // A trigger hands the run its input, whatever started it.
+        k if k.starts_with("trigger.") => Ok(Step::out(input.clone())),
+
+        /* A branch reads one value and names the edge to take. The canvas
+        already labels edges, so the definition says which value decides and
+        the edges say what each answer means. */
+        "logic.branch" => {
+            let path = node
+                .config
+                .get("on")
+                .and_then(|v| v.as_str())
+                .ok_or("a branch needs `on: <field>` to decide by")?;
+            Ok(Step {
+                // Pass-through: whoever is next reads what came in, not a
+                // wrapper describing how it got there.
+                output: input.clone(),
+                branch: Some(scalar(at(input, path))),
+            })
+        }
+
+        // Merge is a join in the drawing and a pass-through in the execution.
+        "logic.merge" => Ok(Step::out(input.clone())),
+
+        /* An assertion is the smallest node that can fail on purpose, which
+        makes it the one worth having before the engine can do anything
+        else: a workflow that cannot fail is not a workflow anyone needs to
+        govern. */
+        "validate.assert" => {
+            let path = node
+                .config
+                .get("path")
+                .and_then(|v| v.as_str())
+                .ok_or("an assertion needs `path`")?;
+            let expected = node
+                .config
+                .get("equals")
+                .ok_or("an assertion needs `equals`")?;
+            let actual = at(input, path);
+            if actual == expected {
+                Ok(Step::out(input.clone()))
+            } else {
+                Err(format!("`{path}` is {actual}, expected {expected}"))
+            }
+        }
+
+        other => Err(format!(
+            "this build cannot execute `{other}` yet — node `{}`",
+            node.id
+        )),
+    }
+}
+
+/// `a.b.c` into a JSON value. Missing is null, never an error: a branch on an
+/// absent field is a branch that takes its default, not a run that dies.
+fn at<'v>(value: &'v Value, path: &str) -> &'v Value {
+    let mut at = value;
+    for part in path.split('.') {
+        at = match at.get(part) {
+            Some(next) => next,
+            None => return &Value::Null,
+        };
+    }
+    at
+}
+
+/// How an edge label compares to a value: as the text somebody typed on the
+/// canvas.
+fn scalar(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+/* ------------------------------------------------------- the log as state */
+
+/// The steps this run has already finished, from the chain.
+async fn completed_steps(pool: &PgPool, run: &Run) -> Result<BTreeSet<String>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let rows = sqlx::query(
+        "SELECT node FROM events
+         WHERE run_id = $1 AND event_type = 'step.completed' AND node IS NOT NULL",
+    )
+    .bind(run.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| r.get::<String, _>("node"))
+        .collect())
+}
+
+/// The output a completed step recorded, so a resumed run continues with what
+/// it produced rather than running it again.
+async fn output_of(
+    pool: &PgPool,
+    run: &Run,
+    node: &str,
+    done: &BTreeSet<String>,
+) -> Result<Option<Step>, EngineError> {
+    if !done.contains(node) {
+        return Ok(None);
+    }
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let row = sqlx::query(
+        "SELECT payload FROM events
+         WHERE run_id = $1 AND node = $2 AND event_type = 'step.completed'
+         ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(run.id)
+    .bind(node)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(row
+        .and_then(|r| r.get::<Option<Value>, _>("payload"))
+        .map(|p| Step {
+            output: p.get("output").cloned().unwrap_or(Value::Null),
+            // The routing decision is recorded with the step, so a resumed run
+            // leaves by the same edge it would have the first time.
+            branch: p.get("branch").and_then(|b| b.as_str()).map(str::to_string),
+        }))
+}
+
+/// Has somebody asked this run to stop? Read between steps, from the database,
+/// so the answer survives whichever process is executing.
+async fn cancelled(pool: &PgPool, run: &Run) -> Result<bool, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let asked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events WHERE run_id = $1 AND event_type = 'run.cancel_requested'",
+    )
+    .bind(run.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(asked > 0)
+}
+
+async fn emit(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    event_type: &str,
+    node: Option<&str>,
+    payload: Value,
+) -> Result<(), EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    append(
+        &mut tx,
+        store,
+        run.org_id,
+        NewEvent {
+            run_id: run.id,
+            event_type: event_type.into(),
+            actor: run.actor.clone(),
+            node: node.map(str::to_string),
+            payload,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The projection. Written after the event that justifies it, never instead of
+/// one.
+async fn set_state(pool: &PgPool, run: &Run, state: State) -> Result<(), EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    sqlx::query(
+        "UPDATE runs
+            SET state = $2::run_state,
+                ended_at = CASE WHEN $2 IN ('completed','failed','cancelled') THEN now() END,
+                duration_ms = CASE WHEN $2 IN ('completed','failed','cancelled')
+                                   THEN (EXTRACT(EPOCH FROM (now() - started_at)) * 1000)::bigint
+                              END,
+                steps = (SELECT count(*) FROM events
+                          WHERE run_id = $1 AND event_type = 'step.completed')
+          WHERE id = $1",
+    )
+    .bind(run.id)
+    .bind(state.as_str())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn tenant_tx(
+    pool: &PgPool,
+    org_id: Uuid,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, EngineError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(org_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+/* --------------------------------------------------------------- recovery */
+
+/// Runs that were executing when a process stopped.
+///
+/// Called at boot. Each is continued from the first step that never completed,
+/// which is the difference between "we lost your run" and a pause nobody
+/// noticed.
+pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize, EngineError> {
+    /* Boot has no tenant to scope by and RLS would hand an unscoped connection
+    nothing, so this one read goes through a SECURITY DEFINER function
+    (0012). Everything the engine writes afterwards is tenant-scoped again,
+    per run. */
+    let rows =
+        sqlx::query("SELECT out_run_id, out_org_id, out_content FROM app_interrupted_runs()")
+            .fetch_all(pool)
+            .await?;
+
+    let mut resumed = 0;
+    for row in rows {
+        let run = Run {
+            id: row.get("out_run_id"),
+            org_id: row.get("out_org_id"),
+            actor: "engine:recovery".into(),
+        };
+        let content: Value = row.get("out_content");
+        let def: Definition = serde_json::from_value(content)
+            .map_err(|e| EngineError::Unrunnable(format!("stored definition unreadable: {e}")))?;
+
+        // The input is in the run's own first event, which is why nothing else
+        // has to remember it.
+        let input = first_input(pool, &run).await?;
+        execute(pool, store, &run, &def, input).await?;
+        resumed += 1;
+    }
+    Ok(resumed)
+}
+
+async fn first_input(pool: &PgPool, run: &Run) -> Result<Value, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let row = sqlx::query(
+        "SELECT payload FROM events
+          WHERE run_id = $1 AND event_type = 'run.started' ORDER BY seq LIMIT 1",
+    )
+    .bind(run.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(row
+        .and_then(|r| r.get::<Option<Value>, _>("payload"))
+        .and_then(|p| p.get("input").cloned())
+        .unwrap_or(Value::Null))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use trazium_core::def::Definition;
+
+    const BRANCHING: &str = r#"
+version: 1
+name: screening
+nodes:
+  - id: inbound
+    type: trigger.webhook
+  - id: route
+    type: logic.branch
+    config: { on: decision }
+  - id: pass
+    type: validate.assert
+    config: { path: decision, equals: advance }
+  - id: hold
+    type: logic.merge
+  - id: done
+    type: logic.merge
+edges:
+  - { from: inbound, to: route }
+  - { from: route, to: pass, when: advance }
+  - { from: route, to: hold }
+  - { from: pass, to: done }
+  - { from: hold, to: done }
+"#;
+
+    #[test]
+    fn a_branch_takes_the_edge_its_value_names() {
+        let def = Definition::parse(BRANCHING).expect("valid");
+
+        assert_eq!(
+            next_node(&def, "route", Some("advance")).unwrap(),
+            Some("pass".into())
+        );
+
+        // Anything the labels do not cover falls to the unlabelled edge.
+        assert_eq!(
+            next_node(&def, "route", Some("reject")).unwrap(),
+            Some("hold".into())
+        );
+
+        // A node with one plain edge does not consult anything.
+        assert_eq!(
+            next_node(&def, "inbound", None).unwrap(),
+            Some("route".into())
+        );
+
+        // And the last node ends the run.
+        assert_eq!(next_node(&def, "done", None).unwrap(), None);
+    }
+
+    #[test]
+    fn a_branch_with_nowhere_to_go_is_the_definitions_fault() {
+        let def = Definition::parse(
+            r#"
+version: 1
+name: dead end
+nodes:
+  - id: t
+    type: trigger.manual
+  - id: b
+    type: logic.branch
+    config: { on: x }
+  - id: a
+    type: logic.merge
+  - id: c
+    type: logic.merge
+edges:
+  - { from: t, to: b }
+  - { from: b, to: a, when: yes }
+  - { from: b, to: c, when: no }
+"#,
+        )
+        .expect("valid");
+
+        let err = next_node(&def, "b", Some("maybe")).unwrap_err();
+        assert!(err.to_string().contains("no default"), "{err}");
+    }
+
+    #[test]
+    fn nodes_do_what_they_say() {
+        let def = Definition::parse(BRANCHING).expect("valid");
+        let node = |id: &str| def.nodes.iter().find(|n| n.id == id).expect("node").clone();
+
+        // A trigger hands on whatever started the run.
+        let input = json!({ "decision": "advance", "candidate": "ada" });
+        assert_eq!(run_node(&node("inbound"), &input).unwrap().output, input);
+
+        /* A branch names the edge and passes its input straight on: the node
+        after it reads what came in, not a wrapper describing the routing. */
+        let routed = run_node(&node("route"), &input).unwrap();
+        assert_eq!(routed.branch.as_deref(), Some("advance"));
+        assert_eq!(routed.output, input);
+
+        // An assertion passes what it was given, or says exactly what was off.
+        assert_eq!(run_node(&node("pass"), &input).unwrap().output, input);
+        let wrong = json!({ "decision": "reject" });
+        let err = run_node(&node("pass"), &wrong).unwrap_err();
+        assert!(err.contains("expected"), "{err}");
+
+        // A kind this build cannot run says so, naming the node.
+        let mut unsupported = node("hold");
+        unsupported.kind = "connection.http".into();
+        let err = run_node(&unsupported, &input).unwrap_err();
+        assert!(
+            err.contains("cannot execute") && err.contains("hold"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_path_that_is_not_there_is_null_rather_than_an_error() {
+        let value = json!({ "a": { "b": "c" } });
+        assert_eq!(at(&value, "a.b"), "c");
+        assert_eq!(*at(&value, "a.z"), Value::Null);
+        assert_eq!(*at(&value, "nothing.at.all"), Value::Null);
+        assert_eq!(scalar(&json!(3)), "3");
+        assert_eq!(scalar(&Value::Null), "");
+    }
+}

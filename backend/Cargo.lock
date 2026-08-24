@@ -3317,6 +3317,16 @@ dependencies = [
 [[package]]
 name = "trazium-runtime"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.19",
+ "tokio",
+ "trazium-core",
+ "uuid",
+]
 
 [[package]]
 name = "try-lock"

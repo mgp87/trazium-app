@@ -229,6 +229,15 @@ impl Client {
         self.verify(&run.to_string()).await
     }
 
+    pub async fn runs(&self, filter: &str) -> Result<Vec<serde_json::Value>> {
+        Ok(self
+            .send(reqwest::Method::GET, &format!("/v1/runs{filter}"), None)
+            .await?
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+
     pub async fn verify(&self, run: &str) -> Result<serde_json::Value> {
         self.send(
             reqwest::Method::POST,
@@ -354,6 +363,41 @@ pub async fn promote(client: &Client, workflow: &str, env: &str, what: &str) -> 
         "{workflow} @ {env}: {from} -> {}",
         short(moved["hash"].as_str().unwrap_or(&def_hash))
     ))
+}
+
+/// `trazium runs` — what has executed, newest first.
+pub async fn runs(
+    client: &Client,
+    workflow: Option<&str>,
+    state: Option<&str>,
+) -> Result<Vec<String>> {
+    let mut filter = String::new();
+    for (key, value) in [("workflow", workflow), ("state", state)] {
+        if let Some(value) = value {
+            filter.push(if filter.is_empty() { '?' } else { '&' });
+            filter.push_str(&format!("{key}={value}"));
+        }
+    }
+
+    Ok(client
+        .runs(&filter)
+        .await?
+        .iter()
+        .map(|r| {
+            format!(
+                "{}  {:<10} {:<18} {:<8} {:>7}  {}",
+                r["id"].as_str().unwrap_or_default(),
+                r["state"].as_str().unwrap_or_default(),
+                r["workflow"].as_str().unwrap_or_default(),
+                r["env"].as_str().unwrap_or_default(),
+                r["durationMs"]
+                    .as_i64()
+                    .map(|ms| format!("{ms}ms"))
+                    .unwrap_or_else(|| "—".into()),
+                short(r["defHash"].as_str().unwrap_or_default()),
+            )
+        })
+        .collect())
 }
 
 /// `trazium verify` — the gate. Returns the report's own exit code, so a

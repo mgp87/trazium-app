@@ -15,11 +15,12 @@
 
 use std::sync::Arc;
 
+use trazium_runtime::events::{NewEvent, append};
+
 use crate::{
     auth::{Principal, Scope},
     db,
     error::{ApiError, ApiResult},
-    events::{self, NewEvent},
 };
 use axum::{
     Json,
@@ -213,7 +214,7 @@ pub async fn promote(
     /* The pointer and the record of moving it land in one transaction. A
     promotion nobody can prove happened is the failure this product exists to
     prevent. */
-    events::append(
+    append(
         &mut tx,
         &store,
         auth.org_id(),

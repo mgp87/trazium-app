@@ -1,14 +1,38 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! The engine: what actually runs a workflow.
+//!
+//! Run state is a fold over the log, not a column somebody remembers to
+//! update. `runs.state` exists so the list is one indexed query, but it is a
+//! projection — every transition is an event first, and a run whose projection
+//! disagrees with its chain is a bug in the projection, never in the run.
+//!
+//! That is what makes recovery possible: after a crash, the engine reads which
+//! steps already completed and continues from the first that did not. Nothing
+//! is replayed, so nothing is done twice.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod engine;
+pub mod events;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
+use trazium_core::{canon::CanonError, def::DefError, payload::PayloadError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error("database: {0}")]
+    Db(#[from] sqlx::Error),
+
+    #[error("{0}")]
+    Canon(#[from] CanonError),
+
+    #[error("{0}")]
+    Def(#[from] DefError),
+
+    #[error("payload store: {0}")]
+    Payload(#[from] PayloadError),
+
+    /// The run cannot proceed and it is the definition's fault, not ours —
+    /// a node kind this build cannot execute, a branch with nowhere to go.
+    #[error("{0}")]
+    Unrunnable(String),
+
+    #[error("no run {0}")]
+    NotFound(uuid::Uuid),
 }

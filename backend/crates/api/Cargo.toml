@@ -23,6 +23,7 @@ name = "issue-token"
 path = "src/bin/issue_token.rs"
 
 [dev-dependencies]
+trazium-runtime = { path = "../runtime" }
 tower = { version = "0.5", features = ["util"] }
 rsa = "0.9"
 rand = "0.8"

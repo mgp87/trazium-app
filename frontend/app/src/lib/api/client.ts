@@ -79,6 +79,12 @@ async function checked<T>(route: string, schema: z.ZodType<T>, value: unknown): 
   return parseResponse(route, schema, await value)
 }
 
+/* A run id from the API is a uuid; the fixtures use their own readable ids
+   ("run_9f3a…"). Both kinds are in play until every screen is wired, and the
+   shape of the id is the only honest way to tell which is which. */
+const isRealRun = (id: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+
 export class NotFoundError extends Error {
   constructor(what: string) {
     super(`${what} not found`)
@@ -194,6 +200,18 @@ export async function listRuns(query: RunQuery = {}, scope?: Scope): Promise<Run
     from: query.from,
     to: query.to,
   })
+  const live = (await api.get(
+    `/v1/runs?${new URLSearchParams({
+      ...(query.workflow && query.workflow !== 'all' ? { workflow: query.workflow } : {}),
+      ...(query.env && query.env !== 'all' ? { env: query.env } : {}),
+      ...(query.state && query.state !== 'all' ? { state: query.state } : {}),
+      limit: '200',
+    })}`,
+  )) as unknown[]
+
+  /* Fixture runs still exist for the screens the runtime has not reached, and
+     a free-text search the API does not implement yet is applied here. Both
+     go when F-021 and the search endpoint land. */
   const rows = fx.RUNS.filter((r) => {
     if (!scoped(r.workflow)) return false
     if (!within(r.startedAt, window)) return false
@@ -205,21 +223,36 @@ export async function listRuns(query: RunQuery = {}, scope?: Scope): Promise<Run
     }
     return true
   }).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
-  return checked('GET /v1/runs', z.array(runSchema), rows)
+
+  const all = [...(live as Run[]), ...rows].filter(
+    (r) => !q || r.id.toLowerCase().includes(q) || r.workflowName.toLowerCase().includes(q),
+  )
+  return checked('GET /v1/runs', z.array(runSchema), all)
 }
 
 /** GET /v1/runs/:id */
 export async function getRun(id: string): Promise<Run> {
+  if (isRealRun(id)) return checked(`GET /v1/runs/${id}`, runSchema, api.get(`/v1/runs/${id}`))
   const run = fx.RUNS.find((r) => r.id === id)
   if (!run) throw new NotFoundError(`run ${id}`)
   return checked(`GET /v1/runs/${id}`, runSchema, run)
 }
 
-/* A run id from the API is a uuid; the fixtures use their own readable ids
-   ("run_9f3a…"). Until the runtime lands (F-020) both kinds are in play, and
-   the shape of the id is the only honest way to tell which is which. */
-const isRealRun = (id: string) =>
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+/** POST /v1/runs — start one. Returns as soon as the run exists, not when it
+    finishes: the caller watches it from the list or the timeline. */
+export async function startRun(input: {
+  workflow: string
+  env?: string
+  input?: Record<string, unknown>
+}): Promise<Run> {
+  return checked('POST /v1/runs', runSchema, api.post('/v1/runs', input))
+}
+
+/** POST /v1/runs/:id/cancel — asks. The engine stops at its next step
+    boundary, so a run never dies halfway through something. */
+export async function cancelRun(id: string): Promise<Run> {
+  return checked(`POST /v1/runs/${id}/cancel`, runSchema, api.post(`/v1/runs/${id}/cancel`))
+}
 
 /** GET /v1/runs/:id/events — the raw view's source. */
 export async function listEvents(id: string): Promise<RunEvent[]> {

@@ -39,8 +39,13 @@ export interface WorkflowRef {
   previousHash: Hash | null
   updatedBy: string | null
   updatedAt: Iso | null
-  /** How many promotions this environment is behind the newest definition. */
-  behind: number
+  /**
+   * How many promotions this environment is behind the newest definition.
+   * Derived here, not served: the API returns the pointer, and the version
+   * list next to it is what makes "behind" a number. Optional because a caller
+   * that has not loaded the versions cannot honestly claim one.
+   */
+  behind?: number
 }
 
 export type RunState =

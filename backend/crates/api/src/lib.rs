@@ -15,6 +15,7 @@ pub mod definitions;
 pub mod error;
 pub mod events;
 pub mod payloads;
+pub mod refs;
 pub mod tokens;
 pub mod verify;
 
@@ -22,7 +23,7 @@ use axum::{
     Router,
     extract::State,
     http::StatusCode,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use sqlx::PgPool;
 
@@ -45,6 +46,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/definitions/{hash}", get(definitions::get))
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
+        .route("/v1/environments", get(refs::environments))
+        .route("/v1/refs", get(refs::list))
+        .route("/v1/workflows/{slug}/refs", get(refs::for_workflow))
+        .route("/v1/workflows/{slug}/refs/{env}", put(refs::promote))
         .route("/v1/runs/{id}/events", get(events::list))
         .route("/v1/payloads/{hash}", get(payloads::get))
         .route("/v1/runs/{id}/verify", post(verify::run))

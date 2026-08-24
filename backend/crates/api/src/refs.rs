@@ -1,0 +1,289 @@
+//! Refs — "production" is a pointer, and deploying is moving it.
+//!
+//! Nothing is copied, promoted or rebuilt: a definition is immutable and already
+//! stored, so a promotion writes one row and one event. Rollback is the same
+//! operation pointed backwards, which is why it is boring and why it is
+//! recorded exactly like the deploy it undoes.
+//!
+//! The event goes into the chain, on the organisation's control-plane run —
+//! a deterministic run id derived from the org, so who moved production and
+//! when is append-only, hash-linked and verifiable by the same `verify` a
+//! customer runs on any other run. Control-plane actions have no execution to
+//! belong to; giving them a chain of their own is what makes the promotion
+//! history evidence rather than a table someone could edit. F-133 widens this
+//! to every control-plane action.
+
+use std::sync::Arc;
+
+use axum::{
+    Json,
+    extract::{Path, State},
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+use crate::{
+    auth::{Auth, Scope},
+    db,
+    error::{ApiError, ApiResult},
+    events::{self, NewEvent},
+};
+
+/// The run every control-plane event of an organisation chains onto.
+///
+/// Derived from the org id, so it is the same run forever without a table to
+/// look it up in, and different for every tenant.
+pub fn control_run(org_id: Uuid) -> Uuid {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_OID,
+        format!("trazium:control:{org_id}").as_bytes(),
+    )
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ref {
+    pub workflow: String,
+    pub env: String,
+    /// Null when nothing has ever been promoted here.
+    pub hash: Option<String>,
+    pub previous_hash: Option<String>,
+    pub updated_by: Option<String>,
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+const COLUMNS: &str = "workflow_slug, env_slug, def_hash, previous_hash, updated_by, updated_at";
+
+fn row_to_ref(r: &sqlx::postgres::PgRow) -> Ref {
+    Ref {
+        workflow: r.get("workflow_slug"),
+        env: r.get("env_slug"),
+        hash: r.get("def_hash"),
+        previous_hash: r.get("previous_hash"),
+        updated_by: r.get("updated_by"),
+        updated_at: r.get("updated_at"),
+    }
+}
+
+/// `GET /v1/refs` — every pointer in the organisation. What is live, everywhere.
+pub async fn list(State(pool): State<PgPool>, auth: Auth) -> ApiResult<Json<Vec<Ref>>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let rows = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM refs ORDER BY workflow_slug, env_slug"
+    ))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(rows.iter().map(row_to_ref).collect()))
+}
+
+/// `GET /v1/workflows/{slug}/refs` — every stage of the pipeline, including the
+/// ones holding nothing.
+///
+/// The empty stages matter: "staging has never had this workflow" is the
+/// answer a promotion screen needs, and an absent row would render as an absent
+/// environment instead.
+pub async fn for_workflow(
+    State(pool): State<PgPool>,
+    auth: Auth,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<Vec<Ref>>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+
+    let known: i64 = sqlx::query_scalar("SELECT count(*) FROM workflows WHERE slug = $1")
+        .bind(&slug)
+        .fetch_one(&mut *tx)
+        .await?;
+    if known == 0 {
+        return Err(ApiError::NotFound);
+    }
+
+    let rows = sqlx::query(
+        "SELECT e.slug AS env_slug, $1::text AS workflow_slug,
+                r.def_hash, r.previous_hash, r.updated_by, r.updated_at
+         FROM environments e
+         LEFT JOIN refs r ON r.env_slug = e.slug AND r.workflow_slug = $1
+         WHERE e.kind <> 'draft'
+         ORDER BY e.rank",
+    )
+    .bind(&slug)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(rows.iter().map(row_to_ref).collect()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Promotion {
+    pub def_hash: String,
+}
+
+/// `PUT /v1/workflows/{slug}/refs/{env}` — point an environment at a version.
+///
+/// Scoped `deploy`: this is the one call that changes what runs in production,
+/// and it is deliberately not `write`, so a token that can push definitions
+/// cannot also decide which of them is live.
+pub async fn promote(
+    State(pool): State<PgPool>,
+    State(store): State<Arc<trazium_core::payload::PayloadStore>>,
+    auth: Auth,
+    Path((slug, env)): Path<(String, String)>,
+    Json(input): Json<Promotion>,
+) -> ApiResult<Json<Ref>> {
+    auth.require(Scope::Deploy)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+
+    /* Each of these is a different sentence to read at 3am, so they are three
+    checks rather than one foreign key violation. */
+    let workflow: i64 = sqlx::query_scalar("SELECT count(*) FROM workflows WHERE slug = $1")
+        .bind(&slug)
+        .fetch_one(&mut *tx)
+        .await?;
+    if workflow == 0 {
+        return Err(ApiError::NotFound);
+    }
+
+    let target: Option<String> =
+        sqlx::query_scalar("SELECT kind::text FROM environments WHERE slug = $1")
+            .bind(&env)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(kind) = target else {
+        return Err(ApiError::BadRequest(format!(
+            "this organisation has no environment `{env}`"
+        )));
+    };
+    if kind == "draft" {
+        return Err(ApiError::BadRequest(
+            "draft is where a workflow is written, not somewhere to promote into".into(),
+        ));
+    }
+
+    let known: i64 = sqlx::query_scalar("SELECT count(*) FROM definitions WHERE def_hash = $1")
+        .bind(&input.def_hash)
+        .fetch_one(&mut *tx)
+        .await?;
+    if known == 0 {
+        return Err(ApiError::BadRequest(format!(
+            "no definition {} — push it before promoting it",
+            input.def_hash
+        )));
+    }
+
+    let previous: Option<String> =
+        sqlx::query_scalar("SELECT def_hash FROM refs WHERE workflow_slug = $1 AND env_slug = $2")
+            .bind(&slug)
+            .bind(&env)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+    /* Promoting what is already there is not an error and not a second event:
+    a pipeline that redeploys an unchanged commit should be quiet. */
+    if previous.as_deref() == Some(input.def_hash.as_str()) {
+        let row = sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM refs WHERE workflow_slug = $1 AND env_slug = $2"
+        ))
+        .bind(&slug)
+        .bind(&env)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(Json(row_to_ref(&row)));
+    }
+
+    let actor = format!("token:{}", auth.token_id);
+    let row = sqlx::query(&format!(
+        "INSERT INTO refs (org_id, workflow_slug, env_slug, def_hash, previous_hash, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (org_id, workflow_slug, env_slug) DO UPDATE
+           SET def_hash = EXCLUDED.def_hash,
+               previous_hash = refs.def_hash,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = now()
+         RETURNING {COLUMNS}"
+    ))
+    .bind(auth.org_id)
+    .bind(&slug)
+    .bind(&env)
+    .bind(&input.def_hash)
+    .bind(&previous)
+    .bind(&actor)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    /* The pointer and the record of moving it land in one transaction. A
+    promotion nobody can prove happened is the failure this product exists to
+    prevent. */
+    events::append(
+        &mut tx,
+        &store,
+        auth.org_id,
+        NewEvent {
+            run_id: control_run(auth.org_id),
+            event_type: "ref.updated".into(),
+            actor,
+            node: Some(format!("{slug}@{env}")),
+            payload: serde_json::json!({
+                "workflow": slug,
+                "env": env,
+                "from": previous,
+                "to": input.def_hash,
+            }),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(row_to_ref(&row)))
+}
+
+/// `GET /v1/environments` — the organisation's pipeline, in promotion order.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentDef {
+    pub slug: String,
+    pub name: String,
+    pub rank: i32,
+    pub kind: String,
+    pub mandatory: bool,
+    pub description: String,
+}
+
+pub async fn environments(
+    State(pool): State<PgPool>,
+    auth: Auth,
+) -> ApiResult<Json<Vec<EnvironmentDef>>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id.to_string()).await?;
+    let rows = sqlx::query(
+        "SELECT slug, name, rank, kind::text AS kind, mandatory, description
+         FROM environments ORDER BY rank",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| EnvironmentDef {
+                slug: r.get("slug"),
+                name: r.get("name"),
+                rank: r.get("rank"),
+                kind: r.get("kind"),
+                mandatory: r.get("mandatory"),
+                description: r.get("description"),
+            })
+            .collect(),
+    ))
+}

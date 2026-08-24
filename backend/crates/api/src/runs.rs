@@ -5,10 +5,12 @@
 //! workflow was changed afterwards" is the first thing anyone asks when an
 //! execution is questioned.
 //!
-//! Execution happens in a background task, so the request returns as soon as
-//! the run exists rather than when it finishes. The run is durable before the
-//! response is sent — a crash between the two leaves a run the recovery pass
-//! picks up (F-020), not a request that lied.
+//! Creating a run enqueues it. The request returns as soon as the run and its
+//! queue entry exist — in one transaction, so there is no state where a run
+//! exists and nothing is going to pick it up — and a worker claims it when the
+//! organisation has a slot free. A tenant at its concurrency limit sees its
+//! runs wait as `pending`, which is what "queued" means here: the state a run
+//! is in before anybody has started it.
 
 use std::sync::Arc;
 
@@ -25,6 +27,7 @@ use trazium_runtime::{
     EngineError,
     engine::{self, State as RunState},
     events::{NewEvent, append},
+    queue,
 };
 use uuid::Uuid;
 
@@ -158,6 +161,19 @@ pub async fn create(
     .fetch_one(&mut *tx)
     .await?;
 
+    /* The run and its place in the queue, together. A run that existed without
+    a queue entry would be a run nobody was going to start. */
+    queue::enqueue(&mut tx, org_id, id).await?;
+
+    /* The input goes into the run's first event, so the worker that picks this
+    up — possibly in another process — needs nothing handed to it. */
+    let run = engine::Run {
+        id,
+        org_id,
+        actor: auth.actor(),
+    };
+    engine::start(&mut tx, &store, &run, input.input).await?;
+
     let row = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM runs r JOIN workflows w
            ON w.org_id = r.org_id AND w.slug = r.workflow_slug
@@ -166,26 +182,14 @@ pub async fn create(
     .bind(id)
     .fetch_one(&mut *tx)
     .await?;
-    let run = row_to_run(&row);
+    let created = row_to_run(&row);
     tx.commit().await?;
 
-    /* Durable before the response goes out, executed after it. A caller gets a
-    run id it can poll or watch; a crash in between is a run the recovery
-    pass finds, not a request that lied about starting something. */
-    let engine_run = engine::Run {
-        id,
-        org_id,
-        actor: auth.actor(),
-    };
-    let pool = pool.clone();
-    let store = store.clone();
-    tokio::spawn(async move {
-        if let Err(e) = engine::execute(&pool, &store, &engine_run, &def, input.input).await {
-            eprintln!("run {id} could not be executed: {e}");
-        }
-    });
+    /* The definition was parsed on the way in, so a version that cannot be
+    read is refused here rather than by a worker nobody is watching. */
+    drop(def);
 
-    Ok((StatusCode::ACCEPTED, Json(run)))
+    Ok((StatusCode::ACCEPTED, Json(created)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -307,6 +311,30 @@ pub async fn cancel(
     }
 
     get(State(pool), auth, Path(id)).await
+}
+
+/// `GET /v1/usage/slots` — how busy this organisation is, and how busy it may
+/// be.
+///
+/// The numbers the header counter shows are the numbers the limiter enforces,
+/// read from the same place, so "2/3 running" is never a different truth from
+/// what the queue is doing.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Slots {
+    pub running: i64,
+    pub queued: i64,
+    pub concurrency: i32,
+}
+
+pub async fn slots(State(pool): State<PgPool>, auth: Principal) -> ApiResult<Json<Slots>> {
+    auth.require(Scope::Read)?;
+    let (running, queued, concurrency) = queue::slots(&pool, auth.org_id()).await?;
+    Ok(Json(Slots {
+        running,
+        queued,
+        concurrency,
+    }))
 }
 
 /// Every state the schema knows, so a UI can build its filter without

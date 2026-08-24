@@ -53,6 +53,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/workflows/{slug}/refs", get(refs::for_workflow))
         .route("/v1/workflows/{slug}/refs/{env}", put(refs::promote))
         .route("/v1/runs", get(runs::list).post(runs::create))
+        .route("/v1/usage/slots", get(runs::slots))
         .route("/v1/runs/{id}", get(runs::get))
         .route("/v1/runs/{id}/cancel", post(runs::cancel))
         .route("/v1/runs/{id}/events", get(events::list))

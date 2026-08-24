@@ -11,6 +11,7 @@
 
 pub mod engine;
 pub mod events;
+pub mod queue;
 
 use trazium_core::{canon::CanonError, def::DefError, payload::PayloadError};
 

@@ -45,6 +45,9 @@ struct Snapshot {
     refs: Vec<Value>,
     definitions: Vec<Value>,
     history: Vec<Value>,
+    runs: Vec<Value>,
+    /// running, queued, limit — what the queue is doing right now.
+    slots: (i64, i64, i64),
     /// None until the chain has been verified this session — a badge nobody
     /// asked for is a badge nobody trusts.
     chain: Option<(bool, String)>,
@@ -95,6 +98,14 @@ impl Snapshot {
         snap.refs = client.refs().await.unwrap_or_default();
         snap.definitions = client.definitions().await.unwrap_or_default();
         snap.history = client.control_history().await.unwrap_or_default();
+        snap.runs = client.runs("?limit=8").await.unwrap_or_default();
+        if let Ok(slots) = client.slots().await {
+            snap.slots = (
+                slots["running"].as_i64().unwrap_or(0),
+                slots["queued"].as_i64().unwrap_or(0),
+                slots["concurrency"].as_i64().unwrap_or(0),
+            );
+        }
         snap
     }
 
@@ -201,7 +212,14 @@ fn draw(frame: &mut Frame, snap: &Snapshot, selected: &mut ListState, status: &s
         .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
         .split(rows[2]);
 
-    versions(frame, columns[0], snap, selected);
+    /* The left column is what changed and what is running; the right is what is
+    live and how it got there. */
+    let left = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+        .split(columns[0]);
+    versions(frame, left[0], snap, selected);
+    recent_runs(frame, left[1], snap);
 
     let right = Layout::default()
         .direction(Direction::Vertical)
@@ -338,6 +356,51 @@ fn versions(frame: &mut Frame, area: Rect, snap: &Snapshot, selected: &mut ListS
         .highlight_symbol("");
 
     frame.render_stateful_widget(list, area, selected);
+}
+
+/// The last few executions: state, workflow, how long it took. A queue is only
+/// interesting when you can see what came out of it.
+fn recent_runs(frame: &mut Frame, area: Rect, snap: &Snapshot) {
+    let items: Vec<ListItem> = snap
+        .runs
+        .iter()
+        .map(|r| {
+            let state = r["state"].as_str().unwrap_or_default();
+            ListItem::new(Line::from(vec![
+                Span::styled(
+                    format!("{state:<10}"),
+                    match state {
+                        "completed" => Style::default().fg(GOOD),
+                        "failed" => Style::default().fg(BAD),
+                        "running" => Style::default().fg(COPPER),
+                        _ => Style::default().fg(FAINT),
+                    },
+                ),
+                Span::styled(
+                    format!("{:<16.16}", r["workflow"].as_str().unwrap_or_default()),
+                    Style::default().fg(BONE),
+                ),
+                Span::styled(
+                    r["durationMs"]
+                        .as_i64()
+                        .map(|ms| format!("{ms:>6}ms"))
+                        .unwrap_or_else(|| "     —".into()),
+                    Style::default().fg(FAINT),
+                ),
+            ]))
+        })
+        .collect();
+
+    let items = if items.is_empty() {
+        vec![ListItem::new(Line::from(Span::styled(
+            "nothing has run yet",
+            Style::default().fg(FAINT),
+        )))]
+    } else {
+        items
+    };
+
+    frame.render_widget(List::new(items).block(panel("runs")), area);
 }
 
 /// Workflows down the side, the customer's pipeline across the top, and what
@@ -478,6 +541,12 @@ pub fn preview(width: u16, height: u16) -> String {
             serde_json::json!({"actor":"token:ci","createdAt":"2026-08-21T09:15:00Z","payload":{"workflow":"screening","env":"prod","from":null,"to":"9f3ac21b77de4410"}}),
             serde_json::json!({"actor":"token:mgp","createdAt":"2026-08-24T11:03:00Z","payload":{"workflow":"screening","env":"staging","from":"9f3ac21b77de4410","to":"31bb90ac5512aa02"}}),
         ],
+        runs: vec![
+            serde_json::json!({"state":"completed","workflow":"screening","durationMs":412}),
+            serde_json::json!({"state":"running","workflow":"screening","durationMs":null}),
+            serde_json::json!({"state":"failed","workflow":"interviews","durationMs":88}),
+        ],
+        slots: (2, 4, 3),
         chain: Some((true, "every promotion recomputes".into())),
         error: None,
     };
@@ -573,6 +642,8 @@ mod tests {
                 "createdAt": "2026-08-24T11:02:31.123456Z",
                 "payload": { "workflow": "screening", "env": "prod", "from": null, "to": "aaaabbbbccccddddeeee" }
             })],
+            runs: vec![json!({"state":"completed","workflow":"screening","durationMs":412})],
+            slots: (1, 0, 3),
             chain: Some((false, "seq 3: stored abc, recomputed def".into())),
             error: None,
         };

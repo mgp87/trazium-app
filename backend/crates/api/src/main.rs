@@ -37,6 +37,18 @@ async fn main() {
         workos: api::workos::Workos::from_env(),
     };
 
+    /* Claims held by workers that are not coming back. The run is safe either
+    way — the engine resumes from the log — so this only makes it claimable
+    again. Generous, because a worker that is merely slow must not have its
+    work taken from under it. */
+    match trazium_runtime::queue::release_stale(&state.pool, std::time::Duration::from_secs(300))
+        .await
+    {
+        Ok(0) => {}
+        Ok(n) => println!("released {n} stale claim(s)"),
+        Err(e) => eprintln!("could not release stale claims: {e}"),
+    }
+
     /* Runs that were executing when this process (or its predecessor) stopped.
     Each continues from the first step that never completed — the difference
     between "we lost your run" and a pause nobody noticed. */
@@ -45,6 +57,16 @@ async fn main() {
         Ok(n) => println!("resumed {n} interrupted run(s)"),
         Err(e) => eprintln!("could not resume interrupted runs: {e}"),
     }
+
+    /* The workers. How many is a deployment's business — the per-tenant limit
+    is enforced when they claim, so more workers means more tenants served at
+    once, never more slots for one of them. */
+    let workers = std::env::var("TRAZIUM_WORKERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4);
+    trazium_runtime::queue::start(&state.pool, &state.payloads, workers);
+    println!("{workers} worker(s) draining the queue");
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     println!("trazium-api listening on {addr}");

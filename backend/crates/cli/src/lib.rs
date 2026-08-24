@@ -229,6 +229,11 @@ impl Client {
         self.verify(&run.to_string()).await
     }
 
+    pub async fn slots(&self) -> Result<serde_json::Value> {
+        self.send(reqwest::Method::GET, "/v1/usage/slots", None)
+            .await
+    }
+
     pub async fn runs(&self, filter: &str) -> Result<Vec<serde_json::Value>> {
         Ok(self
             .send(reqwest::Method::GET, &format!("/v1/runs{filter}"), None)

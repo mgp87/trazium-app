@@ -4,7 +4,7 @@ import { Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { RunsTable } from '#/components/runs-table'
 import { Btn, Empty, PageHeader, Select } from '#/components/ui'
-import { listEnvironments, listRuns, listWorkflows, type Scope } from '#/lib/api/client'
+import { getSlots, listEnvironments, listRuns, listWorkflows, type Scope } from '#/lib/api/client'
 import type { RunState } from '#/lib/api/types'
 import { count } from '#/lib/format'
 import { RANGE_KEYS, type RangeKey } from '#/lib/range'
@@ -76,6 +76,9 @@ export async function loadRuns(scope: Scope, deps: RunsSearch) {
     ),
     workflows: await listWorkflows(scope),
     environments: await listEnvironments(),
+    /* The queue's own numbers. Best-effort: a header counter is not worth
+       failing a page over, and a signed-out visitor still gets the list. */
+    slots: await getSlots().catch(() => null),
   }
 }
 
@@ -83,6 +86,7 @@ export function RunsScreen({
   runs,
   workflows,
   environments,
+  slots,
   search,
 }: Awaited<ReturnType<typeof loadRuns>> & { search: RunsSearch }) {
   /* Search-only navigation resolves against the current location, so the one
@@ -123,8 +127,22 @@ export function RunsScreen({
         title={m.runs_title()}
         subtitle={m.runs_subtitle()}
         actions={
-          <span className="app-label text-bone-faint">
-            {m.runs_count({ count: count(runs.length, locale) })}
+          <span className="flex items-center gap-4">
+            {/* What the queue is doing, in the numbers the limiter enforces:
+                a person who sees "3/3 running" knows why the next run waits,
+                without anyone having to explain concurrency to them. */}
+            {slots ? (
+              <span className="app-data text-bone-faint">
+                {slots.queued > 0 ? `${slots.queued} queued · ` : ''}
+                <span className={slots.running >= slots.concurrency ? 'text-copper' : undefined}>
+                  {slots.running}/{slots.concurrency}
+                </span>{' '}
+                running
+              </span>
+            ) : null}
+            <span className="app-label text-bone-faint">
+              {m.runs_count({ count: count(runs.length, locale) })}
+            </span>
           </span>
         }
       />

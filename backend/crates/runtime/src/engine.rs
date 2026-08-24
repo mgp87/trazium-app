@@ -64,6 +64,34 @@ pub struct Run {
     pub actor: String,
 }
 
+/// Record that a run exists and what it was given, in the caller's transaction.
+///
+/// Separate from [`execute`] because the two happen at different times now: a
+/// run is created and queued by a request, and executed later by whichever
+/// worker has a slot. The input lives in this event, which is why the worker
+/// needs nothing handed to it.
+pub async fn start(
+    tx: &mut sqlx::PgConnection,
+    store: &PayloadStore,
+    run: &Run,
+    input: Value,
+) -> Result<(), EngineError> {
+    append(
+        tx,
+        store,
+        run.org_id,
+        NewEvent {
+            run_id: run.id,
+            event_type: "run.started".into(),
+            actor: run.actor.clone(),
+            node: None,
+            payload: json!({ "input": input }),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 /// Start a run that has just been created, or continue one that was
 /// interrupted. Both paths are the same walk; the only difference is what the
 /// log already says.
@@ -462,6 +490,10 @@ async fn tenant_tx(
 /// Called at boot. Each is continued from the first step that never completed,
 /// which is the difference between "we lost your run" and a pause nobody
 /// noticed.
+///
+/// Since F-021 this is the belt to the queue's braces: a worker that dies has
+/// its claim released by the reaper, and this pass catches anything that
+/// predates the queue or slipped past it.
 pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize, EngineError> {
     /* Boot has no tenant to scope by and RLS would hand an unscoped connection
     nothing, so this one read goes through a SECURITY DEFINER function
@@ -485,14 +517,14 @@ pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize
 
         // The input is in the run's own first event, which is why nothing else
         // has to remember it.
-        let input = first_input(pool, &run).await?;
+        let input = input_of(pool, &run).await?;
         execute(pool, store, &run, &def, input).await?;
         resumed += 1;
     }
     Ok(resumed)
 }
 
-async fn first_input(pool: &PgPool, run: &Run) -> Result<Value, EngineError> {
+pub async fn input_of(pool: &PgPool, run: &Run) -> Result<Value, EngineError> {
     let mut tx = tenant_tx(pool, run.org_id).await?;
     let row = sqlx::query(
         "SELECT payload FROM events

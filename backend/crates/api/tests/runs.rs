@@ -107,6 +107,11 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
     let pool = api::db::connect(&app_url);
     let app = router(&pool, store.clone());
 
+    /* The workers, as `main` starts them. Two, so the test is exercising a
+    claim that several of them compete for rather than a queue with one
+    reader. */
+    trazium_runtime::queue::start(&pool, &store, 2);
+
     // ---------------------------------------------- push it and make it live
     let (status, body) = call(&app, "POST", "/v1/definitions", &key, Some(SCREENING)).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");

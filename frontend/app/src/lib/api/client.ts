@@ -316,6 +316,26 @@ export async function saveDefinitionDraft(slug: string, def: WorkflowDefinition)
   return resolve(wf.revision)
 }
 
+/** GET /v1/usage/slots — how busy this organisation is, and how busy it may be.
+
+    The same numbers the queue enforces, read from the same place, so the header
+    counter is never a different truth from what the workers are doing. */
+export async function getSlots(): Promise<{
+  running: number
+  queued: number
+  concurrency: number
+}> {
+  return checked(
+    'GET /v1/usage/slots',
+    z.object({
+      running: z.number().int().nonnegative(),
+      queued: z.number().int().nonnegative(),
+      concurrency: z.number().int().positive(),
+    }),
+    api.get('/v1/usage/slots'),
+  )
+}
+
 /** GET /v1/usage?range= — a metered rollup, not a fold over raw runs. */
 export const getUsage = (range: UsageRange = '7d', scope?: Scope): Promise<UsageReport> =>
   resolve(fx.usage(range, inScopeOf(scope)))

@@ -23,6 +23,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use trazium_core::def::Definition;
 
+pub mod tui;
+
 /// Where the token lives. `~/.trazium/config.json`, or wherever `TRAZIUM_HOME`
 /// says — which is how the tests get their own, and how a CI job gets a
 /// throwaway one that dies with the container.
@@ -167,6 +169,64 @@ impl Client {
             )),
         )
         .await
+    }
+
+    pub async fn environments(&self) -> Result<Vec<serde_json::Value>> {
+        Ok(self
+            .send(reqwest::Method::GET, "/v1/environments", None)
+            .await?
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    pub async fn refs(&self) -> Result<Vec<serde_json::Value>> {
+        Ok(self
+            .send(reqwest::Method::GET, "/v1/refs", None)
+            .await?
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    pub async fn definitions(&self) -> Result<Vec<serde_json::Value>> {
+        Ok(self
+            .send(reqwest::Method::GET, "/v1/definitions", None)
+            .await?
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// The organisation's control-plane chain: the promotion history, derived
+    /// from the org id rather than looked up, exactly as the server derives it.
+    async fn control(&self) -> Result<uuid::Uuid> {
+        let me = self.me().await?;
+        let org: uuid::Uuid = me["org"]["id"]
+            .as_str()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| anyhow!("the api did not name an organisation"))?;
+        Ok(trazium_core::event::control_run(org))
+    }
+
+    pub async fn control_history(&self) -> Result<Vec<serde_json::Value>> {
+        let run = self.control().await?;
+        let page = self
+            .send(
+                reqwest::Method::GET,
+                &format!("/v1/runs/{run}/events?limit=200"),
+                None,
+            )
+            .await
+            // A tenant that has never promoted anything has no chain, and that
+            // is an empty history rather than a failure.
+            .unwrap_or(serde_json::Value::Null);
+        Ok(page["events"].as_array().cloned().unwrap_or_default())
+    }
+
+    pub async fn verify_control(&self) -> Result<serde_json::Value> {
+        let run = self.control().await?;
+        self.verify(&run.to_string()).await
     }
 
     pub async fn verify(&self, run: &str) -> Result<serde_json::Value> {

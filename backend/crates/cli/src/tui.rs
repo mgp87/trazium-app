@@ -1,0 +1,645 @@
+//! `trazium dash` — what is live, what changed it, and whether it still adds up.
+//!
+//! A terminal is where the launch customer already lives, so this is not a
+//! consolation prize for the web app: it is the fastest answer to the three
+//! questions a platform team asks between deploys. Which version is in which
+//! environment. Who moved it, and when. Does the record still verify.
+//!
+//! Everything here reads `/v1` with the same token `push` uses. No endpoint
+//! exists for this screen — it is composed from the ones a customer's own
+//! scripts can call, which is the point.
+
+use std::time::Duration;
+
+use anyhow::Result;
+use ratatui::{
+    Frame,
+    crossterm::event::{self, Event, KeyCode, KeyEventKind},
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, BorderType, Borders, Cell, List, ListItem, ListState, Paragraph, Row, Table},
+};
+use serde_json::Value;
+
+use crate::Client;
+
+/* The design system's ink and copper, as close as a terminal palette gets.
+Copper is the accent and is spent sparingly: on the thing that changed and
+the thing that is wrong. */
+const COPPER: Color = Color::Rgb(199, 122, 72);
+const BONE: Color = Color::Rgb(232, 226, 216);
+const FAINT: Color = Color::Rgb(126, 122, 116);
+const GOOD: Color = Color::Rgb(122, 168, 116);
+const BAD: Color = Color::Rgb(198, 92, 84);
+
+/// Everything the screen shows, fetched together so the panels always agree
+/// with each other.
+#[derive(Default)]
+struct Snapshot {
+    org: String,
+    slug: String,
+    plan: String,
+    scopes: String,
+    environments: Vec<(String, String)>,
+    refs: Vec<Value>,
+    definitions: Vec<Value>,
+    history: Vec<Value>,
+    /// None until the chain has been verified this session — a badge nobody
+    /// asked for is a badge nobody trusts.
+    chain: Option<(bool, String)>,
+    error: Option<String>,
+}
+
+impl Snapshot {
+    async fn fetch(client: &Client) -> Self {
+        let mut snap = Self::default();
+
+        match client.me().await {
+            Ok(me) => {
+                snap.org = me["org"]["name"].as_str().unwrap_or("?").into();
+                snap.slug = me["org"]["slug"].as_str().unwrap_or("?").into();
+                snap.plan = me["org"]["plan"].as_str().unwrap_or("").into();
+                snap.scopes = me["token"]["scopes"]
+                    .as_array()
+                    .map(|s| {
+                        s.iter()
+                            .filter_map(|v| v.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .unwrap_or_default();
+            }
+            Err(e) => snap.error = Some(e.to_string()),
+        }
+
+        snap.environments = client
+            .environments()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e["kind"] != "draft")
+            .map(|e| {
+                (
+                    e["slug"].as_str().unwrap_or_default().to_string(),
+                    e["name"].as_str().unwrap_or_default().to_string(),
+                )
+            })
+            .collect();
+        snap.refs = client.refs().await.unwrap_or_default();
+        snap.definitions = client.definitions().await.unwrap_or_default();
+        snap.history = client.control_history().await.unwrap_or_default();
+        snap
+    }
+
+    fn live_hash(&self, workflow: &str, env: &str) -> Option<&str> {
+        self.refs
+            .iter()
+            .find(|r| r["workflow"] == workflow && r["env"] == env)
+            .and_then(|r| r["hash"].as_str())
+    }
+
+    fn workflows(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .refs
+            .iter()
+            .filter_map(|r| r["workflow"].as_str().map(str::to_string))
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+}
+
+pub async fn dashboard(client: &Client) -> Result<()> {
+    let mut snap = Snapshot::fetch(client).await;
+    let mut selected = ListState::default();
+    selected.select(if snap.definitions.is_empty() {
+        None
+    } else {
+        Some(0)
+    });
+    let mut status = String::from("r refresh · v verify the record · q quit");
+
+    let mut terminal = ratatui::init();
+    let outcome = loop {
+        if let Err(e) = terminal.draw(|frame| draw(frame, &snap, &mut selected, &status)) {
+            break Err(e.into());
+        }
+
+        /* A 250ms poll rather than a stream: this screen has no animation and
+        no push channel to listen to, and a redraw four times a second is
+        already more than a dashboard needs. */
+        if !event::poll(Duration::from_millis(250))? {
+            continue;
+        }
+        let Event::Key(key) = event::read()? else {
+            continue;
+        };
+        if key.kind != KeyEventKind::Press {
+            continue;
+        }
+
+        match key.code {
+            KeyCode::Char('q') | KeyCode::Esc => break Ok(()),
+            KeyCode::Char('r') => {
+                status = "refreshing…".into();
+                let _ = terminal.draw(|frame| draw(frame, &snap, &mut selected, &status));
+                snap = Snapshot::fetch(client).await;
+                status = "r refresh · v verify the record · q quit".into();
+            }
+            KeyCode::Char('v') => {
+                status = "verifying…".into();
+                let _ = terminal.draw(|frame| draw(frame, &snap, &mut selected, &status));
+                snap.chain = Some(match client.verify_control().await {
+                    Ok(report) => {
+                        let ok = report["exitCode"].as_i64() == Some(0);
+                        let detail = report["checks"]
+                            .as_array()
+                            .and_then(|c| c.iter().find(|c| c["verdict"] == "fail"))
+                            .and_then(|c| c["detail"].as_str())
+                            .unwrap_or("every promotion recomputes")
+                            .to_string();
+                        (ok, detail)
+                    }
+                    Err(e) => (false, e.to_string()),
+                });
+                status = "r refresh · v verify the record · q quit".into();
+            }
+            KeyCode::Down | KeyCode::Char('j') => selected.select_next(),
+            KeyCode::Up | KeyCode::Char('k') => selected.select_previous(),
+            _ => {}
+        }
+    };
+
+    ratatui::restore();
+    outcome
+}
+
+fn draw(frame: &mut Frame, snap: &Snapshot, selected: &mut ListState, status: &str) {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // title
+            Constraint::Length(3), // the numbers
+            Constraint::Min(6),    // the panels
+            Constraint::Length(1), // keys
+        ])
+        .split(frame.area());
+
+    header(frame, rows[0], snap);
+    tiles(frame, rows[1], snap);
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
+        .split(rows[2]);
+
+    versions(frame, columns[0], snap, selected);
+
+    let right = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(columns[1]);
+    pipeline(frame, right[0], snap, selected);
+    history(frame, right[1], snap);
+
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("  ", Style::default()),
+            Span::styled(status, Style::default().fg(FAINT)),
+        ])),
+        rows[3],
+    );
+}
+
+fn header(frame: &mut Frame, area: Rect, snap: &Snapshot) {
+    let mut spans = vec![
+        Span::styled("  trazium ", Style::default().fg(COPPER).bold()),
+        Span::styled(snap.org.clone(), Style::default().fg(BONE)),
+        Span::styled(format!("  {}  ", snap.slug), Style::default().fg(FAINT)),
+        Span::styled(snap.plan.clone(), Style::default().fg(FAINT)),
+    ];
+    if !snap.scopes.is_empty() {
+        spans.push(Span::styled(
+            format!("   scopes: {}", snap.scopes),
+            Style::default().fg(FAINT),
+        ));
+    }
+    if let Some(error) = &snap.error {
+        spans = vec![
+            Span::styled("  trazium ", Style::default().fg(COPPER).bold()),
+            Span::styled(error.clone(), Style::default().fg(BAD)),
+        ];
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The four numbers worth knowing at a glance, and the one badge.
+fn tiles(frame: &mut Frame, area: Rect, snap: &Snapshot) {
+    let live = snap.refs.iter().filter(|r| !r["hash"].is_null()).count();
+    let (badge, badge_style) = match &snap.chain {
+        None => ("unverified".to_string(), Style::default().fg(FAINT)),
+        Some((true, _)) => ("verified".to_string(), Style::default().fg(GOOD).bold()),
+        Some((false, _)) => ("DIVERGED".to_string(), Style::default().fg(BAD).bold()),
+    };
+
+    let cells = [
+        (
+            "versions",
+            snap.definitions.len().to_string(),
+            Style::default().fg(BONE),
+        ),
+        ("live pointers", live.to_string(), Style::default().fg(BONE)),
+        (
+            "environments",
+            snap.environments.len().to_string(),
+            Style::default().fg(BONE),
+        ),
+        (
+            "promotions",
+            snap.history.len().to_string(),
+            Style::default().fg(BONE),
+        ),
+        ("the record", badge, badge_style),
+    ];
+
+    let columns = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Ratio(1, cells.len() as u32); 5])
+        .split(area);
+
+    for (i, (label, value, style)) in cells.iter().enumerate() {
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Plain)
+            .border_style(Style::default().fg(FAINT));
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(value.clone(), *style),
+                Span::styled(format!("  {label}"), Style::default().fg(FAINT)),
+            ]))
+            .block(block),
+            columns[i],
+        );
+    }
+}
+
+fn panel(title: &str) -> Block<'_> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(FAINT))
+        .title(Span::styled(
+            format!(" {title} "),
+            Style::default().fg(COPPER),
+        ))
+}
+
+fn versions(frame: &mut Frame, area: Rect, snap: &Snapshot, selected: &mut ListState) {
+    let items: Vec<ListItem> = snap
+        .definitions
+        .iter()
+        .map(|d| {
+            let hash = d["defHash"].as_str().unwrap_or_default();
+            let live = snap
+                .refs
+                .iter()
+                .filter(|r| r["hash"].as_str() == Some(hash))
+                .filter_map(|r| r["env"].as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+
+            ListItem::new(Line::from(vec![
+                Span::styled(short(hash), Style::default().fg(BONE)),
+                Span::styled(
+                    format!("  {:<14.14}", d["name"].as_str().unwrap_or_default()),
+                    Style::default().fg(BONE),
+                ),
+                Span::styled(
+                    when(d["createdAt"].as_str().unwrap_or_default()),
+                    Style::default().fg(FAINT),
+                ),
+                // Where this exact version is live, which is the question the
+                // list is being read to answer.
+                Span::styled(format!("  {live}"), Style::default().fg(COPPER)),
+            ]))
+        })
+        .collect();
+
+    let list = List::new(items)
+        .block(panel("versions"))
+        .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
+        .highlight_symbol("");
+
+    frame.render_stateful_widget(list, area, selected);
+}
+
+/// Workflows down the side, the customer's pipeline across the top, and what
+/// each stage is holding in the cells. The selected version is picked out in
+/// copper wherever it is live.
+fn pipeline(frame: &mut Frame, area: Rect, snap: &Snapshot, selected: &mut ListState) {
+    let chosen = selected
+        .selected()
+        .and_then(|i| snap.definitions.get(i))
+        .and_then(|d| d["defHash"].as_str())
+        .unwrap_or_default();
+
+    let header = Row::new(
+        std::iter::once(Cell::from("workflow"))
+            .chain(
+                snap.environments
+                    .iter()
+                    .map(|(slug, _)| Cell::from(slug.clone())),
+            )
+            .collect::<Vec<_>>(),
+    )
+    .style(Style::default().fg(FAINT));
+
+    let rows: Vec<Row> = snap
+        .workflows()
+        .into_iter()
+        .map(|w| {
+            let mut cells = vec![Cell::from(w.clone()).style(Style::default().fg(BONE))];
+            for (env, _) in &snap.environments {
+                cells.push(match snap.live_hash(&w, env) {
+                    Some(h) if h == chosen => {
+                        Cell::from(short(h)).style(Style::default().fg(COPPER).bold())
+                    }
+                    Some(h) => Cell::from(short(h)).style(Style::default().fg(BONE)),
+                    None => Cell::from("—").style(Style::default().fg(FAINT)),
+                });
+            }
+            Row::new(cells)
+        })
+        .collect();
+
+    let widths = std::iter::once(Constraint::Length(18))
+        .chain(snap.environments.iter().map(|_| Constraint::Length(14)))
+        .collect::<Vec<_>>();
+
+    frame.render_widget(
+        Table::new(rows, widths).header(header).block(panel("live")),
+        area,
+    );
+}
+
+/// Who moved production, and when. The chain, read as prose.
+fn history(frame: &mut Frame, area: Rect, snap: &Snapshot) {
+    let mut items: Vec<ListItem> = snap
+        .history
+        .iter()
+        .rev()
+        .map(|e| {
+            let p = &e["payload"];
+            let from = p["from"]
+                .as_str()
+                .map(short)
+                .unwrap_or_else(|| "nothing".into());
+            ListItem::new(Line::from(vec![
+                Span::styled(
+                    when(e["createdAt"].as_str().unwrap_or_default()),
+                    Style::default().fg(FAINT),
+                ),
+                Span::styled(
+                    format!(
+                        "  {} @ {}  ",
+                        p["workflow"].as_str().unwrap_or("?"),
+                        p["env"].as_str().unwrap_or("?")
+                    ),
+                    Style::default().fg(BONE),
+                ),
+                Span::styled(from, Style::default().fg(FAINT)),
+                Span::styled(" → ", Style::default().fg(FAINT)),
+                Span::styled(
+                    p["to"].as_str().map(short).unwrap_or_default(),
+                    Style::default().fg(COPPER),
+                ),
+                Span::styled(
+                    format!("  by {}", actor(e["actor"].as_str().unwrap_or_default())),
+                    Style::default().fg(FAINT),
+                ),
+            ]))
+        })
+        .collect();
+
+    if let Some((ok, detail)) = &snap.chain {
+        items.insert(
+            0,
+            ListItem::new(Line::from(Span::styled(
+                if *ok {
+                    format!("✓ {detail}")
+                } else {
+                    format!("✗ {detail}")
+                },
+                Style::default().fg(if *ok { GOOD } else { BAD }),
+            ))),
+        );
+    }
+    if items.is_empty() {
+        items.push(ListItem::new(Line::from(Span::styled(
+            "nothing has been promoted yet",
+            Style::default().fg(FAINT),
+        ))));
+    }
+
+    frame.render_widget(List::new(items).block(panel("promotions")), area);
+}
+
+/// Render one frame into a string. Used by the render tests, and by anyone who
+/// wants to look at the screen without a terminal.
+pub fn preview(width: u16, height: u16) -> String {
+    let snap = Snapshot {
+        org: "Acme Talent".into(),
+        slug: "acme".into(),
+        plan: "Early access".into(),
+        scopes: "read write deploy".into(),
+        environments: vec![
+            ("staging".into(), "Staging".into()),
+            ("prod".into(), "Production".into()),
+        ],
+        refs: vec![
+            serde_json::json!({"workflow":"screening","env":"prod","hash":"9f3ac21b77de4410"}),
+            serde_json::json!({"workflow":"screening","env":"staging","hash":"31bb90ac5512aa02"}),
+            serde_json::json!({"workflow":"interviews","env":"prod","hash":"c4471aa0091bbd12"}),
+        ],
+        definitions: vec![
+            serde_json::json!({"defHash":"31bb90ac5512aa02","name":"screening","createdAt":"2026-08-24T11:02:31Z"}),
+            serde_json::json!({"defHash":"9f3ac21b77de4410","name":"screening","createdAt":"2026-08-21T09:14:02Z"}),
+            serde_json::json!({"defHash":"c4471aa0091bbd12","name":"interviews","createdAt":"2026-08-19T16:40:55Z"}),
+        ],
+        history: vec![
+            serde_json::json!({"actor":"token:ci","createdAt":"2026-08-19T16:41:00Z","payload":{"workflow":"interviews","env":"prod","from":null,"to":"c4471aa0091bbd12"}}),
+            serde_json::json!({"actor":"token:ci","createdAt":"2026-08-21T09:15:00Z","payload":{"workflow":"screening","env":"prod","from":null,"to":"9f3ac21b77de4410"}}),
+            serde_json::json!({"actor":"token:mgp","createdAt":"2026-08-24T11:03:00Z","payload":{"workflow":"screening","env":"staging","from":"9f3ac21b77de4410","to":"31bb90ac5512aa02"}}),
+        ],
+        chain: Some((true, "every promotion recomputes".into())),
+        error: None,
+    };
+
+    let mut state = ListState::default();
+    state.select(Some(0));
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height))
+        .expect("a test terminal");
+    terminal
+        .draw(|frame| {
+            draw(
+                frame,
+                &snap,
+                &mut state,
+                "r refresh · v verify the record · q quit",
+            )
+        })
+        .expect("draw");
+
+    let buffer = terminal.backend().buffer().clone();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn short(hash: &str) -> String {
+    hash.chars().take(12).collect()
+}
+
+/// `token:9f3a…` → `9f3a…`. The prefix is true of every actor on this screen
+/// and therefore tells a reader nothing.
+fn actor(raw: &str) -> String {
+    raw.strip_prefix("token:")
+        .unwrap_or(raw)
+        .chars()
+        .take(8)
+        .collect()
+}
+
+/// `2026-08-24T11:02:31.123456Z` → `08-24 11:02`. A dashboard is read at a
+/// glance, and the second something happened is never the question.
+fn when(iso: &str) -> String {
+    let date = iso.get(5..10).unwrap_or_default();
+    let time = iso.get(11..16).unwrap_or_default();
+    format!("{date} {time}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn timestamps_shrink_to_what_a_glance_needs() {
+        assert_eq!(when("2026-08-24T11:02:31.123456Z"), "08-24 11:02");
+        assert_eq!(when(""), " ");
+    }
+
+    /// One frame, rendered into a buffer. It catches what a human eye would on
+    /// the first run — a panel that panics on a narrow terminal, a column that
+    /// swallows its own text — without anyone having to look at it.
+    #[test]
+    fn the_screen_draws_what_it_was_given() {
+        let snap = Snapshot {
+            org: "Acme".into(),
+            slug: "acme".into(),
+            plan: "Early access".into(),
+            scopes: "read write deploy".into(),
+            environments: vec![
+                ("staging".into(), "Staging".into()),
+                ("prod".into(), "Production".into()),
+            ],
+            refs: vec![json!({
+                "workflow": "screening",
+                "env": "prod",
+                "hash": "aaaabbbbccccddddeeee"
+            })],
+            definitions: vec![json!({
+                "defHash": "aaaabbbbccccddddeeee",
+                "name": "screening",
+                "createdBy": "token:x",
+                "createdAt": "2026-08-24T11:02:31.123456Z"
+            })],
+            history: vec![json!({
+                "actor": "token:x",
+                "createdAt": "2026-08-24T11:02:31.123456Z",
+                "payload": { "workflow": "screening", "env": "prod", "from": null, "to": "aaaabbbbccccddddeeee" }
+            })],
+            chain: Some((false, "seq 3: stored abc, recomputed def".into())),
+            error: None,
+        };
+
+        let mut state = ListState::default();
+        state.select(Some(0));
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 24))
+            .expect("a test terminal");
+        terminal
+            .draw(|frame| draw(frame, &snap, &mut state, "q quit"))
+            .expect("draw");
+
+        let rendered: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+
+        for expected in [
+            "trazium",
+            "Acme",
+            "Early access", // who this is
+            "versions",
+            "live",
+            "promotions", // the panels
+            "screening",
+            "aaaabbbbcccc", // the data
+            "staging",
+            "prod",     // the pipeline, in order
+            "DIVERGED", // the badge that matters most
+            "q quit",
+        ] {
+            assert!(
+                rendered.contains(expected),
+                "the screen does not show `{expected}`"
+            );
+        }
+    }
+
+    /// A terminal nobody resized to fit us still has to render, and the panels
+    /// still have to say what they are.
+    #[test]
+    fn any_terminal_size_renders() {
+        for (w, h) in [(20u16, 8u16), (40, 12), (80, 24), (200, 60)] {
+            let rendered = preview(w, h);
+            assert!(!rendered.is_empty(), "{w}x{h} rendered nothing");
+            if w >= 80 {
+                assert!(rendered.contains("screening"), "{w}x{h}: {rendered}");
+                assert!(rendered.contains("promotions"), "{w}x{h}: {rendered}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pipeline_reads_the_refs_it_was_given() {
+        let snap = Snapshot {
+            refs: vec![
+                json!({ "workflow": "screening", "env": "prod", "hash": "abc123def456789" }),
+                json!({ "workflow": "screening", "env": "staging", "hash": null }),
+                json!({ "workflow": "billing", "env": "prod", "hash": "999" }),
+            ],
+            ..Default::default()
+        };
+
+        assert_eq!(snap.workflows(), vec!["billing", "screening"]);
+        assert_eq!(snap.live_hash("screening", "prod"), Some("abc123def456789"));
+        assert_eq!(
+            snap.live_hash("screening", "staging"),
+            None,
+            "a stage holding nothing is not a stage holding something"
+        );
+        assert_eq!(snap.live_hash("screening", "nowhere"), None);
+    }
+}

@@ -27,6 +27,21 @@ use crate::canon::{self, CanonError};
 /// The hash a run's first event chains onto.
 pub const GENESIS: &str = "";
 
+/// The run every control-plane event of an organisation chains onto.
+///
+/// Promotions, and in time every other control-plane action (F-133), have no
+/// execution to belong to — but a promotion history in an ordinary table is one
+/// somebody can edit. Giving them a chain of their own makes them evidence,
+/// verifiable by the same `verify` as any execution. Derived from the org id so
+/// it is the same run forever with no table to look it up in, and different for
+/// every tenant.
+pub fn control_run(org_id: Uuid) -> Uuid {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_OID,
+        format!("trazium:control:{org_id}").as_bytes(),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Event {
     pub org_id: Uuid,

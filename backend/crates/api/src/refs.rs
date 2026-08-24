@@ -15,6 +15,12 @@
 
 use std::sync::Arc;
 
+use crate::{
+    auth::{Auth, Scope},
+    db,
+    error::{ApiError, ApiResult},
+    events::{self, NewEvent},
+};
 use axum::{
     Json,
     extract::{Path, State},
@@ -22,25 +28,8 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
-use uuid::Uuid;
 
-use crate::{
-    auth::{Auth, Scope},
-    db,
-    error::{ApiError, ApiResult},
-    events::{self, NewEvent},
-};
-
-/// The run every control-plane event of an organisation chains onto.
-///
-/// Derived from the org id, so it is the same run forever without a table to
-/// look it up in, and different for every tenant.
-pub fn control_run(org_id: Uuid) -> Uuid {
-    Uuid::new_v5(
-        &Uuid::NAMESPACE_OID,
-        format!("trazium:control:{org_id}").as_bytes(),
-    )
-}
+pub use trazium_core::event::control_run;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

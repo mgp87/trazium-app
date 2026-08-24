@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use trazium_cli::{Client, Config, login, promote, push, validate, verify};
+use trazium_cli::{Client, Config, login, promote, push, tui, validate, verify};
 
 #[derive(Parser)]
 #[command(
@@ -56,6 +56,8 @@ enum Command {
         #[arg(long, value_name = "HASH|PATH")]
         def: String,
     },
+    /// What is live, who moved it, and whether the record still adds up.
+    Dash,
     /// Recompute a run's chain. Exits 1 if it diverges.
     Verify {
         /// The run id.
@@ -113,6 +115,9 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Promote { workflow, env, def } => {
             let client = Client::new(Config::load()?);
             println!("{}", promote(&client, &workflow, &env, &def).await?);
+        }
+        Command::Dash => {
+            tui::dashboard(&Client::new(Config::load()?)).await?;
         }
         Command::Verify { run } => {
             let client = Client::new(Config::load()?);

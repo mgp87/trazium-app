@@ -27,7 +27,11 @@
 #            reachable). Rust has no HMR: rebuild with `up -d --build backend`,
 #            or run `cargo run -p api` on the host against these same services.
 #   app      http://localhost:3001  — the application (TanStack Start, HMR).
-#            Runs on fixtures; the backend is not wired in yet.
+#            Mostly fixtures still, but the screens that are wired (API tokens,
+#            environments, versions, refs) call the real /v1 with the signed-in
+#            person's WorkOS token, so they need WORKOS_CLIENT_ID and the app's
+#            own AuthKit variables set. Without them those screens report that
+#            you are not signed in, which is the truth.
 #   landing  http://localhost:4321  — trazium.ai (Astro dev).
 #   docs     http://localhost:4322  — trazium.dev (Astro dev).
 
@@ -165,10 +169,16 @@ services:
       # re-download the world on the next try.
       - buncache:/root/.bun/install/cache
     environment:
-      # Not read yet — the app runs on fixtures. Here so the seam's future
-      # fetch layer finds it without a compose change. Browser-side URL, so
-      # localhost (the published port), not the service name.
-      VITE_API_URL: http://localhost:8080/v1
+      # Server-side: the app calls /v1 from its own server functions, with the
+      # signed-in person's WorkOS token, so this is the service name and the
+      # browser never sees it — nor the token.
+      TRAZIUM_API: http://backend:8080
+      # AuthKit. Without these the wired screens correctly report that nobody
+      # is signed in; the fixture screens carry on regardless.
+      WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID:-}
+      WORKOS_API_KEY: ${WORKOS_API_KEY:-}
+      WORKOS_COOKIE_PASSWORD: ${WORKOS_COOKIE_PASSWORD:-}
+      WORKOS_REDIRECT_URI: ${WORKOS_REDIRECT_URI:-http://localhost:3001/api/auth/callback}
     depends_on:
       backend:
         condition: service_started

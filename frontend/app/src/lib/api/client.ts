@@ -10,6 +10,8 @@
 import { z } from 'zod'
 import { type RangeKey, resolveRange, within } from '../range'
 import {
+  apiTokenSchema,
+  definitionSchema,
   environmentDefSchema,
   parseResponse,
   runEventSchema,
@@ -19,6 +21,7 @@ import {
   workflowRefSchema,
 } from '../schema'
 import * as fx from './fixtures'
+import { api } from './http'
 import type {
   AlertChannel,
   AlertEvent,
@@ -69,7 +72,9 @@ async function resolve<T>(value: T): Promise<T> {
    failure at the edge instead of `undefined` three components deep. */
 async function checked<T>(route: string, schema: z.ZodType<T>, value: unknown): Promise<T> {
   if (LATENCY_MS > 0) await new Promise((r) => setTimeout(r, LATENCY_MS))
-  return parseResponse(route, schema, value)
+  // Takes a value or a promise of one, so a fixture and a fetch read alike at
+  // the call site and swapping one for the other is a one-line change.
+  return parseResponse(route, schema, await value)
 }
 
 export class NotFoundError extends Error {
@@ -96,8 +101,9 @@ export const listOrgs = (): Promise<Org[]> => resolve(fx.ORGS)
 /** GET /v1/org/members */
 export const listMembers = (): Promise<Member[]> => resolve(fx.MEMBERS)
 
-/** GET /v1/org/tokens */
-export const listTokens = (): Promise<ApiToken[]> => resolve(fx.TOKENS)
+/** GET /v1/tokens — real. Session plane: an API key cannot reach this. */
+export const listTokens = (): Promise<ApiToken[]> =>
+  checked('GET /v1/tokens', z.array(apiTokenSchema), api.get('/v1/tokens'))
 
 /** GET /v1/org/limits */
 export const getLimits = (): Promise<TenantLimits> => resolve(fx.LIMITS)
@@ -111,11 +117,15 @@ export const getActivity = (scope?: Scope) => resolve(fx.activity(inScopeOf(scop
 
 /** GET /v1/environments — the organisation's ordered pipeline. */
 export const listEnvironments = (): Promise<EnvironmentDef[]> =>
-  checked('GET /v1/environments', z.array(environmentDefSchema), fx.ENVIRONMENTS)
+  checked('GET /v1/environments', z.array(environmentDefSchema), api.get('/v1/environments'))
 
 /** GET /v1/workflows/:slug/refs — every stage, including the empty ones. */
 export const listRefs = (slug: string): Promise<WorkflowRef[]> =>
-  checked(`GET /v1/workflows/${slug}/refs`, z.array(workflowRefSchema), fx.refsFor(slug))
+  checked(
+    `GET /v1/workflows/${slug}/refs`,
+    z.array(workflowRefSchema),
+    api.get(`/v1/workflows/${slug}/refs`),
+  )
 
 /**
  * The scope of one request. A project narrows every list to its workflows;
@@ -146,7 +156,18 @@ export async function getWorkflow(slug: string): Promise<Workflow> {
 }
 
 /** GET /v1/definitions */
-export const listDefinitions = (): Promise<Definition[]> => resolve(fx.DEFINITIONS)
+export async function listDefinitions(): Promise<Definition[]> {
+  /* The API calls it `defHash` everywhere a run also names one; this type has
+     called it `hash` since before there was an API. Renaming either would
+     churn the other for nothing, so the seam maps it — which is what a seam is
+     for. */
+  const rows = (await api.get('/v1/definitions')) as Array<Record<string, unknown>>
+  return checked(
+    'GET /v1/definitions',
+    z.array(definitionSchema),
+    rows.map(({ defHash, ...rest }) => ({ ...rest, hash: defHash })),
+  )
+}
 
 export interface RunQuery {
   workflow?: string
@@ -479,31 +500,27 @@ export async function createToken(input: {
   kind: 'api' | 'mcp'
   expiresInDays: number | null
 }): Promise<{ token: ApiToken; secret: string }> {
-  const suffix = Math.random().toString(16).slice(2, 6)
-  const prefix = `trz_${input.kind}_${suffix}`
-  const token: ApiToken = {
-    id: `tok_${suffix}`,
+  /* The secret comes back from this one call and from nowhere else — the
+     server keeps an argon2 hash and the prefix, so no later request can
+     produce it again. */
+  const issued = (await api.post('/v1/tokens', {
     name: input.name.trim(),
-    prefix,
     scopes: input.scopes,
-    createdBy: 'you',
-    createdAt: new Date().toISOString(),
-    lastUsedAt: null,
-    expiresAt: input.expiresInDays
-      ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString()
-      : null,
+    kind: input.kind,
+    expiresInDays: input.expiresInDays,
+  })) as { token: unknown; secret: string }
+
+  return {
+    token: parseResponse('POST /v1/tokens', apiTokenSchema, issued.token),
+    secret: issued.secret,
   }
-  fx.TOKENS.push(token)
-  /* Shown once and never stored in a readable form — the list only ever gets
-     the prefix back. */
-  const secret = `${prefix}_${Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 10)).join('')}`
-  return resolve({ token, secret })
 }
 
 /** DELETE /v1/org/tokens/:id */
 export async function revokeToken(id: string): Promise<void> {
-  const at = fx.TOKENS.findIndex((t) => t.id === id)
-  if (at >= 0) fx.TOKENS.splice(at, 1)
+  // Takes effect on the next request that presents the key, not at the end of
+  // some cache window.
+  await api.del(`/v1/tokens/${id}`)
 }
 
 /** POST /v1/secrets — the value is written, never read back. */

@@ -76,7 +76,7 @@ export interface Member {
   status: 'active' | 'invited'
 }
 
-export type TokenScope = 'read' | 'write' | 'deploy' | 'admin'
+export type TokenScope = 'read' | 'write' | 'deploy' | 'admin' | 'ingest'
 
 export interface ApiToken {
   id: Uuid

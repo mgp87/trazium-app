@@ -106,6 +106,12 @@ pub struct DefinitionSummary {
     pub name: String,
     pub created_by: String,
     pub created_at: DateTime<Utc>,
+    /// How many nodes this version has. Cheap here, and the alternative is
+    /// every caller downloading a workflow body to count them.
+    pub node_count: i64,
+    /// The environments whose pointer is on this exact hash — the difference
+    /// between a version list and a deployment history.
+    pub refs: Vec<String>,
 }
 
 /// `GET /v1/definitions` — the organisation's versions, newest first.
@@ -120,9 +126,17 @@ pub async fn list(
 
     let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let rows = sqlx::query(
-        "SELECT def_hash, kind::text AS kind, content ->> 'name' AS name,
-                created_by, created_at
-         FROM definitions ORDER BY created_at DESC, def_hash LIMIT 200",
+        "SELECT d.def_hash, d.kind::text AS kind, d.content ->> 'name' AS name,
+                d.created_by, d.created_at,
+                coalesce(jsonb_array_length(d.content -> 'nodes'), 0) AS node_count,
+                coalesce(
+                  (SELECT array_agg(r.env_slug ORDER BY r.env_slug)
+                     FROM refs r WHERE r.def_hash = d.def_hash),
+                  ARRAY[]::text[]
+                ) AS refs
+         FROM definitions d
+         ORDER BY d.created_at DESC, d.def_hash
+         LIMIT 200",
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -136,6 +150,8 @@ pub async fn list(
                 name: r.get::<Option<String>, _>("name").unwrap_or_default(),
                 created_by: r.get("created_by"),
                 created_at: r.get("created_at"),
+                node_count: r.get::<i32, _>("node_count") as i64,
+                refs: r.get("refs"),
             })
             .collect(),
     ))

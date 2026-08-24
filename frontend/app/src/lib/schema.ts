@@ -18,10 +18,16 @@ import { z } from 'zod'
 
 /* ------------------------------------------------------------- primitives */
 
-/** Truncated for display: "b41f…9d2a". Full digests never reach the UI. */
+/* A content address, either whole or elided for display.
+
+   The API returns the whole 64-character digest — it is an address, and half
+   an address addresses nothing. The UI shortens it at the point of rendering
+   (`shortHash`), and the elided form is still accepted here because the
+   fixtures behind the screens that are not wired yet produce it. When the last
+   fixture goes, so does the second branch. */
 export const hashSchema = z
   .string()
-  .regex(/^[0-9a-f]{4}…[0-9a-f]{4}$/, 'expected a truncated hash like b41f…9d2a')
+  .regex(/^([0-9a-f]{64}|[0-9a-f]{4}…[0-9a-f]{4})$/, 'expected a blake3 digest, whole or elided')
 
 export const isoSchema = z.iso.datetime({ offset: true })
 
@@ -42,7 +48,9 @@ export const runStateSchema = z.enum([
 ])
 
 export const triggerKindSchema = z.enum(['webhook', 'cron', 'manual'])
-export const tokenScopeSchema = z.enum(['read', 'write', 'deploy', 'admin'])
+// `ingest` is reserved for external runtimes (F-116); no UI offers it yet,
+// but a key that holds it must still parse.
+export const tokenScopeSchema = z.enum(['read', 'write', 'deploy', 'admin', 'ingest'])
 export const roleSchema = z.enum(['owner', 'admin', 'developer', 'auditor'])
 
 /* ------------------------------------------------------------ definitions */
@@ -126,6 +134,27 @@ export const environmentDefSchema = z.object({
   kind: z.enum(['draft', 'standard', 'protected']),
   mandatory: z.boolean(),
   description: z.string(),
+})
+
+export const apiTokenSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  prefix: z.string().min(1),
+  scopes: z.array(tokenScopeSchema),
+  createdBy: z.string(),
+  createdAt: isoSchema,
+  lastUsedAt: isoSchema.nullable(),
+  expiresAt: isoSchema.nullable(),
+})
+
+export const definitionSchema = z.object({
+  hash: hashSchema,
+  kind: z.enum(['workflow', 'policy']),
+  name: z.string(),
+  createdBy: z.string(),
+  createdAt: isoSchema,
+  refs: z.array(environmentSchema),
+  nodeCount: z.number().int().nonnegative(),
 })
 
 export const workflowRefSchema = z.object({

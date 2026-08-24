@@ -1,0 +1,33 @@
+# A workflow is a file. This one is deliberately small: what the example is
+# demonstrating is the pipeline around it, not the workflow itself.
+#
+# Every field here is validated by `trazium validate` with no network and no
+# account, using the same parser the server uses. Editors get completion and
+# inline errors from the published schema:
+#   https://api.trazium.com/v1/schema/workflow-v1.json
+version: 1
+name: screening
+nodes:
+  - id: inbound
+    type: trigger.webhook
+    position: { x: 0, y: 0 }
+    config:
+      path: /hooks/screening
+
+  - id: score
+    type: model.llm
+    position: { x: 260, y: 0 }
+    config:
+      provider: anthropic
+      model: claude-sonnet-4-5
+      system: Score this candidate against the rubric. Justify every criterion.
+
+  - id: notify
+    type: connection.slack
+    position: { x: 520, y: 0 }
+    config:
+      channel: "#hiring-ops"
+
+edges:
+  - { from: inbound, to: score }
+  - { from: score, to: notify }

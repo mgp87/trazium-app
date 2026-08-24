@@ -91,6 +91,12 @@ jobs:
           TEST_S3_SECRET: trazium-dev
         run: cargo test --workspace --all-features
 
+      # The recipe in examples/gitops is what a design partner copies on their
+      # first day, and docs that no longer match the binary are worse than no
+      # docs. This runs the example's own validate step with the CLI just built.
+      - name: the published recipe still works
+        run: cargo run --quiet -p cli -- validate ../examples/gitops/workflows/*.yaml
+
   frontend:
     name: frontend (${{ matrix.dir }})
     runs-on: ubuntu-latest

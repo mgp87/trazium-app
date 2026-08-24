@@ -1,0 +1,49 @@
+# GitOps for governed workflows: validate on every pull request, push and
+# promote on merge.
+#
+# Copy this file and workflows/ into your own repository, add a TRAZIUM_TOKEN
+# secret with the `write`, `deploy` and `read` scopes, and change the workflow
+# name in the promote step. That is the whole setup.
+
+name: Trazium
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  TRAZIUM_API: https://api.trazium.com
+
+jobs:
+  # No token, no network: the same parser and rules the server applies, run
+  # against the files in the pull request. A definition the API would reject
+  # fails here instead of at deploy time.
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-trazium
+      - run: trazium validate workflows/*.yaml
+
+  deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      # write + deploy + read. Never an admin token: that one can mint other
+      # tokens, and a pipeline has no reason to.
+      TRAZIUM_TOKEN: ${{ secrets.TRAZIUM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-trazium
+
+      # Idempotent by hash: an unchanged file is not a new version.
+      - name: Push definitions
+        run: trazium push workflows/*.yaml
+
+      # --def takes a path as well as a hash, so this step does not have to
+      # scrape the hash out of the one above. Promoting what is already live
+      # records nothing, so running on every merge is safe.
+      - name: Promote to production
+        run: trazium promote screening --env prod --def workflows/screening.yaml

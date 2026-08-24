@@ -1,0 +1,72 @@
+# GitOps for governed workflows
+
+The copy-paste version of [Workflows in CI](https://trazium.dev/guides/ci-cd/).
+Your workflows are files in your repository; this turns that into a deployment
+you can hand to an auditor.
+
+```
+workflows/screening.yaml                        the definition
+.github/workflows/trazium.yml                   validate on PR, deploy on merge
+.github/actions/install-trazium/action.yml      the download, with its checksum
+```
+
+## Set it up
+
+1. Copy `workflows/` and `.github/` into your repository.
+2. Add a repository secret `TRAZIUM_TOKEN` with the `write`, `deploy` and `read`
+   scopes. Not `admin` — that token can mint other tokens, and a pipeline has no
+   reason to.
+3. Change `screening` in the promote step to your workflow's slug.
+
+That is the setup. The next pull request validates, and the next merge deploys.
+
+## What each step buys you
+
+**Validate on the pull request** runs the server's own parser and rules against
+the files on disk — no network, no token, no account. A definition the API would
+reject fails on the pull request rather than at deploy time. Run the same
+command as a pre-push hook and it usually fails before that:
+
+```bash
+echo 'trazium validate workflows/*.yaml' > .git/hooks/pre-push
+chmod +x .git/hooks/pre-push
+```
+
+**Push** is idempotent by hash. Two files that differ only in formatting are one
+version, so a reformatting commit deploys nothing and a real change is visible
+as a new hash on the pull request.
+
+**Promote** moves a pointer. Nothing is copied or rebuilt, promoting what is
+already live records nothing, and a rollback is the same command aimed at the
+older hash:
+
+```bash
+trazium promote screening --env prod --def 9f3ac21b77de44107b1c…
+```
+
+## Afterwards
+
+Every promotion is an event on a chain, so "who moved production, and when" is
+evidence rather than a table somebody could edit:
+
+```bash
+trazium dash          # what is live, who moved it; press v to verify the record
+trazium verify <run>  # exits 1 on divergence, naming the exact seq
+```
+
+`trazium verify` in a scheduled job is a cheap tamper alarm: it fails the build
+the day a stored hash stops recomputing, instead of at audit time.
+
+## Editor support
+
+The definition schema is published, so a YAML language server gives completion
+and inline errors for the node types and their fields:
+
+```yaml
+# yaml-language-server: $schema=https://api.trazium.com/v1/schema/workflow-v1.json
+version: 1
+name: screening
+```
+
+The schema is generated from the same Rust types the server validates with, so
+it cannot drift from what a push will accept.

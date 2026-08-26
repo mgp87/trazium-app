@@ -10,6 +10,7 @@
 //!     CLI is never a second-class citizen.
 
 pub mod auth;
+pub mod credentials;
 pub mod db;
 pub mod definitions;
 pub mod error;
@@ -50,6 +51,11 @@ pub fn router(state: AppState) -> Router {
             get(definitions::list).post(definitions::create),
         )
         .route("/v1/definitions/{hash}", get(definitions::get))
+        .route(
+            "/v1/credentials",
+            get(credentials::list).post(credentials::create),
+        )
+        .route("/v1/credentials/{name}", delete(credentials::delete))
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
         .route("/v1/environments", get(refs::environments))

@@ -46,10 +46,11 @@ pub struct Claim {
 }
 
 pub async fn claim(pool: &PgPool, worker: &str) -> Result<Option<Claim>, EngineError> {
-    let row = sqlx::query("SELECT out_run_id, out_org_id, out_content FROM app_claim_run($1)")
-        .bind(worker)
-        .fetch_optional(pool)
-        .await?;
+    let row =
+        sqlx::query("SELECT out_run_id, out_org_id, out_env, out_content FROM app_claim_run($1)")
+            .bind(worker)
+            .fetch_optional(pool)
+            .await?;
 
     let Some(row) = row else {
         return Ok(None);
@@ -63,6 +64,7 @@ pub async fn claim(pool: &PgPool, worker: &str) -> Result<Option<Claim>, EngineE
             id: row.get("out_run_id"),
             org_id: row.get("out_org_id"),
             actor: format!("worker:{worker}"),
+            env: row.get("out_env"),
         },
         def,
     }))

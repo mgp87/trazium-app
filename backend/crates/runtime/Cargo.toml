@@ -13,3 +13,5 @@ uuid.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
 cron.workspace = true
+reqwest.workspace = true
+jsonschema.workspace = true

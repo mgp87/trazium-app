@@ -194,6 +194,7 @@ pub async fn start_run(
             id,
             org_id,
             actor: actor.to_string(),
+            env: env.to_string(),
         },
         serde_json::json!({ "input": input, "trigger": trigger }),
     )

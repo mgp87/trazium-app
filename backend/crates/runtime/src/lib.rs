@@ -11,8 +11,10 @@
 
 pub mod engine;
 pub mod events;
+pub mod llm;
 pub mod queue;
 pub mod schedule;
+pub mod secrets;
 
 use trazium_core::{canon::CanonError, def::DefError, payload::PayloadError};
 
@@ -29,6 +31,9 @@ pub enum EngineError {
 
     #[error("payload store: {0}")]
     Payload(#[from] PayloadError),
+
+    #[error("{0}")]
+    Crypto(#[from] trazium_core::crypto::CryptoError),
 
     /// The run cannot proceed and it is the definition's fault, not ours —
     /// a node kind this build cannot execute, a branch with nowhere to go.

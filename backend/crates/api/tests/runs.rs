@@ -204,6 +204,7 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
         id: stopped,
         org_id: org,
         actor: "test".into(),
+        env: "prod".into(),
     };
 
     /* Deliberately over the 32 KiB inline threshold, so every step's payload
@@ -303,6 +304,7 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
         id: waiting,
         org_id: org,
         actor: "test".into(),
+        env: "prod".into(),
     };
     let outcome = engine::execute(
         &pool,

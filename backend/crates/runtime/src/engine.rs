@@ -146,6 +146,11 @@ pub struct Run {
     pub id: Uuid,
     pub org_id: Uuid,
     pub actor: String,
+    /// Which environment's secrets this run resolves. A definition names
+    /// `{{secrets.anthropic_api_key}}`; which value that is depends on where it
+    /// is running, and that is the whole reason one definition hash can run
+    /// everywhere.
+    pub env: String,
 }
 
 /// Record that a run exists, what it was given, and what started it — in the
@@ -277,7 +282,7 @@ pub async fn execute(
             )
             .await?;
 
-            match run_node(node, &incoming) {
+            match run_node(pool, run, node, &incoming).await {
                 Ok(step) => {
                     /* Sized before it is written: an oversized payload that
                     reached the log would already have cost the storage the
@@ -305,6 +310,21 @@ pub async fn execute(
                             },
                         )
                         .await;
+                    }
+
+                    /* The call's own event, before the step completes: a run
+                    that dies between the two still says the model was
+                    asked, which is the half that costs money. */
+                    if let Some(metrics) = &step.metrics {
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "llm.called",
+                            Some(&node.id),
+                            metrics.clone(),
+                        )
+                        .await?;
                     }
 
                     emit(
@@ -448,6 +468,10 @@ fn next_node(
 pub struct Step {
     pub output: Value,
     pub branch: Option<String>,
+    /// What the step cost, when it cost anything: the provider, the model the
+    /// provider actually ran, hashes of the prompt and response, tokens and
+    /// latency. Recorded in its own event beside the step.
+    pub metrics: Option<Value>,
 }
 
 impl Step {
@@ -455,6 +479,7 @@ impl Step {
         Self {
             output,
             branch: None,
+            metrics: None,
         }
     }
 }
@@ -465,58 +490,182 @@ impl Step {
 /// cannot double an effect — there are no effects yet. When there are (F-024),
 /// each node kind documents its own idempotency and this signature grows the
 /// context it needs.
-fn run_node(node: &trazium_core::def::Node, input: &Value) -> Result<Step, String> {
+async fn run_node(
+    pool: &PgPool,
+    run: &Run,
+    node: &trazium_core::def::Node,
+    input: &Value,
+) -> Result<Step, String> {
+    if let Some(done) = run_pure(node, input) {
+        return done;
+    }
+
     match node.kind.as_str() {
-        // A trigger hands the run its input, whatever started it.
-        k if k.starts_with("trigger.") => Ok(Step::out(input.clone())),
-
-        /* A branch reads one value and names the edge to take. The canvas
-        already labels edges, so the definition says which value decides and
-        the edges say what each answer means. */
-        "logic.branch" => {
-            let path = node
-                .config
-                .get("on")
-                .and_then(|v| v.as_str())
-                .ok_or("a branch needs `on: <field>` to decide by")?;
-            Ok(Step {
-                // Pass-through: whoever is next reads what came in, not a
-                // wrapper describing how it got there.
-                output: input.clone(),
-                branch: Some(scalar(at(input, path))),
-            })
-        }
-
-        // Merge is a join in the drawing and a pass-through in the execution.
-        "logic.merge" => Ok(Step::out(input.clone())),
-
-        /* An assertion is the smallest node that can fail on purpose, which
-        makes it the one worth having before the engine can do anything
-        else: a workflow that cannot fail is not a workflow anyone needs to
-        govern. */
-        "validate.assert" => {
-            let path = node
-                .config
-                .get("path")
-                .and_then(|v| v.as_str())
-                .ok_or("an assertion needs `path`")?;
-            let expected = node
-                .config
-                .get("equals")
-                .ok_or("an assertion needs `equals`")?;
-            let actual = at(input, path);
-            if actual == expected {
-                Ok(Step::out(input.clone()))
-            } else {
-                Err(format!("`{path}` is {actual}, expected {expected}"))
-            }
-        }
+        /* The first node with an effect, and the reason this function is async
+        and takes a run at all. Everything in `run_pure` could be tested with
+        a value; this one spends a customer's money. */
+        "model.llm" => call_model(pool, run, node, input).await,
 
         other => Err(format!(
             "this build cannot execute `{other}` yet — node `{}`",
             node.id
         )),
     }
+}
+
+/// The nodes that are a function of their input and nothing else.
+///
+/// Separate because purity is worth protecting: these are testable with a value
+/// and no database, they cannot double an effect on resume, and keeping them in
+/// one place makes it obvious which nodes are not.
+///
+/// `None` when this node is not one of them.
+fn run_pure(node: &trazium_core::def::Node, input: &Value) -> Option<Result<Step, String>> {
+    /* An inner function so `?` inside an arm returns the step's error rather
+    than "this node is not pure" — two different answers that must not share
+    an escape hatch. */
+    fn pure(node: &trazium_core::def::Node, input: &Value) -> Result<Step, String> {
+        match node.kind.as_str() {
+            // A trigger hands the run its input, whatever started it.
+            k if k.starts_with("trigger.") => Ok(Step::out(input.clone())),
+
+            /* A branch reads one value and names the edge to take. The canvas
+            already labels edges, so the definition says which value decides and
+            the edges say what each answer means. */
+            "logic.branch" => {
+                let path = node
+                    .config
+                    .get("on")
+                    .and_then(|v| v.as_str())
+                    .ok_or("a branch needs `on: <field>` to decide by")?;
+                Ok(Step {
+                    // Pass-through: whoever is next reads what came in, not a
+                    // wrapper describing how it got there.
+                    output: input.clone(),
+                    branch: Some(scalar(at(input, path))),
+                    metrics: None,
+                })
+            }
+
+            // Merge is a join in the drawing and a pass-through in the execution.
+            "logic.merge" => Ok(Step::out(input.clone())),
+
+            /* An assertion is the smallest node that can fail on purpose, which
+            makes it the one worth having before the engine can do anything
+            else: a workflow that cannot fail is not a workflow anyone needs to
+            govern. */
+            "validate.assert" => {
+                let path = node
+                    .config
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .ok_or("an assertion needs `path`")?;
+                let expected = node
+                    .config
+                    .get("equals")
+                    .ok_or("an assertion needs `equals`")?;
+                let actual = at(input, path);
+                if actual == expected {
+                    Ok(Step::out(input.clone()))
+                } else {
+                    Err(format!("`{path}` is {actual}, expected {expected}"))
+                }
+            }
+
+            other => Err(format!("`{other}` is not a pure node")),
+        }
+    }
+
+    match node.kind.as_str() {
+        k if k.starts_with("trigger.")
+            || matches!(k, "logic.branch" | "logic.merge" | "validate.assert") =>
+        {
+            Some(pure(node, input))
+        }
+        // Anything else has an effect, and is somebody else's problem.
+        _ => None,
+    }
+}
+
+/// A model call: resolve the key, render the prompt, ask, check the shape.
+async fn call_model(
+    pool: &PgPool,
+    run: &Run,
+    node: &trazium_core::def::Node,
+    input: &Value,
+) -> Result<Step, String> {
+    let config = |key: &str| node.config.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let provider = config("provider");
+    let model = config("model");
+    if provider.is_empty() || model.is_empty() {
+        return Err("a model node needs `provider` and `model`".into());
+    }
+
+    /* The definition names a secret; the environment decides which value that
+    is. Resolved here, at the step that needs it, and held no longer than the
+    call — which is why rotating a key does not disturb a run in flight. */
+    let reference = config("credentials");
+    let name = reference
+        .trim()
+        .trim_start_matches("{{")
+        .trim_end_matches("}}")
+        .trim()
+        .trim_start_matches("secrets.")
+        .trim();
+    if name.is_empty() {
+        return Err("a model node needs `credentials` naming a stored key".into());
+    }
+
+    let mut tx = tenant_tx(pool, run.org_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let api_key = crate::secrets::resolve(&mut tx, run.org_id, name, &run.env)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no credential `{name}` in `{}`", run.env))?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    let prompt = crate::llm::render(config("prompt"), input);
+    let system = Some(crate::llm::render(config("system"), input)).filter(|s| !s.is_empty());
+
+    let completion = crate::llm::complete(crate::llm::Call {
+        provider,
+        model,
+        base_url: Some(config("base_url")),
+        api_key: &api_key,
+        system: system.as_deref(),
+        prompt: &prompt,
+        max_tokens: node
+            .config
+            .get("max_tokens")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(1024),
+        temperature: node.config.get("temperature").and_then(|v| v.as_f64()),
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    /* When the definition asked for a shape, the response has to keep it. A
+    structured promise that is not checked is a string the next node will
+    misread. */
+    let output = match node.config.get("schema") {
+        Some(schema) => crate::llm::structured(&completion.text, schema)?,
+        None => json!(completion.text),
+    };
+
+    Ok(Step {
+        output: json!({
+            "input": input,
+            "prompt": prompt,
+            "response": completion.text,
+            "output": output,
+        }),
+        branch: None,
+        /* The metrics belong to the step, not to a separate table: an audit
+        that has to join two stores to say what a model cost is an audit
+        nobody runs. */
+        metrics: Some(completion.as_event(provider, &prompt)),
+    })
 }
 
 /// `a.b.c` into a JSON value. Missing is null, never an error: a branch on an
@@ -614,6 +763,8 @@ async fn output_of(
     .await?;
 
     Ok(Some(Step {
+        // A resumed step is not called again, so it has no new metrics.
+        metrics: None,
         output: recorded.get("output").cloned().unwrap_or(Value::Null),
         // The routing decision is recorded with the step, so a resumed run
         // leaves by the same edge it would have the first time.
@@ -715,10 +866,11 @@ pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize
     nothing, so this one read goes through a SECURITY DEFINER function
     (0012). Everything the engine writes afterwards is tenant-scoped again,
     per run. */
-    let rows =
-        sqlx::query("SELECT out_run_id, out_org_id, out_content FROM app_interrupted_runs()")
-            .fetch_all(pool)
-            .await?;
+    let rows = sqlx::query(
+        "SELECT out_run_id, out_org_id, out_env, out_content FROM app_interrupted_runs()",
+    )
+    .fetch_all(pool)
+    .await?;
 
     let mut resumed = 0;
     for row in rows {
@@ -726,6 +878,7 @@ pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize
             id: row.get("out_run_id"),
             org_id: row.get("out_org_id"),
             actor: "engine:recovery".into(),
+            env: row.get("out_env"),
         };
         let content: Value = row.get("out_content");
         let def: Definition = serde_json::from_value(content)
@@ -861,6 +1014,12 @@ edges:
         assert!(err.to_string().contains("no default"), "{err}");
     }
 
+    /// The pure nodes, without a database — which is the point of them being
+    /// pure.
+    fn pure(node: &trazium_core::def::Node, input: &Value) -> Result<Step, String> {
+        run_pure(node, input).expect("this node is pure")
+    }
+
     #[test]
     fn nodes_do_what_they_say() {
         let def = Definition::parse(BRANCHING).expect("valid");
@@ -868,28 +1027,29 @@ edges:
 
         // A trigger hands on whatever started the run.
         let input = json!({ "decision": "advance", "candidate": "ada" });
-        assert_eq!(run_node(&node("inbound"), &input).unwrap().output, input);
+        assert_eq!(pure(&node("inbound"), &input).unwrap().output, input);
 
         /* A branch names the edge and passes its input straight on: the node
         after it reads what came in, not a wrapper describing the routing. */
-        let routed = run_node(&node("route"), &input).unwrap();
+        let routed = pure(&node("route"), &input).unwrap();
         assert_eq!(routed.branch.as_deref(), Some("advance"));
         assert_eq!(routed.output, input);
 
         // An assertion passes what it was given, or says exactly what was off.
-        assert_eq!(run_node(&node("pass"), &input).unwrap().output, input);
+        assert_eq!(pure(&node("pass"), &input).unwrap().output, input);
         let wrong = json!({ "decision": "reject" });
-        let err = run_node(&node("pass"), &wrong).unwrap_err();
+        let err = pure(&node("pass"), &wrong).unwrap_err();
         assert!(err.contains("expected"), "{err}");
 
-        // A kind this build cannot run says so, naming the node.
+        // A node with an effect is not pure, and does not pretend to be.
+        let mut effectful = node("hold");
+        effectful.kind = "model.llm".into();
+        assert!(run_pure(&effectful, &input).is_none());
+
+        // And a kind this build cannot run at all is neither.
         let mut unsupported = node("hold");
         unsupported.kind = "connection.http".into();
-        let err = run_node(&unsupported, &input).unwrap_err();
-        assert!(
-            err.contains("cannot execute") && err.contains("hold"),
-            "{err}"
-        );
+        assert!(run_pure(&unsupported, &input).is_none());
     }
 
     #[test]

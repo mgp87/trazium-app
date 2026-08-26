@@ -9,6 +9,7 @@
 //! steps already completed and continues from the first that did not. Nothing
 //! is replayed, so nothing is done twice.
 
+pub mod agent;
 pub mod engine;
 pub mod events;
 pub mod llm;

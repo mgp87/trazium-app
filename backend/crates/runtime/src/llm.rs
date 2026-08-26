@@ -28,6 +28,11 @@ pub struct Completion {
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub latency_ms: i64,
+    /// What the model asked to do, if it asked. An empty list is a model that
+    /// answered instead — which is how the loop knows it is done.
+    pub tool_uses: Vec<ToolUse>,
+    /// This turn, in the provider's shape, ready to be the next turn's history.
+    pub assistant_message: Value,
 }
 
 impl Completion {
@@ -65,6 +70,21 @@ fn is_anthropic(provider: &str) -> bool {
     provider == "anthropic"
 }
 
+/// A tool the model may ask for, described the way both wire formats describe
+/// one: a name, a sentence, and a JSON Schema for its arguments.
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+}
+
+/// What the model asked to do next.
+pub struct ToolUse {
+    pub id: String,
+    pub name: String,
+    pub arguments: Value,
+}
+
 pub struct Call<'a> {
     pub provider: &'a str,
     pub model: &'a str,
@@ -74,6 +94,12 @@ pub struct Call<'a> {
     pub prompt: &'a str,
     pub max_tokens: i64,
     pub temperature: Option<f64>,
+    /// What the model may reach for. Empty for a plain completion.
+    pub tools: &'a [Tool],
+    /// The conversation so far, in the provider's own shape. Empty on the first
+    /// turn; afterwards it is what the previous turns produced, which is what
+    /// makes an agent a loop rather than a series of unrelated questions.
+    pub history: &'a [Value],
 }
 
 pub async fn complete(call: Call<'_>) -> Result<Completion, EngineError> {
@@ -93,11 +119,31 @@ pub async fn complete(call: Call<'_>) -> Result<Completion, EngineError> {
     let started = Instant::now();
 
     let (url, body, request) = if is_anthropic(call.provider) {
+        /* The first turn is the prompt; every turn after it is the history the
+        previous ones produced. One list either way, so the loop does not
+        have two shapes to reason about. */
+        let messages = if call.history.is_empty() {
+            vec![json!({ "role": "user", "content": call.prompt })]
+        } else {
+            call.history.to_vec()
+        };
         let mut body = json!({
             "model": call.model,
             "max_tokens": call.max_tokens,
-            "messages": [{ "role": "user", "content": call.prompt }],
+            "messages": messages,
         });
+        if !call.tools.is_empty() {
+            body["tools"] = json!(
+                call.tools
+                    .iter()
+                    .map(|t| json!({
+                        "name": t.name,
+                        "description": t.description,
+                        "input_schema": t.input_schema,
+                    }))
+                    .collect::<Vec<_>>()
+            );
+        }
         if let Some(system) = call.system {
             body["system"] = json!(system);
         }
@@ -115,13 +161,32 @@ pub async fn complete(call: Call<'_>) -> Result<Completion, EngineError> {
         if let Some(system) = call.system {
             messages.push(json!({ "role": "system", "content": system }));
         }
-        messages.push(json!({ "role": "user", "content": call.prompt }));
+        if call.history.is_empty() {
+            messages.push(json!({ "role": "user", "content": call.prompt }));
+        } else {
+            messages.extend(call.history.iter().cloned());
+        }
 
         let mut body = json!({
             "model": call.model,
             "max_tokens": call.max_tokens,
             "messages": messages,
         });
+        if !call.tools.is_empty() {
+            body["tools"] = json!(
+                call.tools
+                    .iter()
+                    .map(|t| json!({
+                        "type": "function",
+                        "function": {
+                            "name": t.name,
+                            "description": t.description,
+                            "parameters": t.input_schema,
+                        },
+                    }))
+                    .collect::<Vec<_>>()
+            );
+        }
         if let Some(temperature) = call.temperature {
             body["temperature"] = json!(temperature);
         }
@@ -156,28 +221,55 @@ pub async fn complete(call: Call<'_>) -> Result<Completion, EngineError> {
 
     let latency_ms = started.elapsed().as_millis() as i64;
     let completion = if is_anthropic(call.provider) {
+        let blocks = answer["content"].as_array().cloned().unwrap_or_default();
         Completion {
-            text: answer["content"]
-                .as_array()
-                .and_then(|blocks| {
-                    blocks
-                        .iter()
-                        .find(|b| b["type"] == "text")
-                        .and_then(|b| b["text"].as_str())
-                })
+            text: blocks
+                .iter()
+                .find(|b| b["type"] == "text")
+                .and_then(|b| b["text"].as_str())
                 .unwrap_or_default()
                 .to_string(),
+            tool_uses: blocks
+                .iter()
+                .filter(|b| b["type"] == "tool_use")
+                .map(|b| ToolUse {
+                    id: b["id"].as_str().unwrap_or_default().to_string(),
+                    name: b["name"].as_str().unwrap_or_default().to_string(),
+                    arguments: b["input"].clone(),
+                })
+                .collect(),
+            assistant_message: json!({ "role": "assistant", "content": blocks }),
             model: answer["model"].as_str().unwrap_or(call.model).to_string(),
             input_tokens: answer["usage"]["input_tokens"].as_i64().unwrap_or(0),
             output_tokens: answer["usage"]["output_tokens"].as_i64().unwrap_or(0),
             latency_ms,
         }
     } else {
+        let message = answer["choices"][0]["message"].clone();
         Completion {
-            text: answer["choices"][0]["message"]["content"]
-                .as_str()
+            text: message["content"].as_str().unwrap_or_default().to_string(),
+            tool_uses: message["tool_calls"]
+                .as_array()
+                .cloned()
                 .unwrap_or_default()
-                .to_string(),
+                .iter()
+                .map(|c| ToolUse {
+                    id: c["id"].as_str().unwrap_or_default().to_string(),
+                    name: c["function"]["name"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                    /* Arguments arrive as a JSON *string* in this format. A
+                    model that emits something unparseable is a tool call
+                    with no arguments, which the harness then refuses — a
+                    better answer than a run that dies mid-thought. */
+                    arguments: c["function"]["arguments"]
+                        .as_str()
+                        .and_then(|a| serde_json::from_str(a).ok())
+                        .unwrap_or(Value::Null),
+                })
+                .collect(),
+            assistant_message: message,
             model: answer["model"].as_str().unwrap_or(call.model).to_string(),
             input_tokens: answer["usage"]["prompt_tokens"].as_i64().unwrap_or(0),
             output_tokens: answer["usage"]["completion_tokens"].as_i64().unwrap_or(0),
@@ -256,6 +348,36 @@ pub fn structured(text: &str, schema: &Value) -> Result<Value, String> {
         return Err(format!("the response does not match the schema: {error}"));
     }
     Ok(parsed)
+}
+
+/// A tool's answer, in the shape the provider wants it handed back.
+///
+/// The two formats disagree about almost everything here — a content block
+/// versus a message with a role — which is exactly the kind of detail that
+/// belongs in one function rather than in the loop.
+pub fn tool_result(provider: &str, use_id: &str, name: &str, result: &Value) -> Value {
+    let text = match result {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+
+    if is_anthropic(provider) {
+        json!({
+            "role": "user",
+            "content": [{
+                "type": "tool_result",
+                "tool_use_id": use_id,
+                "content": text,
+            }],
+        })
+    } else {
+        json!({
+            "role": "tool",
+            "tool_call_id": use_id,
+            "name": name,
+            "content": text,
+        })
+    }
 }
 
 #[cfg(test)]

@@ -282,7 +282,7 @@ pub async fn execute(
             )
             .await?;
 
-            match run_node(pool, run, node, &incoming).await {
+            match run_node(pool, store, run, def, node, &incoming).await {
                 Ok(step) => {
                     /* Sized before it is written: an oversized payload that
                     reached the log would already have cost the storage the
@@ -492,7 +492,9 @@ impl Step {
 /// context it needs.
 async fn run_node(
     pool: &PgPool,
+    store: &PayloadStore,
     run: &Run,
+    def: &Definition,
     node: &trazium_core::def::Node,
     input: &Value,
 ) -> Result<Step, String> {
@@ -505,6 +507,11 @@ async fn run_node(
         and takes a run at all. Everything in `run_pure` could be tested with
         a value; this one spends a customer's money. */
         "model.llm" => call_model(pool, run, node, input).await,
+
+        /* An agent is the model node in a loop, with the workflow's own nodes
+        as its tools. It needs the definition, because what it may reach for
+        is drawn there. */
+        "model.agent" => run_agent(pool, store, run, def, node, input).await,
 
         other => Err(format!(
             "this build cannot execute `{other}` yet — node `{}`",
@@ -641,6 +648,8 @@ async fn call_model(
             .and_then(|v| v.as_i64())
             .unwrap_or(1024),
         temperature: node.config.get("temperature").and_then(|v| v.as_f64()),
+        tools: &[],
+        history: &[],
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -930,6 +939,177 @@ pub async fn input_of(
     )
     .await?;
     Ok(started.get("input").cloned().unwrap_or(Value::Null))
+}
+
+/// One agent node: ask, let it reach for a tool, run that tool, ask again.
+///
+/// The tools are the nodes this one points at, so the loop is executing the
+/// same graph the rest of the run executes — a tool call is a step, run by the
+/// same code, with the same limits. What makes it an agent is only that the
+/// model chooses the order.
+///
+/// Every turn writes `agent.decision` before the tool runs. A run that dies
+/// mid-thought still says what it had decided to do, which is the half that
+/// matters when somebody asks why.
+async fn run_agent(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    def: &Definition,
+    node: &trazium_core::def::Node,
+    input: &Value,
+) -> Result<Step, String> {
+    let bounds = crate::agent::Bounds::of(node);
+    let tools = crate::agent::tools_of(def, &node.id);
+    if tools.is_empty() {
+        return Err(format!(
+            "`{}` is an agent with no tools — connect the nodes it may use",
+            node.id
+        ));
+    }
+
+    let config = |key: &str| node.config.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let api_key = resolve_key(pool, run, config("credentials")).await?;
+
+    let prompt = crate::llm::render(config("prompt"), input);
+    let system = Some(crate::llm::render(config("system"), input)).filter(|s| !s.is_empty());
+
+    let mut history: Vec<Value> = Vec::new();
+    let mut transcript: Vec<Value> = Vec::new();
+    let mut spent = 0i64;
+    let mut iteration = 0i64;
+
+    loop {
+        if let Some(why) = bounds.exceeded(iteration, spent) {
+            /* A clean stop, with the transcript so far kept: an agent that hit
+            its budget has still done work somebody needs to see. */
+            return Err(format!("{why} — {} turns recorded", transcript.len()));
+        }
+
+        let completion = crate::llm::complete(crate::llm::Call {
+            provider: config("provider"),
+            model: config("model"),
+            base_url: Some(config("base_url")),
+            api_key: &api_key,
+            system: system.as_deref(),
+            prompt: &prompt,
+            max_tokens: node
+                .config
+                .get("max_tokens")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1024),
+            temperature: node.config.get("temperature").and_then(|v| v.as_f64()),
+            tools: &tools,
+            history: &history,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        spent += completion.input_tokens + completion.output_tokens;
+        iteration += 1;
+
+        let asked = completion.tool_uses.first();
+        emit(
+            pool,
+            store,
+            run,
+            "agent.decision",
+            Some(&node.id),
+            crate::agent::decision_event(
+                iteration,
+                asked.map(|u| u.name.as_str()),
+                &asked.map(|u| u.arguments.clone()).unwrap_or(Value::Null),
+                &completion.text,
+                spent,
+            ),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        transcript.push(json!({
+            "iteration": iteration,
+            "text": completion.text,
+            "tool": asked.map(|u| u.name.clone()),
+            "arguments": asked.map(|u| u.arguments.clone()),
+        }));
+
+        /* No tool asked for means the model answered, which is how the loop
+        ends. Not a turn limit, not a magic token — the model deciding it is
+        done, bounded by the two things above in case it does not. */
+        let Some(use_) = asked else {
+            return Ok(Step {
+                output: json!({
+                    "input": input,
+                    "answer": completion.text,
+                    "iterations": iteration,
+                    "tokens": spent,
+                    "transcript": transcript,
+                }),
+                branch: None,
+                metrics: Some(completion.as_event(config("provider"), &prompt)),
+            });
+        };
+
+        /* The tool is a node of this workflow, run by the same code as any
+        other step. An agent cannot reach anything the definition does not
+        draw, which is what makes its reach reviewable. */
+        let tool_node = def
+            .nodes
+            .iter()
+            .find(|n| n.id == use_.name)
+            .ok_or_else(|| {
+                format!(
+                    "the model asked for `{}`, which is not a tool it has",
+                    use_.name
+                )
+            })?;
+
+        let result =
+            match Box::pin(run_node(pool, store, run, def, tool_node, &use_.arguments)).await {
+                Ok(step) => step.output,
+                // A tool that failed is an answer, not the end: the model is told
+                // and gets to decide what to do about it.
+                Err(why) => json!({ "error": why }),
+            };
+
+        /* The question is asked once, at the top of the conversation. Every
+        turn after it appends what the model said and what the tool answered,
+        which is what the next turn reads. */
+        if history.is_empty() {
+            history.push(json!({ "role": "user", "content": prompt }));
+        }
+        history.push(completion.assistant_message.clone());
+        history.push(crate::llm::tool_result(
+            config("provider"),
+            &use_.id,
+            &use_.name,
+            &result,
+        ));
+    }
+}
+
+/// `{{secrets.name}}` → the value, resolved in this run's environment.
+async fn resolve_key(pool: &PgPool, run: &Run, reference: &str) -> Result<String, String> {
+    let name = reference
+        .trim()
+        .trim_start_matches("{{")
+        .trim_end_matches("}}")
+        .trim()
+        .trim_start_matches("secrets.")
+        .trim();
+    if name.is_empty() {
+        return Err("this node needs `credentials` naming a stored key".into());
+    }
+
+    let mut tx = tenant_tx(pool, run.org_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let value = crate::secrets::resolve(&mut tx, run.org_id, name, &run.env)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no credential `{name}` in `{}`", run.env))?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(value)
 }
 
 #[cfg(test)]

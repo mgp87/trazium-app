@@ -34,6 +34,7 @@ import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
 import { type DefNodeData, nodeTypes } from '#/components/flow/nodes'
 import { RunConsole, useSimulation } from '#/components/flow/run-console'
 import { useHoverCard } from '#/components/hover-card'
+import { TriggersPanel } from '#/components/triggers-panel'
 import { Btn, Field, Input, Modal, Stamp } from '#/components/ui'
 import {
   createWorkflow,
@@ -90,7 +91,7 @@ const PROBLEM_TEXT = {
   editor_err_missing_secret: m.editor_err_missing_secret,
 }
 
-type Pane = 'inspector' | 'yaml' | 'pipeline' | 'run'
+type Pane = 'inspector' | 'yaml' | 'pipeline' | 'triggers' | 'run'
 
 function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorData) {
   const space = useSpace()
@@ -205,7 +206,8 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
       { hotkey: 'Mod+1', callback: () => setPane('inspector') },
       { hotkey: 'Mod+2', callback: () => setPane('yaml') },
       { hotkey: 'Mod+3', callback: () => setPane('pipeline') },
-      { hotkey: 'Mod+4', callback: () => setPane('run') },
+      { hotkey: 'Mod+4', callback: () => setPane('triggers') },
+      { hotkey: 'Mod+5', callback: () => setPane('run') },
       { hotkey: 'Mod+S', callback: () => void save() },
     ],
     { preventDefault: true },
@@ -741,6 +743,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
                 ['inspector', m.editor_inspector()],
                 ['yaml', m.editor_yaml()],
                 ['pipeline', m.env_pipeline()],
+                ['triggers', m.editor_triggers()],
                 ['run', m.editor_run()],
               ] as const
             ).map(([key, label]) => (
@@ -806,6 +809,11 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
                 </p>
                 <Code code={yaml} lang="yaml" />
               </div>
+            ) : pane === 'triggers' ? (
+              <TriggersPanel
+                slug={workflow.slug}
+                envs={environments.filter((e) => e.kind !== 'draft').map((e) => e.slug)}
+              />
             ) : pane === 'pipeline' ? (
               <EnvironmentPipeline
                 environments={environments}

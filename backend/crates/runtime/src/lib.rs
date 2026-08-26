@@ -12,6 +12,7 @@
 pub mod engine;
 pub mod events;
 pub mod queue;
+pub mod schedule;
 
 use trazium_core::{canon::CanonError, def::DefError, payload::PayloadError};
 

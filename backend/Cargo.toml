@@ -26,6 +26,9 @@ rusty-s3 = "0.7"
 url = "2"
 serde_norway = "0.9"
 schemars = "1"
+cron = "0.17"
+# 0.12 pairs with sha2 0.10; 0.13 wants digest 0.11 and the two do not mix.
+hmac = "0.12"
 jsonwebtoken = "9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -148,7 +148,8 @@ pub struct Run {
     pub actor: String,
 }
 
-/// Record that a run exists and what it was given, in the caller's transaction.
+/// Record that a run exists, what it was given, and what started it — in the
+/// caller's transaction.
 ///
 /// Separate from [`execute`] because the two happen at different times now: a
 /// run is created and queued by a request, and executed later by whichever
@@ -158,7 +159,7 @@ pub async fn start(
     tx: &mut sqlx::PgConnection,
     store: &PayloadStore,
     run: &Run,
-    input: Value,
+    started: Value,
 ) -> Result<(), EngineError> {
     append(
         tx,
@@ -169,7 +170,10 @@ pub async fn start(
             event_type: "run.started".into(),
             actor: run.actor.clone(),
             node: None,
-            payload: json!({ "input": input }),
+            // Composed by the caller: `{input, trigger}`. The origin belongs in
+            // the same event as the input because "who started this?" and "with
+            // what?" are one question about one moment.
+            payload: started,
         },
     )
     .await?;

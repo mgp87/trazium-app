@@ -17,6 +17,8 @@ uuid.workspace = true
 chrono.workspace = true
 reqwest.workspace = true
 jsonwebtoken.workspace = true
+hmac.workspace = true
+sha2.workspace = true
 
 [[bin]]
 name = "issue-token"

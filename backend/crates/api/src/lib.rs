@@ -14,6 +14,7 @@ pub mod db;
 pub mod definitions;
 pub mod error;
 pub mod events;
+pub mod hooks;
 pub mod payloads;
 pub mod refs;
 pub mod runs;
@@ -36,6 +37,9 @@ pub fn router(state: AppState) -> Router {
         // Public: the container's HEALTHCHECK and compose's
         // `depends_on: service_healthy` wait on these, before any token exists.
         .route("/v1/health", get(|| async { "ok" }))
+        /* Public: the caller is a system somewhere holding a URL, and there is
+        no token of ours for it to present. The URL is the credential. */
+        .route("/v1/hooks/{token}", post(hooks::receive))
         // Public: a YAML language server fetching the schema carries no token.
         .route("/v1/schema/workflow-v1.json", get(definitions::schema))
         .route("/v1/ready", get(ready))
@@ -51,6 +55,12 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/environments", get(refs::environments))
         .route("/v1/refs", get(refs::list))
         .route("/v1/workflows/{slug}/refs", get(refs::for_workflow))
+        .route("/v1/workflows/{slug}/hooks", get(hooks::list))
+        .route("/v1/workflows/{slug}/schedule", get(runs::schedule_of))
+        .route(
+            "/v1/workflows/{slug}/hooks/{env}",
+            put(hooks::create).delete(hooks::delete),
+        )
         .route("/v1/workflows/{slug}/refs/{env}", put(refs::promote))
         .route("/v1/runs", get(runs::list).post(runs::create))
         .route("/v1/usage/slots", get(runs::slots))

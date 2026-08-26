@@ -27,7 +27,7 @@ use trazium_runtime::{
     EngineError,
     engine::{self, Limits, State as RunState},
     events::{NewEvent, append},
-    queue,
+    queue, schedule,
 };
 use uuid::Uuid;
 
@@ -114,6 +114,94 @@ fn default_env() -> String {
     "prod".into()
 }
 
+/// Start a run, whoever asked. The three origins — a person, a schedule, the
+/// outside world — differ in how they arrive and in nothing after that: same
+/// ref resolution, same pinned version, same queue, and a `trigger` the log
+/// records so "who started this?" has an answer.
+/// Who is starting a run, where, and with what.
+pub struct Start<'a> {
+    pub org_id: Uuid,
+    pub actor: &'a str,
+    pub workflow: &'a str,
+    pub env: &'a str,
+    /// `manual`, `webhook` or `cron` — one of the schema's `trigger_kind`s.
+    pub trigger: &'a str,
+    pub input: serde_json::Value,
+}
+
+pub async fn start_run(
+    tx: &mut sqlx::PgConnection,
+    store: &PayloadStore,
+    start: Start<'_>,
+) -> ApiResult<Uuid> {
+    let Start {
+        org_id,
+        actor,
+        workflow,
+        env,
+        trigger,
+        input,
+    } = start;
+
+    /* Resolve the ref now and pin it. A run records the definition it ran, not
+    the pointer it followed, because the pointer moves. */
+    let pinned: Option<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT r.def_hash, d.content
+           FROM refs r JOIN definitions d
+             ON d.org_id = r.org_id AND d.def_hash = r.def_hash
+          WHERE r.workflow_slug = $1 AND r.env_slug = $2",
+    )
+    .bind(workflow)
+    .bind(env)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some((def_hash, content)) = pinned else {
+        return Err(ApiError::BadRequest(format!(
+            "`{workflow}` has nothing promoted to `{env}` — push a definition and promote it first"
+        )));
+    };
+
+    // Parsed here so a version that cannot be read is refused at the door
+    // rather than by a worker nobody is watching.
+    let _: Definition = serde_json::from_value(content)
+        .map_err(|e| ApiError::BadRequest(format!("stored definition unreadable: {e}")))?;
+
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO runs (org_id, workflow_slug, env_slug, def_hash, state, trigger)
+         VALUES ($1, $2, $3, $4, 'pending', $5::trigger_kind)
+         RETURNING id",
+    )
+    .bind(org_id)
+    .bind(workflow)
+    .bind(env)
+    .bind(&def_hash)
+    .bind(trigger)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    /* The run and its place in the queue, together. A run that existed without
+    a queue entry would be a run nobody was going to start. */
+    queue::enqueue(&mut *tx, org_id, id).await?;
+
+    /* The input and the origin go into the run's first event, so the worker
+    that picks this up — possibly in another process — needs nothing handed
+    to it, and the log answers who started it. */
+    engine::start(
+        &mut *tx,
+        store,
+        &engine::Run {
+            id,
+            org_id,
+            actor: actor.to_string(),
+        },
+        serde_json::json!({ "input": input, "trigger": trigger }),
+    )
+    .await?;
+
+    Ok(id)
+}
+
 /// `POST /v1/runs`
 pub async fn create(
     State(pool): State<PgPool>,
@@ -125,54 +213,19 @@ pub async fn create(
     let org_id = auth.org_id();
 
     let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
-
-    /* Resolve the ref now and pin it. A run records the definition it ran, not
-    the pointer it followed, because the pointer moves. */
-    let pinned: Option<(String, serde_json::Value)> = sqlx::query_as(
-        "SELECT r.def_hash, d.content
-           FROM refs r JOIN definitions d
-             ON d.org_id = r.org_id AND d.def_hash = r.def_hash
-          WHERE r.workflow_slug = $1 AND r.env_slug = $2",
+    let id = start_run(
+        &mut tx,
+        &store,
+        Start {
+            org_id,
+            actor: &auth.actor(),
+            workflow: &input.workflow,
+            env: &input.env,
+            trigger: "manual",
+            input: input.input,
+        },
     )
-    .bind(&input.workflow)
-    .bind(&input.env)
-    .fetch_optional(&mut *tx)
     .await?;
-
-    let Some((def_hash, content)) = pinned else {
-        return Err(ApiError::BadRequest(format!(
-            "`{}` has nothing promoted to `{}` — push a definition and promote it first",
-            input.workflow, input.env
-        )));
-    };
-
-    let def: Definition = serde_json::from_value(content)
-        .map_err(|e| ApiError::BadRequest(format!("stored definition unreadable: {e}")))?;
-
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO runs (org_id, workflow_slug, env_slug, def_hash, state, trigger)
-         VALUES ($1, $2, $3, $4, 'pending', 'manual')
-         RETURNING id",
-    )
-    .bind(org_id)
-    .bind(&input.workflow)
-    .bind(&input.env)
-    .bind(&def_hash)
-    .fetch_one(&mut *tx)
-    .await?;
-
-    /* The run and its place in the queue, together. A run that existed without
-    a queue entry would be a run nobody was going to start. */
-    queue::enqueue(&mut tx, org_id, id).await?;
-
-    /* The input goes into the run's first event, so the worker that picks this
-    up — possibly in another process — needs nothing handed to it. */
-    let run = engine::Run {
-        id,
-        org_id,
-        actor: auth.actor(),
-    };
-    engine::start(&mut tx, &store, &run, input.input).await?;
 
     let row = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM runs r JOIN workflows w
@@ -184,10 +237,6 @@ pub async fn create(
     .await?;
     let created = row_to_run(&row);
     tx.commit().await?;
-
-    /* The definition was parsed on the way in, so a version that cannot be
-    read is refused here rather than by a worker nobody is watching. */
-    drop(def);
 
     Ok((StatusCode::ACCEPTED, Json(created)))
 }
@@ -347,6 +396,110 @@ pub async fn slots(State(pool): State<PgPool>, auth: Principal) -> ApiResult<Jso
         max_step_payload_mb: limits.max_step_payload_mb,
         max_steps: limits.max_steps,
     }))
+}
+
+/// `GET /v1/workflows/{slug}/schedule` — the cron this workflow runs on, per
+/// environment, and when it fires next.
+///
+/// The upcoming firings are computed by the parser that does the firing. A
+/// screen that promised different times from the ones a customer gets would be
+/// worse than a screen that promised nothing.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleOf {
+    pub env: String,
+    pub cron: String,
+    pub enabled: bool,
+    pub next_runs: Vec<DateTime<Utc>>,
+    pub last_run_at: Option<DateTime<Utc>>,
+}
+
+pub async fn schedule_of(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Path(slug): Path<String>,
+) -> ApiResult<Json<Vec<ScheduleOf>>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let rows = sqlx::query(
+        "SELECT env_slug, cron, enabled, last_run_at
+           FROM schedules WHERE workflow_slug = $1 ORDER BY env_slug",
+    )
+    .bind(&slug)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| {
+                let cron: String = r.get("cron");
+                ScheduleOf {
+                    env: r.get("env_slug"),
+                    next_runs: schedule::upcoming(&cron, 3),
+                    cron,
+                    enabled: r.get("enabled"),
+                    last_run_at: r.get("last_run_at"),
+                }
+            })
+            .collect(),
+    ))
+}
+
+/// The ticker: reconcile what the environments point at, then fire whatever is
+/// due.
+///
+/// Started once per process. Several processes ticking is fine and expected —
+/// a claim moves `next_at` before it hands a schedule over, so a firing belongs
+/// to exactly one of them.
+pub fn start_scheduler(pool: PgPool, store: Arc<PayloadStore>) {
+    tokio::spawn(async move {
+        let mut last_reconcile = std::time::Instant::now() - schedule::RECONCILE;
+
+        loop {
+            if last_reconcile.elapsed() >= schedule::RECONCILE {
+                if let Err(e) = schedule::reconcile(&pool).await {
+                    eprintln!("scheduler: reconciling: {e}");
+                }
+                last_reconcile = std::time::Instant::now();
+            }
+
+            match schedule::claim_due(&pool).await {
+                Ok(Some(due)) => {
+                    if let Err(e) = fire(&pool, &store, &due).await {
+                        // The schedule has already moved on; this firing is
+                        // lost and the next one is not affected.
+                        eprintln!("scheduler: {}@{} did not start: {e}", due.workflow, due.env);
+                    }
+                }
+                Ok(None) => tokio::time::sleep(schedule::TICK).await,
+                Err(e) => {
+                    eprintln!("scheduler: claiming: {e}");
+                    tokio::time::sleep(schedule::TICK).await;
+                }
+            }
+        }
+    });
+}
+
+async fn fire(pool: &PgPool, store: &PayloadStore, due: &schedule::Due) -> ApiResult<Uuid> {
+    let mut tx = db::tenant_tx(pool, &due.org_id.to_string()).await?;
+    let id = start_run(
+        &mut tx,
+        store,
+        Start {
+            org_id: due.org_id,
+            actor: "schedule",
+            workflow: &due.workflow,
+            env: &due.env,
+            trigger: "cron",
+            input: serde_json::json!({}),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 /// Every state the schema knows, so a UI can build its filter without

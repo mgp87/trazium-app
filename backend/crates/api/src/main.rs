@@ -68,6 +68,12 @@ async fn main() {
     trazium_runtime::queue::start(&state.pool, &state.payloads, workers);
     println!("{workers} worker(s) draining the queue");
 
+    /* Schedules. One ticker per process, and several processes ticking is fine:
+    a claim moves the next firing before it hands a schedule over, so a
+    firing belongs to exactly one of them. */
+    api::runs::start_scheduler(state.pool.clone(), state.payloads.clone());
+    println!("scheduler ticking");
+
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     println!("trazium-api listening on {addr}");
     axum::serve(listener, api::router(state))

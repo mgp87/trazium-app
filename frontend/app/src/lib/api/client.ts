@@ -316,6 +316,39 @@ export async function saveDefinitionDraft(slug: string, def: WorkflowDefinition)
   return resolve(wf.revision)
 }
 
+export interface Webhook {
+  workflow: string
+  env: string
+  url: string
+  secret: string | null
+  createdBy: string
+  createdAt: string
+  lastCalledAt: string | null
+}
+
+/** GET /v1/workflows/:slug/hooks — the URLs the outside world can call. */
+export const listWebhooks = async (slug: string): Promise<Webhook[]> =>
+  (await api.get(`/v1/workflows/${slug}/hooks`)) as unknown as Webhook[]
+
+/** PUT /v1/workflows/:slug/hooks/:env — create, or rotate. Rotating is the same
+    call: the previous URL stops working immediately. */
+export const createWebhook = async (slug: string, env: string): Promise<Webhook> =>
+  (await api.put(`/v1/workflows/${slug}/hooks/${env}`)) as unknown as Webhook
+
+export interface ScheduleOf {
+  env: string
+  cron: string
+  enabled: boolean
+  /** Computed by the parser that does the firing, so the screen and the
+      scheduler cannot promise different times. */
+  nextRuns: string[]
+  lastRunAt: string | null
+}
+
+/** GET /v1/workflows/:slug/schedule */
+export const getSchedule = async (slug: string): Promise<ScheduleOf[]> =>
+  (await api.get(`/v1/workflows/${slug}/schedule`)) as unknown as ScheduleOf[]
+
 /** GET /v1/usage/slots — how busy this organisation is, and how busy it may be.
 
     The same numbers the queue enforces, read from the same place, so the header

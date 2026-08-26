@@ -148,6 +148,26 @@ fn base64_decode(input: &str) -> Option<Vec<u8>> {
     STANDARD.decode(input).ok()
 }
 
+/// A key for something that is not a stored value — signing an approval link,
+/// for instance.
+///
+/// Derived from the master key rather than configured separately: one secret to
+/// protect, and a purpose string so two uses of it cannot be swapped for each
+/// other. Falls back to a per-process key when no master key is set, which
+/// means links stop working across a restart — the right failure for a
+/// deployment that has not been configured.
+pub fn derived_key(purpose: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(master_key().unwrap_or_else(|_| {
+        let mut ephemeral = [0u8; 32];
+        aes_gcm::aead::rand_core::RngCore::fill_bytes(&mut OsRng, &mut ephemeral);
+        ephemeral
+    }));
+    hasher.update(purpose);
+    hasher.finalize().into()
+}
+
 /// A key a deployment can paste into its configuration.
 pub fn generate_master_key() -> String {
     use base64::{Engine as _, engine::general_purpose::STANDARD};

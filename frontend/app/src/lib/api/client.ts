@@ -293,9 +293,41 @@ export async function verifyRun(id: string): Promise<VerifyResult> {
   )
 }
 
-/** GET /v1/approvals */
-export const listApprovals = (scope?: Scope): Promise<Approval[]> =>
-  resolve(fx.APPROVALS.filter((a) => inScopeOf(scope)(a.workflow)))
+/** GET /v1/approvals — what is waiting on a person, oldest first. */
+export async function listApprovals(scope?: Scope): Promise<Approval[]> {
+  const waiting = (await api.get('/v1/approvals').catch(() => [])) as Array<Record<string, unknown>>
+  /* The API answers with the run and the seq that identify a decision; the
+     screen has always spoken of a workflow and a node. Mapped here, which is
+     what a seam is for. */
+  const live = waiting.map((a) => ({
+    runId: a.runId as string,
+    seq: a.seq as number,
+    workflow: a.workflow as string,
+    workflowName: a.workflow as string,
+    env: a.env as string,
+    node: a.node as string,
+    question: a.question as string,
+    requestedAt: a.requestedAt as string,
+    waitingMs: a.waitingMs as number,
+    summary: a.summary as string,
+  })) as Approval[]
+
+  const fixtures = fx.APPROVALS.filter((a) => inScopeOf(scope)(a.workflow))
+  return [...live.filter((a) => inScopeOf(scope)(a.workflow)), ...fixtures]
+}
+
+/** POST /v1/approvals/:run/:seq — the decision, and the run resumes.
+
+    A comment is not decoration: it is what the event carries beside the actor,
+    and what somebody reading the chain a year later has to go on. */
+export async function decideApproval(
+  runId: string,
+  seq: number,
+  decision: 'granted' | 'denied',
+  comment = '',
+): Promise<void> {
+  await api.post(`/v1/approvals/${runId}/${seq}`, { decision, comment })
+}
 
 /** GET /v1/secrets — metadata only; a value is never returned. */
 export const listSecrets = (): Promise<Secret[]> =>

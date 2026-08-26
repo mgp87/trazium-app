@@ -31,6 +31,13 @@ use crate::{
     events::{NewEvent, append},
 };
 
+/// What `run_node` returns for an approval that has not been decided yet.
+///
+/// A sentinel rather than a variant, because an approval is the only node that
+/// suspends and a third arm on every `match` would exist for one case. The
+/// engine catches it immediately below; nothing else ever sees it.
+const WAITING: &str = "\u{0}waiting-for-a-person";
+
 /// A run's state, which is a fold over its events. The names match the
 /// `run_state` enum in the schema and the states the app already renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,6 +289,58 @@ pub async fn execute(
             )
             .await?;
 
+            /* An approval already decided is not a pause — it is a step whose
+            answer arrived while nobody was executing. Read before the node
+            is run, because running it would suspend the run again. */
+            if node.kind == "approval"
+                && let Some(decided) = decision_of(pool, run, &node.id).await?
+            {
+                emit(
+                    pool,
+                    store,
+                    run,
+                    &format!("approval.{}", decided.0),
+                    Some(&node.id),
+                    json!({ "actor": decided.1, "comment": decided.2 }),
+                )
+                .await?;
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "step.completed",
+                    Some(&node.id),
+                    json!({
+                        "type": node.kind,
+                        "output": incoming,
+                        "branch": decided.0,
+                    }),
+                )
+                .await?;
+
+                steps += 1;
+                carried = incoming.clone();
+                match next_node(def, &node.id, Some(&decided.0))? {
+                    Some(next) => {
+                        current = next;
+                        continue;
+                    }
+                    None => {
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "run.completed",
+                            None,
+                            json!({ "output": carried }),
+                        )
+                        .await?;
+                        set_state(pool, run, State::Completed).await?;
+                        return Ok(State::Completed);
+                    }
+                }
+            }
+
             match run_node(pool, store, run, def, node, &incoming).await {
                 Ok(step) => {
                     /* Sized before it is written: an oversized payload that
@@ -341,6 +400,13 @@ pub async fn execute(
                     )
                     .await?;
                     step
+                }
+                /* The pause. Recorded, parked, and — because the worker
+                releases its claim when this returns — not holding a
+                concurrency slot while a person thinks. */
+                Err(why) if why == WAITING => {
+                    park(pool, store, run, node, &incoming).await?;
+                    return Ok(State::WaitingApproval);
                 }
                 Err(why) => {
                     emit(
@@ -512,6 +578,11 @@ async fn run_node(
         as its tools. It needs the definition, because what it may reach for
         is drawn there. */
         "model.agent" => run_agent(pool, store, run, def, node, input).await,
+
+        /* The only node that stops rather than doing something. It is not an
+        error and not a failure: the run waits for a person, and waiting is
+        what it was asked to do. */
+        "approval" => Err(WAITING.to_string()),
 
         other => Err(format!(
             "this build cannot execute `{other}` yet — node `{}`",
@@ -1110,6 +1181,114 @@ async fn resolve_key(pool: &PgPool, run: &Run, reference: &str) -> Result<String
         .ok_or_else(|| format!("no credential `{name}` in `{}`", run.env))?;
     tx.commit().await.map_err(|e| e.to_string())?;
     Ok(value)
+}
+
+/// Park a run at an approval: record the question, and stop.
+///
+/// The row in `approvals` is a projection — the truth is the
+/// `approval.requested` event beside it — but an inbox that has to fold every
+/// tenant's log to list what is waiting is an inbox nobody opens.
+async fn park(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    node: &trazium_core::def::Node,
+    input: &Value,
+) -> Result<(), EngineError> {
+    let text = |key: &str| {
+        node.config
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(|v| crate::llm::render(v, input))
+    };
+    let question = text("question").unwrap_or_else(|| "Approve this step?".into());
+    let summary = text("summary").unwrap_or_default();
+
+    /* The context this decision is about, hashed. A person approves what they
+    were shown, and this is what proves what that was — the payload itself is
+    the step's, in the chain, addressed by the same hash. */
+    let context_hash = canon::hash(input)?;
+
+    emit(
+        pool,
+        store,
+        run,
+        "approval.requested",
+        Some(&node.id),
+        json!({
+            "question": question,
+            "summary": summary,
+            "context_hash": context_hash,
+            "timeout_minutes": node.config.get("timeout_minutes").and_then(|v| v.as_i64()),
+        }),
+    )
+    .await?;
+
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let seq: i64 = sqlx::query_scalar("SELECT coalesce(max(seq), 0) FROM events WHERE run_id = $1")
+        .bind(run.id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+    sqlx::query(
+        "INSERT INTO approvals
+             (org_id, run_id, seq, workflow_slug, env_slug, node, question, summary)
+         SELECT $1, $2, $3, r.workflow_slug, r.env_slug, $4, $5, $6
+           FROM runs r WHERE r.id = $2
+         ON CONFLICT (org_id, run_id, seq) DO NOTHING",
+    )
+    .bind(run.org_id)
+    .bind(run.id)
+    .bind(seq)
+    .bind(&node.id)
+    .bind(&question)
+    .bind(&summary)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    set_state(pool, run, State::WaitingApproval).await?;
+
+    /* Tell somebody. Best effort and after the record: an approval that is in
+    the log and the inbox is a decision waiting to be made whether or not a
+    mail provider was reachable. */
+    if let Some(to) = node.config.get("notify").and_then(|v| v.as_str()) {
+        crate::notify::approval_email(run.org_id, run.id, seq, to, &question, &summary).await;
+    }
+
+    Ok(())
+}
+
+/// The decision on this node, if somebody has made one.
+///
+/// `(branch, actor, comment)` — the branch being `granted`, `denied` or
+/// `timeout`, which is what the definition's edges are labelled with.
+async fn decision_of(
+    pool: &PgPool,
+    run: &Run,
+    node: &str,
+) -> Result<Option<(String, String, String)>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let row = sqlx::query(
+        "SELECT decision, decided_by, reason FROM approvals
+          WHERE run_id = $1 AND node = $2 AND decided_at IS NOT NULL
+          ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(run.id)
+    .bind(node)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(row.map(|r| {
+        (
+            r.get::<Option<String>, _>("decision")
+                .unwrap_or_else(|| "denied".into()),
+            r.get::<Option<String>, _>("decided_by")
+                .unwrap_or_else(|| "unknown".into()),
+            r.get::<Option<String>, _>("reason").unwrap_or_default(),
+        )
+    }))
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 import { useForm } from '@tanstack/react-form'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
+import { useRef, useState } from 'react'
 import { Btn, Empty, PageHeader, Panel, Stamp } from '#/components/ui'
-import { listApprovals, type Scope } from '#/lib/api/client'
+import { decideApproval, listApprovals, type Scope } from '#/lib/api/client'
 import type { Approval } from '#/lib/api/types'
 import { absolute, waiting } from '#/lib/format'
 import { approvalDecisionSchema } from '#/lib/schema'
@@ -22,7 +23,7 @@ export function ApprovalsScreen({ approvals }: Awaited<ReturnType<typeof loadApp
       ) : (
         <div className="grid gap-5">
           {approvals.map((a) => (
-            <ApprovalCard key={a.runId} approval={a} />
+            <ApprovalCard key={`${a.runId}-${a.seq}`} approval={a} />
           ))}
         </div>
       )}
@@ -33,6 +34,12 @@ export function ApprovalsScreen({ approvals }: Awaited<ReturnType<typeof loadApp
 function ApprovalCard({ approval }: { approval: Approval }) {
   const locale = getLocale()
   const space = useSpace()
+  const router = useRouter()
+  /* Which button was pressed. Both submit the same form — the reason is
+     required either way, because a denial nobody explained is the one somebody
+     will ask about. */
+  const decision = useRef<'granted' | 'denied'>('granted')
+  const [refused, setRefused] = useState<string | null>(null)
 
   /* The reason is the evidence. Zod owns the rule, the form owns the timing —
      validate on blur and on change once touched, so a decision cannot be
@@ -41,9 +48,16 @@ function ApprovalCard({ approval }: { approval: Approval }) {
     defaultValues: { reason: '' },
     validators: { onChange: approvalDecisionSchema },
     onSubmit: async ({ value }) => {
-      // POST /v1/approvals/:run_id/grant — writes the actor and this reason
-      // into the chain. No API yet; the shape is what matters here.
-      console.log('approval decision', { runId: approval.runId, ...value })
+      setRefused(null)
+      try {
+        await decideApproval(approval.runId, approval.seq, decision.current, value.reason)
+        /* The run is back in the queue; the inbox reloads and this card is
+           gone. Nothing here waits for the run to finish — a decision is made
+           in a second and a workflow can take an hour. */
+        await router.invalidate()
+      } catch (e) {
+        setRefused(e instanceof Error ? e.message : 'that decision was refused')
+      }
     },
   })
 
@@ -112,10 +126,26 @@ function ApprovalCard({ approval }: { approval: Approval }) {
         <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
           {([canSubmit, isSubmitting]) => (
             <div className="flex flex-wrap items-center gap-2 mt-4">
-              <Btn type="submit" variant="primary" size="sm" disabled={!canSubmit || isSubmitting}>
+              <Btn
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={!canSubmit || isSubmitting}
+                onClick={() => {
+                  decision.current = 'granted'
+                }}
+              >
                 {m.approvals_grant()}
               </Btn>
-              <Btn type="submit" variant="danger" size="sm" disabled={!canSubmit || isSubmitting}>
+              <Btn
+                type="submit"
+                variant="danger"
+                size="sm"
+                disabled={!canSubmit || isSubmitting}
+                onClick={() => {
+                  decision.current = 'denied'
+                }}
+              >
                 {m.approvals_deny()}
               </Btn>
               <Link
@@ -128,6 +158,12 @@ function ApprovalCard({ approval }: { approval: Approval }) {
             </div>
           )}
         </form.Subscribe>
+
+        {refused ? (
+          <p role="alert" className="app-micro text-vermillion mt-3">
+            {refused}
+          </p>
+        ) : null}
       </form>
     </Panel>
   )

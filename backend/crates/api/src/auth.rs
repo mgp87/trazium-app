@@ -208,6 +208,29 @@ impl FromRequestParts<AppState> for Principal {
     }
 }
 
+/// `Option<Principal>`: present when a credential was presented and accepted,
+/// absent when none was.
+///
+/// For the one endpoint that also takes a signed link — an approval decided
+/// from an email, where there is no session to have. A credential that was
+/// presented and *rejected* is still a rejection: this is not a way to
+/// downgrade a bad token into anonymity.
+impl axum::extract::OptionalFromRequestParts<AppState> for Principal {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Option<Self>, Self::Rejection> {
+        if bearer(parts).is_err() {
+            return Ok(None);
+        }
+        <Self as FromRequestParts<AppState>>::from_request_parts(parts, state)
+            .await
+            .map(Some)
+    }
+}
+
 impl FromRequestParts<AppState> for Session {
     type Rejection = ApiError;
 

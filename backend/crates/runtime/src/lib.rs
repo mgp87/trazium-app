@@ -13,6 +13,7 @@ pub mod agent;
 pub mod engine;
 pub mod events;
 pub mod llm;
+pub mod notify;
 pub mod queue;
 pub mod schedule;
 pub mod secrets;

@@ -9,6 +9,7 @@
 //!     internal route, which is why the app can be replaced by `curl` and the
 //!     CLI is never a second-class citizen.
 
+pub mod approvals;
 pub mod auth;
 pub mod credentials;
 pub mod db;
@@ -56,6 +57,10 @@ pub fn router(state: AppState) -> Router {
             get(credentials::list).post(credentials::create),
         )
         .route("/v1/credentials/{name}", delete(credentials::delete))
+        .route("/v1/approvals", get(approvals::list))
+        /* Optional principal: this is also the endpoint an email link posts
+        to, carrying a token signed for one approval instead of a session. */
+        .route("/v1/approvals/{run}/{seq}", post(approvals::decide))
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
         .route("/v1/environments", get(refs::environments))

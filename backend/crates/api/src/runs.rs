@@ -463,6 +463,14 @@ pub fn start_scheduler(pool: PgPool, store: Arc<PayloadStore>) {
                 if let Err(e) = schedule::reconcile(&pool).await {
                     eprintln!("scheduler: reconciling: {e}");
                 }
+                /* Approvals nobody decided in time. On the same tick because it
+                is the same kind of job — something the clock owes a run —
+                and because a second loop would be a second thing to operate. */
+                match crate::approvals::sweep_overdue(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => println!("scheduler: {n} approval(s) timed out"),
+                    Err(e) => eprintln!("scheduler: sweeping approvals: {e}"),
+                }
                 last_reconcile = std::time::Instant::now();
             }
 

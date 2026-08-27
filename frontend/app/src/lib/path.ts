@@ -8,26 +8,15 @@ import type { PathStep, Run, RunEvent, StepState, WorkflowDefinition } from './a
    on the path view can be taken back to the ledger and land on the row it came
    from. Nothing here invents state a chain does not already contain. */
 
-const NODE_EVENTS = new Set([
-  'node.started',
-  'node.completed',
-  'http.request',
-  'http.response',
-  'llm.request',
-  'llm.response',
-  'agent.decision',
-  'approval.requested',
-  'approval.granted',
-  'approval.denied',
-  'secret.resolved',
-])
-
 export function pathFor(run: Run, events: RunEvent[]): PathStep[] {
   const order: string[] = []
   const byNode = new Map<string, RunEvent[]>()
 
   for (const ev of events) {
-    if (!ev.node || !NODE_EVENTS.has(ev.type)) continue
+    /* An event belongs to a step when it names one — the engine is what
+       decides that, so there is no list here to fall out of step with it. A
+       run-level event (`run.completed`) simply names no node. */
+    if (!ev.node) continue
     let list = byNode.get(ev.node)
     if (!list) {
       list = []
@@ -41,7 +30,8 @@ export function pathFor(run: Run, events: RunEvent[]): PathStep[] {
     const evs = byNode.get(node) ?? []
     const first = evs[0]
     const last = evs[evs.length - 1]
-    const completed = evs.some((e) => e.type === 'node.completed')
+    const completed = evs.some((e) => e.type === 'step.completed')
+    const failed = evs.some((e) => e.type === 'step.failed' || e.type === 'run.failed')
     const waiting =
       evs.some((e) => e.type === 'approval.requested') &&
       !evs.some((e) => e.type === 'approval.granted' || e.type === 'approval.denied')
@@ -51,24 +41,34 @@ export function pathFor(run: Run, events: RunEvent[]): PathStep[] {
        it: not "the run is bad" but "this step is where it stopped adding up". */
     const diverged = evs.some((e) => Boolean(e.recomputedHash))
 
+    /* A step that failed says so itself — the run failing is how it reads from
+       the outside, but the step that broke is the one an auditor wants named,
+       and a later step in the same run did not fail merely by being later. */
     const state: PathStep['state'] = diverged
       ? 'diverged'
-      : waiting
-        ? 'waiting'
-        : run.state === 'failed' && !completed
-          ? 'failed'
+      : failed || (run.state === 'failed' && !completed)
+        ? 'failed'
+        : waiting
+          ? 'waiting'
           : completed
             ? 'ok'
             : 'running'
 
+    /* A step that failed still ended, and how long it took before it broke is
+       usually the first question asked about it. */
     const startMs = Date.parse(first.createdAt)
-    const endMs = completed ? Date.parse(last.createdAt) : null
+    const endMs = completed || failed ? Date.parse(last.createdAt) : null
 
-    /* Token counts live in the llm.response payload; a step with no model call
-       simply has none, rather than a zero that reads as "free". */
+    /* Token counts live in the llm.called payload, split the way a provider
+       bills them. A step with no model call simply has none, rather than a zero
+       that reads as "free". */
     const tokens = evs.reduce<number | undefined>((total, e) => {
-      const t = e.payload?.tokens
-      return typeof t === 'number' ? (total ?? 0) + t : total
+      if (e.type !== 'llm.called') return total
+      const spent = ['input_tokens', 'output_tokens'].reduce((sum, key) => {
+        const n = e.payload?.[key]
+        return typeof n === 'number' ? sum + n : sum
+      }, 0)
+      return spent === 0 ? total : (total ?? 0) + spent
     }, undefined)
 
     return {

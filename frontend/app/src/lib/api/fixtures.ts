@@ -497,12 +497,14 @@ export function eventsFor(run: Run): RunEvent[] {
   }
 
   push('run.started', `trigger:${run.trigger}`, null, 0, 214)
-  push('node.started', 'runtime', 'fetch_application', 120, 96)
-  push('http.request', 'node:fetch_application', 'fetch_application', 180, 512)
-  push('http.response', 'node:fetch_application', 'fetch_application', 940, 8_412)
-  push('llm.request', 'node:screen', 'screen', 1_100, 4_209)
-  push('llm.response', 'provider:anthropic', 'screen', 4_380, 2_884)
+  push('step.started', 'runtime', 'fetch_application', 120, 96)
+  push('step.completed', 'runtime', 'fetch_application', 940, 8_412)
+  push('step.started', 'runtime', 'screen', 1_100, 4_209)
+  push('llm.called', 'provider:anthropic', 'screen', 4_380, 2_884)
   push('agent.decision', 'node:screen', 'screen', 4_420, 1_002)
+  push('step.completed', 'runtime', 'screen', 4_460, 3_010)
+
+  push('step.started', 'runtime', 'approve', 4_560, 320)
 
   if (run.state === 'waiting_approval') {
     push('approval.requested', 'node:approve', 'approve', 4_600, 640)
@@ -516,12 +518,14 @@ export function eventsFor(run: Run): RunEvent[] {
 
   push('approval.requested', 'node:approve', 'approve', 4_600, 640)
   push('approval.granted', 'user:d.okoye', 'approve', 128_400, 712)
-  push('secret.resolved', 'runtime', 'notify_recruiter', 128_600, 88)
-  push('node.started', 'runtime', 'notify_recruiter', 128_700, 96)
+  push('step.completed', 'runtime', 'approve', 128_500, 480)
+  push('step.started', 'runtime', 'notify_recruiter', 128_700, 96)
 
   if (run.state === 'failed') {
+    push('step.failed', 'runtime', 'notify_recruiter', 129_800, 402)
     push('run.failed', 'runtime', 'notify_recruiter', 129_900, 402)
   } else if (run.state !== 'running' && run.state !== 'pending') {
+    push('step.completed', 'runtime', 'notify_recruiter', 130_100, 264)
     push('run.completed', 'runtime', null, 130_400, 264)
   }
 
@@ -543,26 +547,29 @@ function samplePayload(type: RunEvent['type'], run: Run, seq: number): Record<st
         env: run.env,
         def_hash: run.defHash,
       }
-    case 'http.response':
+    case 'step.started':
       return {
-        status: 200,
-        bytes: 8412,
-        url: 'https://api.example/applications/8841',
+        type: 'connection.http',
+        input: { application_id: 8841, source: 'careers-site' },
+        config: { url: 'https://api.example/applications/8841', method: 'GET' },
       }
-    case 'llm.request':
+    case 'step.completed':
+      return {
+        type: 'connection.http',
+        output: { status: 200, candidate: 'A. Okonkwo', years_regulated: 0.9 },
+        branch: 'default',
+      }
+    case 'step.failed':
+      return {
+        type: 'connection.email',
+        error: 'the recruiter mailbox refused the message: 550 unknown recipient',
+      }
+    case 'llm.called':
       return {
         model: 'claude-sonnet-4-5',
-        max_tokens: 2048,
-        prompt_hash: fakeHash(`${run.id}:prompt`),
-        tools: ['clause_lookup'],
-      }
-    case 'llm.response':
-      return {
-        model_returned: 'claude-sonnet-4-5-20260514',
         input_tokens: 3211,
         output_tokens: 604,
         latency_ms: 3280,
-        response_hash: fakeHash(`${run.id}:resp`),
       }
     case 'agent.decision':
       return {
@@ -578,16 +585,9 @@ function samplePayload(type: RunEvent['type'], run: Run, seq: number): Record<st
         actor: 'user:d.okoye',
         reason: 'Transcript reviewed; outcome consistent with the role brief.',
       }
-    case 'secret.resolved':
-      return {
-        reference: '{{secrets.slack_bot_token}}',
-        resolved: '[redacted]',
-      }
     case 'run.failed':
       return {
-        reason: 'limit_exceeded',
-        limit: 'max_step_payload_mb',
-        value: 11.4,
+        error: 'the recruiter mailbox refused the message: 550 unknown recipient',
       }
     default:
       return { seq }
@@ -1058,18 +1058,10 @@ export function definitionFor(_hash: string): WorkflowDefinition {
 /** One step's payloads and events. Loaded when a step is opened, never before. */
 export function stepDetail(run: Run, node: string) {
   const events = eventsFor(run).filter((e) => e.node === node)
-  const inputEvent = events.find(
-    (e) => e.type === 'node.started' || e.type === 'http.request' || e.type === 'llm.request',
-  )
+  const inputEvent = events.find((e) => e.type === 'step.started')
   const outputEvent = [...events]
     .reverse()
-    .find(
-      (e) =>
-        e.type === 'node.completed' ||
-        e.type === 'http.response' ||
-        e.type === 'llm.response' ||
-        e.type === 'agent.decision',
-    )
+    .find((e) => e.type === 'step.completed' || e.type === 'step.failed')
   return {
     node,
     input: inputEvent?.payload ?? null,

@@ -20,6 +20,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use trazium_core::def::Definition;
 
@@ -256,6 +257,31 @@ impl Client {
             .unwrap_or_default())
     }
 
+    /// A run's chain, following the cursor to the end.
+    ///
+    /// A timeline that stopped at the first page would be a timeline that lies
+    /// about the log, and the page it stopped on is the one before the failure
+    /// as often as not.
+    pub async fn events(&self, run: &str) -> Result<Vec<serde_json::Value>> {
+        let mut out = Vec::new();
+        let mut after = 0_i64;
+        loop {
+            let page = self
+                .send(
+                    reqwest::Method::GET,
+                    &format!("/v1/runs/{run}/events?after={after}&limit=500"),
+                    None,
+                )
+                .await?;
+            out.extend(page["events"].as_array().cloned().unwrap_or_default());
+            match page["nextAfter"].as_i64() {
+                Some(next) => after = next,
+                None => break,
+            }
+        }
+        Ok(out)
+    }
+
     pub async fn verify(&self, run: &str) -> Result<serde_json::Value> {
         self.send(
             reqwest::Method::POST,
@@ -444,6 +470,105 @@ pub async fn runs(
         .collect())
 }
 
+/// `trazium logs` — a run as steps, in the order the chain records them.
+///
+/// The same fold the timeline screen does, printed. Events are grouped into
+/// the step that owns them, so a failure and the model call that led to it sit
+/// under one heading rather than scattered through two hundred lines. A step
+/// heading carries what a person actually arrives asking: how long it took,
+/// what it spent, and whether it finished.
+///
+/// Grouping is by consecutive events of the same node, so a step that ran
+/// twice — an agent looping, a run resumed — prints twice, where it happened.
+pub async fn logs(client: &Client, run: &str) -> Result<Vec<String>> {
+    let events = client.events(run).await?;
+    let mut lines = Vec::new();
+    let mut group: Vec<serde_json::Value> = Vec::new();
+
+    for event in events {
+        let same = group
+            .first()
+            .is_some_and(|first| first["node"] == event["node"]);
+        if !same && !group.is_empty() {
+            lines.extend(step_lines(&group));
+            group.clear();
+        }
+        group.push(event);
+    }
+    if !group.is_empty() {
+        lines.extend(step_lines(&group));
+    }
+
+    if lines.is_empty() {
+        lines.push(format!("run {run} has no events"));
+    }
+    Ok(lines)
+}
+
+/// One step: a heading, then the events it folds.
+fn step_lines(group: &[serde_json::Value]) -> Vec<String> {
+    let types: Vec<&str> = group
+        .iter()
+        .map(|e| e["type"].as_str().unwrap_or_default())
+        .collect();
+    let done = types.contains(&"step.completed");
+    let broke = types.contains(&"step.failed") || types.contains(&"run.failed");
+
+    /* A step still running has a start and no end; printing the time so far
+    would be a number that changes meaning the moment it finishes. */
+    let elapsed = (done || broke)
+        .then(|| {
+            let at = |e: &serde_json::Value| {
+                DateTime::parse_from_rfc3339(e["createdAt"].as_str().unwrap_or_default()).ok()
+            };
+            let (first, last) = (at(group.first()?)?, at(group.last()?)?);
+            Some((last - first).num_milliseconds())
+        })
+        .flatten();
+
+    let tokens: i64 = group
+        .iter()
+        .filter(|e| e["type"] == "llm.called")
+        .map(|e| {
+            e["payload"]["input_tokens"].as_i64().unwrap_or(0)
+                + e["payload"]["output_tokens"].as_i64().unwrap_or(0)
+        })
+        .sum();
+
+    let mut lines = vec![format!(
+        "{}  {:<20} {:>9}{}",
+        if broke {
+            "FAIL"
+        } else if done {
+            "ok  "
+        } else {
+            "····"
+        },
+        group[0]["node"].as_str().unwrap_or("run"),
+        elapsed
+            .map(|ms| format!("{ms}ms"))
+            .unwrap_or_else(|| "—".into()),
+        if tokens > 0 {
+            format!("  {tokens} tok")
+        } else {
+            String::new()
+        },
+    )];
+
+    for event in group {
+        let error = event["payload"]["error"].as_str();
+        lines.push(format!(
+            "      {:>6}  {:<18} {}",
+            event["seq"].as_i64().unwrap_or_default(),
+            event["type"].as_str().unwrap_or_default(),
+            /* The failure's own sentence, where there is one — that is the
+            line somebody ran this command to read. */
+            error.unwrap_or(event["actor"].as_str().unwrap_or_default()),
+        ));
+    }
+    lines
+}
+
 /// `trazium verify` — the gate. Returns the report's own exit code, so a
 /// pipeline needs no parser: 0 is intact, 1 is not.
 pub async fn verify(client: &Client, run: &str) -> Result<(i32, Vec<String>)> {
@@ -486,6 +611,65 @@ fn short(hash: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_heading_says_how_long_and_what_it_spent() {
+        let group = vec![
+            serde_json::json!({"seq": 12, "node": "screen", "type": "step.started",
+                               "actor": "runtime", "createdAt": "2026-08-24T11:02:31Z"}),
+            serde_json::json!({"seq": 13, "node": "screen", "type": "llm.called",
+                               "actor": "provider:anthropic", "createdAt": "2026-08-24T11:02:33Z",
+                               "payload": {"input_tokens": 3211, "output_tokens": 604}}),
+            serde_json::json!({"seq": 14, "node": "screen", "type": "step.completed",
+                               "actor": "runtime", "createdAt": "2026-08-24T11:02:34Z"}),
+        ];
+
+        let lines = step_lines(&group);
+        assert!(lines[0].starts_with("ok  "), "{}", lines[0]);
+        assert!(lines[0].contains("screen"));
+        assert!(lines[0].contains("3000ms"), "{}", lines[0]);
+        assert!(lines[0].contains("3815 tok"), "the whole bill, both halves");
+        assert_eq!(lines.len(), 4, "a heading and the events it folds");
+        assert!(lines[2].contains("llm.called") && lines[2].contains("provider:anthropic"));
+    }
+
+    #[test]
+    fn a_failure_prints_its_own_sentence() {
+        let group = vec![
+            serde_json::json!({"seq": 20, "node": "notify", "type": "step.started",
+                               "actor": "runtime", "createdAt": "2026-08-24T11:03:00Z"}),
+            serde_json::json!({"seq": 21, "node": "notify", "type": "step.failed",
+                               "actor": "runtime", "createdAt": "2026-08-24T11:03:01Z",
+                               "payload": {"error": "550 unknown recipient"}}),
+        ];
+
+        let lines = step_lines(&group);
+        assert!(lines[0].starts_with("FAIL"), "{}", lines[0]);
+        assert!(
+            lines[0].contains("1000ms"),
+            "a step that failed still ended"
+        );
+        assert!(
+            lines[2].contains("550 unknown recipient"),
+            "the line somebody ran this command to read: {}",
+            lines[2]
+        );
+    }
+
+    #[test]
+    fn a_step_still_running_claims_no_duration() {
+        let group = vec![
+            serde_json::json!({"seq": 30, "node": "wait", "type": "step.started",
+                                            "actor": "runtime", "createdAt": "2026-08-24T11:04:00Z"}),
+        ];
+        let lines = step_lines(&group);
+        assert!(lines[0].starts_with("····"), "{}", lines[0]);
+        assert!(
+            lines[0].contains('—'),
+            "time so far changes meaning the moment it finishes: {}",
+            lines[0]
+        );
+    }
 
     #[test]
     fn a_hash_is_told_from_a_path() {

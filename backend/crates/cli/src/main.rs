@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use trazium_cli::{Client, Config, login, promote, push, runs, set_secret, tui, validate, verify};
+use trazium_cli::{
+    Client, Config, login, logs, promote, push, runs, set_secret, tui, validate, verify,
+};
 
 #[derive(Parser)]
 #[command(
@@ -69,6 +71,11 @@ enum Command {
         /// Only runs in this state.
         #[arg(long)]
         state: Option<String>,
+    },
+    /// One run, step by step: what ran, how long it took, and what it said.
+    Logs {
+        /// The run id.
+        run: String,
     },
     /// What is live, who moved it, and whether the record still adds up.
     Dash,
@@ -163,6 +170,12 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Runs { workflow, state } => {
             let client = Client::new(Config::load()?);
             for line in runs(&client, workflow.as_deref(), state.as_deref()).await? {
+                println!("{line}");
+            }
+        }
+        Command::Logs { run } => {
+            let client = Client::new(Config::load()?);
+            for line in logs(&client, &run).await? {
                 println!("{line}");
             }
         }

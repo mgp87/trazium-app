@@ -12,7 +12,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use api::auth::{AppState, RateLimiter, mint};
 use sqlx::PgPool;
-use trazium_cli::{Client, Config, promote, push, validate, verify};
+use trazium_cli::{Client, Config, logs, promote, push, validate, verify};
 use uuid::Uuid;
 
 const TEST_DB: &str = "trazium_cli_test";
@@ -174,6 +174,28 @@ async fn the_whole_cycle_without_touching_the_ui() {
     assert!(
         lines.iter().all(|l| !l.contains("FAIL")),
         "nothing diverges: {lines:?}"
+    );
+
+    // --------------------------------------------------------------- logs
+    /* The same chain, read as a person rather than as a gate. Every event the
+    log holds reaches the terminal — a timeline that stopped at the first page
+    would be one that lies about the run. */
+    let timeline = logs(&client, &control).await.expect("logs");
+    let seqs: Vec<i64> =
+        sqlx::query_scalar("SELECT seq FROM events WHERE run_id = $1 ORDER BY seq")
+            .bind(api::refs::control_run(org))
+            .fetch_all(&owner)
+            .await
+            .expect("the chain as the database holds it");
+    for seq in &seqs {
+        assert!(
+            timeline.iter().any(|l| l.contains(&format!("  {seq}  "))),
+            "seq {seq} is in the log and not in the timeline: {timeline:?}"
+        );
+    }
+    assert!(
+        timeline.iter().any(|l| l.contains("ref.updated")),
+        "and each line names what happened: {timeline:?}"
     );
 
     // The gate a pipeline relies on: tamper below the application, and the

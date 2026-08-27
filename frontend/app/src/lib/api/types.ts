@@ -149,23 +149,24 @@ export interface Run {
   tokens: number
 }
 
+/* Exactly what the engine writes, under the engine's names. A type the backend
+   never emits is a screen written against a fiction — which is how a timeline
+   comes to draw every finished step as still running. */
 export type EventType =
   | 'run.started'
   | 'run.completed'
   | 'run.failed'
   | 'run.cancelled'
-  | 'node.started'
-  | 'node.completed'
-  | 'http.request'
-  | 'http.response'
-  | 'llm.request'
-  | 'llm.response'
+  | 'run.cancel_requested'
+  | 'step.started'
+  | 'step.completed'
+  | 'step.failed'
+  | 'llm.called'
   | 'agent.decision'
   | 'approval.requested'
   | 'approval.granted'
   | 'approval.denied'
   | 'ref.updated'
-  | 'secret.resolved'
 
 export interface RunEvent {
   seq: number

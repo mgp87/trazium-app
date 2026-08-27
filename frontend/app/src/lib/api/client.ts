@@ -461,9 +461,48 @@ export async function promoteRef(slug: string, env: string, hash: Hash): Promise
   return parseResponse(`PUT /v1/workflows/${slug}/refs/${env}`, workflowRefSchema, moved)
 }
 
-/** GET /v1/runs/:id/steps/:node — payloads and events for one step, on demand. */
+/**
+ * One step's input, output and events.
+ *
+ * There is no endpoint for this and there should not be: the chain already
+ * holds it. `step.started` carries what the step was given and how it was
+ * configured, `step.completed` what it produced, and every event in between
+ * names the same node. Folding here rather than serving a projection means the
+ * panel can only ever show what an auditor walking the log would see.
+ *
+ * A payload above the inline limit is not in the event, only its hash — those
+ * are fetched on demand, and only for the step somebody actually opened.
+ */
 export async function getStepDetail(runId: string, node: string): Promise<StepDetail> {
-  return resolve(fx.stepDetail(await getRun(runId), node))
+  if (!isRealRun(runId)) return resolve(fx.stepDetail(await getRun(runId), node))
+
+  const events = (await listEvents(runId)).filter((e) => e.node === node)
+  const started = events.find((e) => e.type === 'step.started')
+  const ended = [...events]
+    .reverse()
+    .find((e) => e.type === 'step.completed' || e.type === 'step.failed')
+
+  const [input, output] = await Promise.all([payloadOf(started), payloadOf(ended)])
+  return { node, input, output, events }
+}
+
+/**
+ * GET /v1/payloads/:hash — a payload too big to travel with its event.
+ *
+ * Above the inline limit the row keeps only the hash, so a view that reads
+ * `event.payload` alone shows an empty object for exactly the payloads most
+ * worth looking at. Content addressed, so it is immutable and cacheable.
+ */
+export async function getPayload(hash: string): Promise<Record<string, unknown> | null> {
+  const body = await api.get(`/v1/payloads/${hash}`)
+  return typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null
+}
+
+/** An event's payload, from the event itself or from the store it spilled to. */
+async function payloadOf(event?: RunEvent): Promise<Record<string, unknown> | null> {
+  if (!event) return null
+  if (event.payload) return event.payload
+  return event.payloadBytes > 0 ? getPayload(event.payloadHash) : null
 }
 
 /* ------------------------------------------------------------- mutations

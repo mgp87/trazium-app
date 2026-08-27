@@ -28,6 +28,7 @@ trazium login
 trazium push                      # glob of YAMLs -> definitions (immutable hash)
 trazium promote my-workflow --env prod
 trazium runs --watch
+trazium logs <run_id>             # the run step by step: duration, tokens, errors
 trazium verify <run_id>           # CI-friendly exit codes
 ```
 

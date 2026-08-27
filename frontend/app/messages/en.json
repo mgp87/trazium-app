@@ -558,6 +558,7 @@
   "run_exit": "exit",
   "run_payload_bytes": "{bytes} bytes",
   "run_payload_stored": "Payload held in object storage, fetched on demand.",
+  "run_payload_unavailable": "Payload unavailable — the store no longer holds it.",
   "run_raw": "Raw events",
   "run_replay": "Replay from step",
   "run_select_event": "Select an event to read its payload.",

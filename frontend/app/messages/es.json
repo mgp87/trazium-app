@@ -558,6 +558,7 @@
   "run_exit": "código de salida",
   "run_payload_bytes": "{bytes} bytes",
   "run_payload_stored": "Payload guardado en almacenamiento de objetos, se descarga bajo demanda.",
+  "run_payload_unavailable": "Payload no disponible: el almacén ya no lo guarda.",
   "run_raw": "Eventos en bruto",
   "run_replay": "Repetir desde el paso",
   "run_select_event": "Selecciona un evento para leer su payload.",

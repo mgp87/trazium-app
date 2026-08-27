@@ -72,4 +72,43 @@ assert.ok(
   'a live run has pending steps',
 )
 
+/* The fold speaks the engine's vocabulary, not a frontend one. A step that
+   completed reads completed — the bug this guards against renders every
+   finished step as still running, and it shipped once. */
+const folded = must(
+  path.find((s) => s.state === 'ok'),
+  'a completed run has a step that reads ok',
+)
+assert.ok(folded.durationMs !== null, 'a finished step has a duration')
+
+const failedRun = must(
+  RUNS.find((r) => r.state === 'failed'),
+  'fixtures include a failed run',
+)
+const failedPath = pathFor(failedRun, eventsFor(failedRun))
+const broke = must(
+  failedPath.find((s) => s.state === 'failed'),
+  'a failed run names the step that broke',
+)
+assert.ok(
+  broke.durationMs !== null,
+  'a step that failed still ended — how long it took before breaking is the first question asked',
+)
+assert.ok(
+  failedPath.filter((s) => s.state === 'failed').length < failedPath.length,
+  'a later step did not fail merely by being in a failed run',
+)
+
+/* Tokens come from llm.called, split the way a provider bills them, and a step
+   that called no model has none rather than a zero that reads as free. */
+const billed = must(
+  path.find((s) => s.tokens !== undefined),
+  'a run with a model call folds its tokens',
+)
+assert.ok(billed.tokens && billed.tokens > 0)
+assert.ok(
+  path.some((s) => s.tokens === undefined),
+  'a step with no model call has no token count at all',
+)
+
 console.log('path: ok')

@@ -1,11 +1,18 @@
 import { Link } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Ban, RotateCcw, ShieldCheck } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Code } from '#/components/code'
 import { RunTrace } from '#/components/run-trace'
 import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
-import { getDefinition, getRun, getStepDetail, listEvents, verifyRun } from '#/lib/api/client'
-import type { RunEvent } from '#/lib/api/types'
+import {
+  getDefinition,
+  getPayload,
+  getRun,
+  getStepDetail,
+  listEvents,
+  verifyRun,
+} from '#/lib/api/client'
+import type { RunEvent, StepState } from '#/lib/api/types'
 import { absolute, bytes, duration, money, relative } from '#/lib/format'
 import { edgeTrail, stepStates } from '#/lib/path'
 import { useSpace } from '#/lib/space'
@@ -196,7 +203,7 @@ export function RunDetailScreen({
       >
         <div className="min-w-0">
           {tab === 'timeline' && (
-            <Timeline events={events} selected={selected} onSelect={setSelected} />
+            <Timeline events={events} steps={steps} selected={selected} onSelect={setSelected} />
           )}
           {tab === 'raw' && (
             <RawEvents events={events} selected={selected} onSelect={setSelected} />
@@ -263,67 +270,182 @@ function Meta({ label, children }: { label: string; children: React.ReactNode })
 
 /* ------------------------------------------------------------- timeline */
 
+/**
+ * The run as steps, in the order the chain records them.
+ *
+ * The raw tab already lists every event; this one answers the question a
+ * person actually arrives with — "which step, how long, and what went in?".
+ * Events are grouped into the step that owns them, so the failure and the
+ * model call that led to it sit under one heading rather than scattered
+ * through two hundred rows.
+ *
+ * Grouping is by contiguous run of the same node rather than by a lookup:
+ * a step that ran twice — an agent looping, a run resumed — shows twice, in
+ * the places it happened. Folding those together would be a tidier list about
+ * a different execution.
+ */
 function Timeline({
   events,
+  steps,
   selected,
   onSelect,
 }: {
   events: RunEvent[]
+  steps: StepState[]
   selected: RunEvent | null
   onSelect: (e: RunEvent) => void
 }) {
   const locale = getLocale()
+  const phases = useMemo(() => new Map(steps.map((s) => [s.node, s.phase])), [steps])
+  const groups = useMemo(() => groupByStep(events), [events])
 
   return (
     <ol className="relative">
       {/* The chain, drawn: a copper spine every entry hangs off. */}
       <span className="absolute left-[7px] top-2 bottom-2 w-px bg-copper-deep" aria-hidden="true" />
-      {events.map((event) => {
-        const diverged = Boolean(event.recomputedHash)
-        const active = selected?.seq === event.seq
+      {groups.map((group) => {
+        const diverged = group.events.some((e) => Boolean(e.recomputedHash))
+        const phase = group.node ? phases.get(group.node) : undefined
+        const tone =
+          diverged || group.failed
+            ? 'bad'
+            : group.completed
+              ? 'ok'
+              : phase === 'waiting_approval'
+                ? 'wait'
+                : 'default'
+
         return (
-          <li key={event.seq} className="relative pl-8">
+          <li key={`${group.node ?? 'run'}-${group.events[0].seq}`} className="relative pl-8 mb-4">
             <span
               className={cn(
-                'absolute left-0 top-[18px] size-[15px] border bg-ink',
-                diverged ? 'border-vermillion bg-vermillion/20' : 'border-copper-deep',
-                active && !diverged && 'border-copper bg-copper/25',
+                'absolute left-0 top-[10px] size-[15px] border bg-ink',
+                tone === 'bad'
+                  ? 'border-vermillion bg-vermillion/20'
+                  : tone === 'ok'
+                    ? 'border-verdigris'
+                    : 'border-copper-deep',
               )}
               aria-hidden="true"
             />
-            <button
-              type="button"
-              onClick={() => onSelect(event)}
-              aria-current={active ? 'true' : undefined}
-              className={cn(
-                'w-full text-left border-b border-rule py-3 pr-3 transition-colors',
-                active ? 'bg-copper/6' : 'hover:bg-rule/40',
-                diverged && 'bg-vermillion/8',
-              )}
-            >
-              <span className="flex items-baseline gap-3 flex-wrap">
-                <span className={cn('app-data', diverged ? 'text-vermillion' : 'text-copper')}>
-                  {event.seq}
-                </span>
-                <span className={cn('app-data', diverged ? 'text-vermillion' : 'text-bone')}>
-                  {event.type}
-                </span>
-                <span className="app-micro text-bone-faint">{event.actor}</span>
-                <span className="app-micro text-bone-faint ml-auto">
-                  {relative(event.createdAt, locale)}
-                </span>
+
+            <div className="flex items-baseline gap-3 flex-wrap border-b border-copper-deep pb-1.5">
+              <span
+                className={cn(
+                  'app-data',
+                  tone === 'bad' ? 'text-vermillion' : group.node ? 'text-bone' : 'text-bone-faint',
+                )}
+              >
+                {group.node ?? m.run_timeline()}
               </span>
-              {diverged && (
-                <span className="app-micro text-vermillion block mt-2">
-                  {m.run_tampered_note()}
+              {group.durationMs !== null && (
+                <span className="app-micro text-bone-faint">
+                  {duration(group.durationMs, locale)}
                 </span>
               )}
-            </button>
+              {group.tokens !== null && (
+                <span className="app-micro text-bone-faint">{group.tokens} tok</span>
+              )}
+              <span className="app-micro text-bone-faint ml-auto">
+                {relative(group.events[0].createdAt, locale)}
+              </span>
+            </div>
+
+            <ul>
+              {group.events.map((event) => {
+                const bad = Boolean(event.recomputedHash) || event.type.endsWith('.failed')
+                const active = selected?.seq === event.seq
+                return (
+                  <li key={event.seq}>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(event)}
+                      aria-current={active ? 'true' : undefined}
+                      className={cn(
+                        'w-full text-left border-b border-rule py-2 pr-3 transition-colors',
+                        active ? 'bg-copper/6' : 'hover:bg-rule/40',
+                        bad && 'bg-vermillion/8',
+                      )}
+                    >
+                      <span className="flex items-baseline gap-3 flex-wrap">
+                        <span className={cn('app-data', bad ? 'text-vermillion' : 'text-copper')}>
+                          {event.seq}
+                        </span>
+                        <span className={cn('app-data', bad ? 'text-vermillion' : 'text-bone')}>
+                          {event.type}
+                        </span>
+                        <span className="app-micro text-bone-faint">{event.actor}</span>
+                        <span className="app-micro text-bone-faint ml-auto">
+                          {bytes(event.payloadBytes, locale)}
+                        </span>
+                      </span>
+                      {event.recomputedHash && (
+                        <span className="app-micro text-vermillion block mt-2">
+                          {m.run_tampered_note()}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
           </li>
         )
       })}
     </ol>
   )
+}
+
+type StepGroup = {
+  node: string | null
+  events: RunEvent[]
+  durationMs: number | null
+  /** Summed across this step's `llm.called` events, or null if it made none. */
+  tokens: number | null
+  completed: boolean
+  failed: boolean
+}
+
+/** Consecutive events of the same node, in chain order. */
+function groupByStep(events: RunEvent[]): StepGroup[] {
+  const groups: StepGroup[] = []
+
+  for (const event of events) {
+    const last = groups[groups.length - 1]
+    if (last && last.node === (event.node ?? null)) last.events.push(event)
+    else
+      groups.push({
+        node: event.node ?? null,
+        events: [event],
+        durationMs: null,
+        tokens: null,
+        completed: false,
+        failed: false,
+      })
+  }
+
+  for (const group of groups) {
+    const first = group.events[0]
+    const last = group.events[group.events.length - 1]
+    group.completed = group.events.some((e) => e.type === 'step.completed')
+    group.failed = group.events.some((e) => e.type === 'step.failed' || e.type === 'run.failed')
+    /* A step still running has a start and no end; showing the time so far
+       would be a number that changes meaning the moment it finishes. */
+    group.durationMs =
+      group.completed || group.failed
+        ? Date.parse(last.createdAt) - Date.parse(first.createdAt)
+        : null
+    group.tokens = group.events.reduce<number | null>((total, e) => {
+      if (e.type !== 'llm.called') return total
+      const spent = ['input_tokens', 'output_tokens'].reduce((sum, key) => {
+        const n = e.payload?.[key]
+        return typeof n === 'number' ? sum + n : sum
+      }, 0)
+      return spent === 0 ? total : (total ?? 0) + spent
+    }, null)
+  }
+
+  return groups
 }
 
 /* ----------------------------------------------------------- raw events */
@@ -385,8 +507,32 @@ function RawEvents({
 
 /* --------------------------------------------------------------- payload */
 
+/**
+ * The selected event's payload.
+ *
+ * Above the inline limit the event carries only a hash and the bytes live in
+ * the store — so the panel fetches those rather than rendering the `{}` that a
+ * missing payload would otherwise look exactly like. Content addressed, so
+ * what comes back is what the event hashed or nothing at all.
+ */
 function PayloadPanel({ event }: { event: RunEvent | null }) {
   const locale = getLocale()
+  const [spilled, setSpilled] = useState<Record<string, unknown> | null>(null)
+  const [failed, setFailed] = useState(false)
+  const hash = event && !event.payload && event.payloadBytes > 0 ? event.payloadHash : null
+
+  useEffect(() => {
+    setSpilled(null)
+    setFailed(false)
+    if (!hash) return
+    let live = true
+    getPayload(hash)
+      .then((body) => live && setSpilled(body))
+      .catch(() => live && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [hash])
 
   if (!event) {
     return (
@@ -412,7 +558,13 @@ function PayloadPanel({ event }: { event: RunEvent | null }) {
         <dt className="app-label text-bone-faint">at</dt>
         <dd className="app-data text-bone-dim truncate">{absolute(event.createdAt, locale)}</dd>
       </dl>
-      <Code code={JSON.stringify(event.payload ?? {}, null, 2)} lang="json" />
+      {failed ? (
+        <p className="app-micro text-vermillion px-4 py-4">{m.run_payload_unavailable()}</p>
+      ) : hash && !spilled ? (
+        <p className="app-micro text-bone-faint px-4 py-4">{m.trace_loading()}</p>
+      ) : (
+        <Code code={JSON.stringify(event.payload ?? spilled ?? {}, null, 2)} lang="json" />
+      )}
       <p className="app-micro text-bone-faint px-4 py-3 border-t border-rule">
         {m.run_payload_stored()}
       </p>

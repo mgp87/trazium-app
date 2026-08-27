@@ -285,3 +285,139 @@ async fn validate(provider: &str, value: &str) -> ApiResult<()> {
         res.status()
     )))
 }
+
+/* --------------------------------------------------------------- secrets
+
+The same machinery, for values that are not a model provider's key: an HTTP
+auth header, a Slack token, a service account. One envelope, one rotation
+story, one place where a value is decrypted — a second implementation would
+be a second chance to write one to a log.
+
+`GET` needs `read` rather than `admin`: a name is not a secret, the editor
+warns about a missing reference before somebody pushes, and a list that only
+an owner could open would mean nobody sees the warning. Writing and deleting
+are `admin`, as the feature asks. */
+
+/// `GET /v1/secrets` — names and dates. Never a value; there is no endpoint
+/// that returns one.
+pub async fn list_secrets(
+    State(pool): State<PgPool>,
+    auth: Principal,
+) -> ApiResult<Json<Vec<Credential>>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let rows = sqlx::query(
+        "SELECT name, env_slug, provider, updated_by, updated_at, last_used_at
+           FROM secrets_metadata
+          WHERE kind = 'secret'
+          ORDER BY name, env_slug",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| Credential {
+                name: r.get("name"),
+                env: r.get("env_slug"),
+                provider: r.get("provider"),
+                // No hint at all for a workspace secret: unlike a provider key,
+                // there is no console elsewhere showing its last four for
+                // somebody to match against.
+                hint: "…".into(),
+                updated_by: r.get("updated_by"),
+                updated_at: r.get("updated_at"),
+                last_used_at: r.get("last_used_at"),
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewSecret {
+    pub env: String,
+    pub value: String,
+}
+
+/// `PUT /v1/secrets/{name}` — set it, or rotate it.
+///
+/// Rotation is the same call, which is why `trazium secrets set` reading stdin
+/// is a complete rotation story for a pipeline. The next run picks up the new
+/// value without the definition changing, because the definition names the
+/// secret rather than holding it.
+pub async fn put_secret(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Path(name): Path<String>,
+    Json(input): Json<NewSecret>,
+) -> ApiResult<(StatusCode, Json<Credential>)> {
+    auth.require(Scope::Admin)?;
+    if input.value.trim().is_empty() {
+        return Err(ApiError::BadRequest("a secret needs a value".into()));
+    }
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let key = data_key(&mut tx, auth.org_id()).await?;
+    let sealed = key.seal(input.value.as_bytes())?;
+
+    let row = sqlx::query(
+        "INSERT INTO secrets (org_id, name, env_slug, kind, ciphertext, nonce, updated_by)
+         VALUES ($1, $2, $3, 'secret', $4, ''::bytea, $5)
+         ON CONFLICT (org_id, name, env_slug) DO UPDATE
+           SET ciphertext = EXCLUDED.ciphertext,
+               updated_by = EXCLUDED.updated_by,
+               updated_at = now()
+         RETURNING name, env_slug, provider, updated_by, updated_at, last_used_at",
+    )
+    .bind(auth.org_id())
+    .bind(&name)
+    .bind(&input.env)
+    .bind(&sealed)
+    .bind(auth.actor())
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(Credential {
+            name: row.get("name"),
+            env: row.get("env_slug"),
+            provider: None,
+            hint: "…".into(),
+            updated_by: row.get("updated_by"),
+            updated_at: row.get("updated_at"),
+            last_used_at: row.get("last_used_at"),
+        }),
+    ))
+}
+
+/// `DELETE /v1/secrets/{name}?env=`
+pub async fn delete_secret(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Path(name): Path<String>,
+    Query(query): Query<EnvQuery>,
+) -> ApiResult<StatusCode> {
+    auth.require(Scope::Admin)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let done = sqlx::query(
+        "DELETE FROM secrets
+          WHERE name = $1 AND kind = 'secret'
+            AND ($2::text IS NULL OR env_slug = $2)",
+    )
+    .bind(&name)
+    .bind(query.env)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

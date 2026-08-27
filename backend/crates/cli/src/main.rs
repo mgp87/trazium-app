@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use trazium_cli::{Client, Config, login, promote, push, runs, tui, validate, verify};
+use trazium_cli::{Client, Config, login, promote, push, runs, set_secret, tui, validate, verify};
 
 #[derive(Parser)]
 #[command(
@@ -56,6 +56,11 @@ enum Command {
         #[arg(long, value_name = "HASH|PATH")]
         def: String,
     },
+    /// Store a secret. The value is read from stdin.
+    Secrets {
+        #[command(subcommand)]
+        action: SecretAction,
+    },
     /// What has executed, newest first.
     Runs {
         /// Only this workflow.
@@ -71,6 +76,20 @@ enum Command {
     Verify {
         /// The run id.
         run: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum SecretAction {
+    /// Set or rotate a secret. Reads the value from stdin, so it never lands
+    /// in shell history or a process listing.
+    Set {
+        /// What definitions refer to it by: `{{secrets.<name>}}`.
+        name: String,
+        /// Which environment's copy. One name, a different value per
+        /// environment, which is what lets one definition run everywhere.
+        #[arg(long, default_value = "prod")]
+        env: String,
     },
 }
 
@@ -135,6 +154,12 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
             let client = Client::new(Config::load()?);
             println!("{}", promote(&client, &workflow, &env, &def).await?);
         }
+        Command::Secrets { action } => match action {
+            SecretAction::Set { name, env } => {
+                let client = Client::new(Config::load()?);
+                println!("{}", set_secret(&client, &name, &env).await?);
+            }
+        },
         Command::Runs { workflow, state } => {
             let client = Client::new(Config::load()?);
             for line in runs(&client, workflow.as_deref(), state.as_deref()).await? {

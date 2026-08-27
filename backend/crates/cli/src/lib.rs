@@ -229,6 +229,19 @@ impl Client {
         self.verify(&run.to_string()).await
     }
 
+    pub async fn set_secret(&self, name: &str, env: &str, value: &str) -> Result<()> {
+        self.send(
+            reqwest::Method::PUT,
+            &format!("/v1/secrets/{name}"),
+            Some((
+                "application/json",
+                serde_json::json!({ "env": env, "value": value }).to_string(),
+            )),
+        )
+        .await?;
+        Ok(())
+    }
+
     pub async fn slots(&self) -> Result<serde_json::Value> {
         self.send(reqwest::Method::GET, "/v1/usage/slots", None)
             .await
@@ -368,6 +381,32 @@ pub async fn promote(client: &Client, workflow: &str, env: &str, what: &str) -> 
         "{workflow} @ {env}: {from} -> {}",
         short(moved["hash"].as_str().unwrap_or(&def_hash))
     ))
+}
+
+/// `trazium secrets set` — the value comes from stdin.
+///
+/// From stdin because that is what a pipeline can do without writing a secret
+/// into a command line, where it lands in shell history and in every process
+/// listing on the machine:
+///
+/// ```text
+/// echo "$SLACK_TOKEN" | trazium secrets set slack_token --env prod
+/// ```
+pub async fn set_secret(client: &Client, name: &str, env: &str) -> Result<String> {
+    use std::io::Read as _;
+
+    let mut value = String::new();
+    std::io::stdin()
+        .read_to_string(&mut value)
+        .context("reading the value from stdin")?;
+    let value = value.trim_end_matches(['\n', '\r']);
+    if value.is_empty() {
+        bail!("nothing on stdin — pipe the value in");
+    }
+
+    client.set_secret(name, env, value).await?;
+    // Never the value, not even a hint of it: this line ends up in a CI log.
+    Ok(format!("{name} set in {env}"))
 }
 
 /// `trazium runs` — what has executed, newest first.

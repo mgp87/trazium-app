@@ -170,6 +170,32 @@ pub async fn promote(
         )));
     }
 
+    /* A definition that names a secret this environment does not have would
+    fail three hours into a run. Refused here instead, while somebody is
+    looking at the screen that promoted it. */
+    let content: serde_json::Value =
+        sqlx::query_scalar("SELECT content FROM definitions WHERE def_hash = $1")
+            .bind(&input.def_hash)
+            .fetch_one(&mut *tx)
+            .await?;
+    if let Ok(def) = serde_json::from_value::<trazium_core::def::Definition>(content) {
+        let wanted = trazium_runtime::secrets::referenced(&def);
+        let missing = trazium_runtime::secrets::missing(&mut tx, &env, &wanted)
+            .await
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        if !missing.is_empty() {
+            return Err(ApiError::BadRequest(format!(
+                "`{env}` has no secret {} — set {} before promoting",
+                missing
+                    .iter()
+                    .map(|n| format!("`{n}`"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                if missing.len() == 1 { "it" } else { "them" }
+            )));
+        }
+    }
+
     let previous: Option<String> =
         sqlx::query_scalar("SELECT def_hash FROM refs WHERE workflow_slug = $1 AND env_slug = $2")
             .bind(&slug)

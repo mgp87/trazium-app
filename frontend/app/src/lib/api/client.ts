@@ -17,7 +17,6 @@ import {
   parseResponse,
   runEventSchema,
   runSchema,
-  secretSchema,
   verifyResultSchema,
   workflowRefSchema,
 } from '../schema'
@@ -329,9 +328,32 @@ export async function decideApproval(
   await api.post(`/v1/approvals/${runId}/${seq}`, { decision, comment })
 }
 
-/** GET /v1/secrets — metadata only; a value is never returned. */
-export const listSecrets = (): Promise<Secret[]> =>
-  checked('GET /v1/secrets', z.array(secretSchema) as unknown as z.ZodType<Secret[]>, fx.SECRETS)
+/** GET /v1/secrets — names and dates. There is no endpoint that returns a
+    value, so there is none anybody can be tricked into calling. */
+export async function listSecrets(): Promise<Secret[]> {
+  const live = (await api.get('/v1/secrets').catch(() => [])) as Array<Record<string, unknown>>
+  const rows: Secret[] = live.map((s) => ({
+    name: s.name as string,
+    kind: 'secret',
+    referencedBy: [],
+    lastUsedAt: (s.lastUsedAt as string | null) ?? null,
+    updatedAt: s.updatedAt as string,
+    updatedBy: s.updatedBy as string,
+    setIn: [s.env as string],
+  }))
+  return rows.length > 0 ? rows : fx.SECRETS
+}
+
+/** PUT /v1/secrets/:name — set it, or rotate it. The value is written and
+    never read back; rotating is the same call. */
+export async function setSecret(name: string, env: string, value: string): Promise<void> {
+  await api.put(`/v1/secrets/${name}`, { env, value })
+}
+
+/** DELETE /v1/secrets/:name */
+export async function deleteSecret(name: string): Promise<void> {
+  await api.del(`/v1/secrets/${name}`)
+}
 
 /** The working copy the editor opens with. GET /v1/workflows/:slug/draft */
 export const getDefinitionDraft = (slug: string): Promise<WorkflowDefinition> =>

@@ -212,15 +212,10 @@ pub async fn execute(
     let mut steps = done.len() as i32;
 
     if done.is_empty() {
-        emit(
-            pool,
-            store,
-            run,
-            "run.started",
-            None,
-            json!({ "input": input }),
-        )
-        .await?;
+        /* `run.started` was written when the run was created — by `start`, in
+        the transaction that made the row — so this only moves the
+        projection. Writing it here as well, as this did until F-034's leak
+        test read a whole log carefully, gave every run two of them. */
         set_state(pool, run, State::Running).await?;
     }
 
@@ -279,13 +274,52 @@ pub async fn execute(
             // Already done, in a previous life of this process. Not repeated.
             recorded
         } else {
-            emit(
+            /* The value exists in the clear for exactly as long as this step
+            takes. What was resolved is remembered so that anything written
+            afterwards can be masked, in case a customer put a reference
+            somewhere it ends up echoed. */
+            let (node, redactor) = match materialise(pool, run, node).await {
+                Ok(resolved) => resolved,
+                Err(why) => {
+                    emit(
+                        pool,
+                        store,
+                        run,
+                        "step.failed",
+                        Some(&node.id),
+                        json!({ "type": node.kind, "error": why }),
+                    )
+                    .await?;
+                    emit(
+                        pool,
+                        store,
+                        run,
+                        "run.failed",
+                        Some(&node.id),
+                        json!({ "error": why }),
+                    )
+                    .await?;
+                    set_state(pool, run, State::Failed).await?;
+                    return Ok(State::Failed);
+                }
+            };
+            let node = &node;
+
+            emit_redacted(
                 pool,
                 store,
                 run,
                 "step.started",
                 Some(&node.id),
-                json!({ "type": node.kind, "input": incoming }),
+                json!({
+                    "type": node.kind,
+                    "input": incoming,
+                    /* What this step was configured with, which is half of
+                       "what happened" and the reason the redactor exists: a
+                       resolved secret would otherwise be written here. */
+                    "config": node.config,
+                }),
+                &redactor,
             )
             .await?;
 
@@ -386,7 +420,7 @@ pub async fn execute(
                         .await?;
                     }
 
-                    emit(
+                    emit_redacted(
                         pool,
                         store,
                         run,
@@ -397,6 +431,7 @@ pub async fn execute(
                             "output": step.output,
                             "branch": step.branch,
                         }),
+                        &redactor,
                     )
                     .await?;
                     step
@@ -572,7 +607,7 @@ async fn run_node(
         /* The first node with an effect, and the reason this function is async
         and takes a run at all. Everything in `run_pure` could be tested with
         a value; this one spends a customer's money. */
-        "model.llm" => call_model(pool, run, node, input).await,
+        "model.llm" => call_model(node, input).await,
 
         /* An agent is the model node in a loop, with the workflow's own nodes
         as its tools. It needs the definition, because what it may reach for
@@ -665,13 +700,12 @@ fn run_pure(node: &trazium_core::def::Node, input: &Value) -> Option<Result<Step
     }
 }
 
-/// A model call: resolve the key, render the prompt, ask, check the shape.
-async fn call_model(
-    pool: &PgPool,
-    run: &Run,
-    node: &trazium_core::def::Node,
-    input: &Value,
-) -> Result<Step, String> {
+/// A model call: render the prompt, ask, check the shape.
+///
+/// Touches no database. Its key and everything else it needs came in the
+/// materialised config, which is what a node having exactly one place to get a
+/// secret from buys.
+async fn call_model(node: &trazium_core::def::Node, input: &Value) -> Result<Step, String> {
     let config = |key: &str| node.config.get(key).and_then(|v| v.as_str()).unwrap_or("");
     let provider = config("provider");
     let model = config("model");
@@ -679,29 +713,14 @@ async fn call_model(
         return Err("a model node needs `provider` and `model`".into());
     }
 
-    /* The definition names a secret; the environment decides which value that
-    is. Resolved here, at the step that needs it, and held no longer than the
-    call — which is why rotating a key does not disturb a run in flight. */
-    let reference = config("credentials");
-    let name = reference
-        .trim()
-        .trim_start_matches("{{")
-        .trim_end_matches("}}")
-        .trim()
-        .trim_start_matches("secrets.")
-        .trim();
-    if name.is_empty() {
+    /* Already resolved: `materialise` replaced every `{{secrets.*}}` in this
+    node's config before the step began, which is the one place a value is
+    decrypted. Resolving again here would be a second place to get it wrong
+    — and briefly was, until F-034's leak test caught it. */
+    let api_key = config("credentials");
+    if api_key.is_empty() {
         return Err("a model node needs `credentials` naming a stored key".into());
     }
-
-    let mut tx = tenant_tx(pool, run.org_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    let api_key = crate::secrets::resolve(&mut tx, run.org_id, name, &run.env)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no credential `{name}` in `{}`", run.env))?;
-    tx.commit().await.map_err(|e| e.to_string())?;
 
     let prompt = crate::llm::render(config("prompt"), input);
     let system = Some(crate::llm::render(config("system"), input)).filter(|s| !s.is_empty());
@@ -710,7 +729,7 @@ async fn call_model(
         provider,
         model,
         base_url: Some(config("base_url")),
-        api_key: &api_key,
+        api_key,
         system: system.as_deref(),
         prompt: &prompt,
         max_tokens: node
@@ -1040,7 +1059,10 @@ async fn run_agent(
     }
 
     let config = |key: &str| node.config.get(key).and_then(|v| v.as_str()).unwrap_or("");
-    let api_key = resolve_key(pool, run, config("credentials")).await?;
+    let api_key = config("credentials");
+    if api_key.is_empty() {
+        return Err("an agent needs `credentials` naming a stored key".into());
+    }
 
     let prompt = crate::llm::render(config("prompt"), input);
     let system = Some(crate::llm::render(config("system"), input)).filter(|s| !s.is_empty());
@@ -1061,7 +1083,7 @@ async fn run_agent(
             provider: config("provider"),
             model: config("model"),
             base_url: Some(config("base_url")),
-            api_key: &api_key,
+            api_key,
             system: system.as_deref(),
             prompt: &prompt,
             max_tokens: node
@@ -1157,30 +1179,6 @@ async fn run_agent(
             &result,
         ));
     }
-}
-
-/// `{{secrets.name}}` → the value, resolved in this run's environment.
-async fn resolve_key(pool: &PgPool, run: &Run, reference: &str) -> Result<String, String> {
-    let name = reference
-        .trim()
-        .trim_start_matches("{{")
-        .trim_end_matches("}}")
-        .trim()
-        .trim_start_matches("secrets.")
-        .trim();
-    if name.is_empty() {
-        return Err("this node needs `credentials` naming a stored key".into());
-    }
-
-    let mut tx = tenant_tx(pool, run.org_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    let value = crate::secrets::resolve(&mut tx, run.org_id, name, &run.env)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no credential `{name}` in `{}`", run.env))?;
-    tx.commit().await.map_err(|e| e.to_string())?;
-    Ok(value)
 }
 
 /// Park a run at an approval: record the question, and stop.
@@ -1289,6 +1287,93 @@ async fn decision_of(
             r.get::<Option<String>, _>("reason").unwrap_or_default(),
         )
     }))
+}
+
+/// A node with its `{{secrets.*}}` references replaced by their values.
+///
+/// Resolved immediately before the node runs and dropped when the step ends,
+/// which is the whole of "the value only exists in the clear in memory during
+/// the node that uses it". The definition in the log still says
+/// `{{secrets.slack_token}}` — this clone never reaches an event.
+async fn materialise(
+    pool: &PgPool,
+    run: &Run,
+    node: &trazium_core::def::Node,
+) -> Result<(trazium_core::def::Node, crate::secrets::Redactor), String> {
+    let wanted: std::collections::BTreeSet<String> = node
+        .config
+        .values()
+        .flat_map(|v| match v {
+            Value::String(s) => crate::secrets::names_in(s),
+            _ => Vec::new(),
+        })
+        .chain(node.config.values().flat_map(|v| match v {
+            Value::String(_) => Vec::new(),
+            other => crate::secrets::names_in(&other.to_string()),
+        }))
+        .collect();
+
+    let mut resolved = node.clone();
+    let mut redactor = crate::secrets::Redactor::default();
+    if wanted.is_empty() {
+        return Ok((resolved, redactor));
+    }
+
+    let mut values = std::collections::BTreeMap::new();
+    let mut tx = tenant_tx(pool, run.org_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    for name in &wanted {
+        let value = crate::secrets::resolve(&mut tx, run.org_id, name, &run.env)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("no secret `{name}` in `{}`", run.env))?;
+        redactor.remember(&value);
+        values.insert(name.clone(), value);
+    }
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    for value in resolved.config.values_mut() {
+        substitute(value, &values);
+    }
+    Ok((resolved, redactor))
+}
+
+fn substitute(value: &mut Value, values: &std::collections::BTreeMap<String, String>) {
+    match value {
+        Value::String(s) => {
+            for (name, secret) in values {
+                for form in [
+                    format!("{{{{secrets.{name}}}}}"),
+                    format!("{{{{ secrets.{name} }}}}"),
+                ] {
+                    if s.contains(&form) {
+                        *s = s.replace(&form, secret);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|i| substitute(i, values)),
+        Value::Object(map) => map.values_mut().for_each(|v| substitute(v, values)),
+        _ => {}
+    }
+}
+
+/// `emit`, with anything this step resolved masked out first.
+///
+/// The log is append-only: a value that reaches it cannot be taken back, so the
+/// masking happens before the payload is hashed rather than in whatever reads
+/// it later.
+async fn emit_redacted(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    event_type: &str,
+    node: Option<&str>,
+    payload: Value,
+    redactor: &crate::secrets::Redactor,
+) -> Result<(), EngineError> {
+    emit(pool, store, run, event_type, node, redactor.apply(&payload)).await
 }
 
 #[cfg(test)]

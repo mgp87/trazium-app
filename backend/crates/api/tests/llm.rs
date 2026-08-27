@@ -130,17 +130,40 @@ async fn one_workflow_three_providers_and_the_whole_call_in_the_log() {
     trazium_runtime::queue::start(&pool, &store, 2);
 
     // ------------------------------------------------- 5. no credential yet
-    let run = deploy_and_run(
+    /* Since F-034 this fails at the promotion rather than in the run: a
+    definition naming a key the environment does not have is refused while
+    somebody is looking at the screen that promoted it, which is a better
+    failure than one discovered three hours in. */
+    let (status, body) = call(
         &app,
+        "POST",
+        "/v1/definitions",
         &key,
-        &screening("anthropic", "claude-sonnet-4-5", &anthropic),
+        Some(&json!(screening(
+            "anthropic",
+            "claude-sonnet-4-5",
+            &anthropic
+        ))),
     )
     .await;
-    assert_eq!(run["state"], "failed", "a model node needs a key: {run}");
-    let why = failure(&app, &key, run["id"].as_str().unwrap()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let hash = body["defHash"].as_str().expect("hash").to_string();
+
+    let (status, body) = call(
+        &app,
+        "PUT",
+        "/v1/workflows/screening/refs/prod",
+        &key,
+        Some(&json!({ "defHash": hash })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(
-        why.contains("no credential `model_key`"),
-        "and says which one is missing, and where: {why}"
+        body["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("`model_key`"),
+        "and says which key is missing: {body}"
     );
 
     // The customer's key, stored the way F-030 stores it.

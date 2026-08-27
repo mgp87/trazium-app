@@ -57,6 +57,11 @@ pub fn router(state: AppState) -> Router {
             get(credentials::list).post(credentials::create),
         )
         .route("/v1/credentials/{name}", delete(credentials::delete))
+        .route("/v1/secrets", get(credentials::list_secrets))
+        .route(
+            "/v1/secrets/{name}",
+            put(credentials::put_secret).delete(credentials::delete_secret),
+        )
         .route("/v1/approvals", get(approvals::list))
         /* Optional principal: this is also the endpoint an email link posts
         to, carrying a token signed for one approval instead of a session. */

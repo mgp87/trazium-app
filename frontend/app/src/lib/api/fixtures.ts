@@ -460,6 +460,11 @@ export const RUNS: Run[] = Array.from({ length: 64 }, (_, i) => {
     divergesAt: DIVERGENT.has(i) ? 144 : null,
     costUsd: Math.round(r() * 340) / 100,
     tokens: int(r, 400, 48_000),
+    /* One of the failures has a second attempt after it, so the parent/child
+       link is something a screen can be built against before a real replay
+       exists to look at. */
+    parentRunId: i === 12 ? runId('run11') : null,
+    resumedFrom: i === 12 ? 146 : null,
   }
 })
 

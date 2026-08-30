@@ -47,6 +47,8 @@ export interface RunTraceProps {
   trail: { traversed: Set<string>; active: Set<string> }
   /** A live run keeps the running step in view unless the reader turns it off. */
   live?: boolean
+  /** Start a second attempt from this step's first chain position. */
+  onReplay?: (fromSeq: number) => void
 }
 
 /* Roads not travelled stay legible. They used to sit at a quarter opacity,
@@ -154,7 +156,7 @@ const FILTERABLE: StepPhase[] = [
   'skipped',
 ]
 
-function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps) {
+function TraceCanvas({ definition, steps, trail, loadStep, live, onReplay }: RunTraceProps) {
   const [selected, setSelected] = useState<string | null>(null)
   const [follow, setFollow] = useState(true)
   /* Empty means "show everything" rather than "show nothing" — an operator
@@ -310,6 +312,7 @@ function TraceCanvas({ definition, steps, trail, loadStep, live }: RunTraceProps
         defNode={selected ? (definition.nodes.find((n) => n.id === selected) ?? null) : null}
         step={selected ? (byNode.get(selected) ?? null) : null}
         loadStep={loadStep}
+        onReplay={onReplay}
         onClose={() => setSelected(null)}
       />
     </div>
@@ -345,6 +348,7 @@ function StepInspector({
   step,
   loadStep,
   onClose,
+  onReplay,
 }: {
   node: string | null
   /** The node as the definition declared it — the config the run executed. */
@@ -352,6 +356,7 @@ function StepInspector({
   step: StepState | null
   loadStep: (node: string) => Promise<StepDetail>
   onClose: () => void
+  onReplay?: (fromSeq: number) => void
 }) {
   const locale = getLocale()
   const [detail, setDetail] = useState<StepDetail | null>(null)
@@ -405,6 +410,20 @@ function StepInspector({
           <X className="size-4" />
         </button>
       </header>
+
+      {/* A step nobody reached has no chain position to resume from, so there
+          is nothing here to press. */}
+      {onReplay && step.seqs.length > 0 && (
+        <div className="px-4 pt-4">
+          <button
+            type="button"
+            onClick={() => onReplay(step.seqs[0])}
+            className="app-micro text-bone-faint hover:text-copper transition-colors"
+          >
+            {m.run_replay_here()}
+          </button>
+        </div>
+      )}
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-4 px-4 py-4 border-b border-rule">
         <Fact label={m.trace_started()}>

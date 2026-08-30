@@ -82,6 +82,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/usage/slots", get(runs::slots))
         .route("/v1/runs/{id}", get(runs::get))
         .route("/v1/runs/{id}/cancel", post(runs::cancel))
+        .route("/v1/runs/{id}/replay", post(runs::replay))
         .route("/v1/runs/{id}/events", get(events::list))
         .route("/v1/payloads/{hash}", get(payloads::get))
         .route("/v1/runs/{id}/verify", post(verify::run))

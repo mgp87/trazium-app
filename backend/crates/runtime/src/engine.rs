@@ -874,6 +874,59 @@ async fn output_of(
     }))
 }
 
+/// One step a replay carries over rather than running again.
+pub struct Reused {
+    pub node: String,
+    /// Where it came from in the parent's chain, which is what makes the
+    /// child's copy checkable rather than merely plausible.
+    pub seq: i64,
+    /// The parent's `step.completed` payload, exactly as it was recorded.
+    pub payload: Value,
+}
+
+/// The steps a run completed before `seq` — what a replay from there reuses.
+///
+/// Strictly before: the step the seq belongs to is the one somebody asked to
+/// run again, so it is not in this list and neither is anything after it.
+///
+/// Payloads come back whole, from the store when they spilled. A replay that
+/// carried an empty object for every step over the inline limit would resume
+/// from nothing and look like it worked.
+pub async fn reusable_steps(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    before: i64,
+) -> Result<Vec<Reused>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let rows = sqlx::query(
+        "SELECT seq, node, payload, payload_hash FROM events
+          WHERE run_id = $1 AND event_type = 'step.completed'
+            AND node IS NOT NULL AND seq < $2
+          ORDER BY seq",
+    )
+    .bind(run.id)
+    .bind(before)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let mut steps = Vec::with_capacity(rows.len());
+    for row in rows {
+        steps.push(Reused {
+            node: row.get("node"),
+            seq: row.get("seq"),
+            payload: payload_of(
+                store,
+                row.get::<Option<Value>, _>("payload"),
+                &row.get::<String, _>("payload_hash"),
+            )
+            .await?,
+        });
+    }
+    Ok(steps)
+}
+
 /// Has somebody asked this run to stop? Read between steps, from the database,
 /// so the answer survives whichever process is executing.
 async fn cancelled(pool: &PgPool, run: &Run) -> Result<bool, EngineError> {

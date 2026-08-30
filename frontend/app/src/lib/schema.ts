@@ -185,6 +185,8 @@ export const runSchema = z.object({
   divergesAt: z.number().int().nullable(),
   costUsd: z.number().nonnegative(),
   tokens: z.number().int().nonnegative(),
+  parentRunId: z.string().nullable(),
+  resumedFrom: z.number().int().positive().nullable(),
 })
 
 export const runEventSchema = z.object({

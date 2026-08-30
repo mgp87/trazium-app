@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use trazium_cli::{
-    Client, Config, login, logs, promote, push, runs, set_secret, tui, validate, verify,
+    Client, Config, login, logs, promote, push, replay, runs, set_secret, tui, validate, verify,
 };
 
 #[derive(Parser)]
@@ -76,6 +76,15 @@ enum Command {
     Logs {
         /// The run id.
         run: String,
+    },
+    /// Run it again from the step that broke, with the state it had.
+    Replay {
+        /// The run to replay.
+        run: String,
+        /// A seq from `trazium logs`. Steps completed before it are carried
+        /// over; that step, and everything after, runs again.
+        #[arg(long, value_name = "SEQ")]
+        from: i64,
     },
     /// What is live, who moved it, and whether the record still adds up.
     Dash,
@@ -178,6 +187,10 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
             for line in logs(&client, &run).await? {
                 println!("{line}");
             }
+        }
+        Command::Replay { run, from } => {
+            let client = Client::new(Config::load()?);
+            println!("{}", replay(&client, &run, from).await?);
         }
         Command::Dash => {
             tui::dashboard(&Client::new(Config::load()?)).await?;

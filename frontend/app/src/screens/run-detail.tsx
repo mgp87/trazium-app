@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Ban, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Code } from '#/components/code'
@@ -10,6 +10,8 @@ import {
   getRun,
   getStepDetail,
   listEvents,
+  listReplays,
+  replayRun,
   verifyRun,
 } from '#/lib/api/client'
 import type { RunEvent, StepState } from '#/lib/api/types'
@@ -29,6 +31,10 @@ export async function loadRunDetail(runId: string) {
     /* The graph comes from the definition this run executed, resolved by its
        hash — never from the editor's current draft. */
     definition: await getDefinition(run.defHash),
+    /* Both directions of the replay link: this run's second attempts, and the
+       run it was itself an attempt at. Somebody arriving at either end of that
+       pair has to be able to reach the other. */
+    replays: await listReplays(runId),
   }
 }
 
@@ -39,6 +45,7 @@ export function RunDetailScreen({
   events,
   verification,
   definition,
+  replays,
 }: Awaited<ReturnType<typeof loadRunDetail>>) {
   const space = useSpace()
   const locale = getLocale()
@@ -49,6 +56,30 @@ export function RunDetailScreen({
   const steps = useMemo(() => stepStates(run, definition, events), [run, definition, events])
   const trail = useMemo(() => edgeTrail(definition, steps), [definition, steps])
   const loadStep = useCallback((node: string) => getStepDetail(run.id, node), [run.id])
+  const navigate = useNavigate()
+  const [replaying, setReplaying] = useState(false)
+
+  /* Replaying leaves this run alone and opens the new one. The failure stays
+     in the log exactly as it happened; what the second attempt did not run
+     again, it carries. */
+  const replay = useCallback(
+    async (fromSeq: number) => {
+      setReplaying(true)
+      try {
+        const child = await replayRun(run.id, fromSeq)
+        const to = space.runDetail(child.id)
+        await navigate({ to: to.to, params: to.params as never })
+      } finally {
+        setReplaying(false)
+      }
+    },
+    [navigate, run.id, space],
+  )
+
+  /* The step a person almost always means. A failed run has one obvious place
+     to start again from, and making them find its seq first would be a puzzle
+     rather than a feature. */
+  const brokeAt = useMemo(() => events.find((e) => e.type === 'step.failed')?.seq ?? null, [events])
   const [selected, setSelected] = useState<RunEvent | null>(
     events.find((e) => e.recomputedHash) ?? events[events.length - 1] ?? null,
   )
@@ -98,10 +129,12 @@ export function RunDetailScreen({
         actions={
           <>
             <StateStamp state={run.state} />
-            <Btn size="sm" variant="ghost">
-              <RotateCcw className="size-3.5" />
-              {m.run_replay()}
-            </Btn>
+            {brokeAt !== null && (
+              <Btn size="sm" variant="ghost" disabled={replaying} onClick={() => replay(brokeAt)}>
+                <RotateCcw className="size-3.5" />
+                {m.run_replay()}
+              </Btn>
+            )}
             {(run.state === 'running' || run.state === 'waiting_approval') && (
               <Btn size="sm" variant="danger">
                 <Ban className="size-3.5" />
@@ -115,6 +148,26 @@ export function RunDetailScreen({
           </>
         }
       />
+
+      {/* --------------------------------------------------- attempts strip */}
+      {/* Both ends of a replay reach the other. A person looking at a second
+          attempt has to be able to read the failure it came from, and a person
+          looking at the failure has to know one was made. */}
+      {(run.parentRunId || replays.length > 0) && (
+        <p className="app-micro text-bone-faint border-l-2 border-copper-deep bg-ink-deep px-4 py-3 mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          {run.parentRunId && (
+            <span>
+              {m.run_replay_of()} <RunLink id={run.parentRunId} />
+              {run.resumedFrom !== null && <> · seq {run.resumedFrom}</>}
+            </span>
+          )}
+          {replays.map((attempt) => (
+            <span key={attempt.id}>
+              {m.run_replayed_as()} <RunLink id={attempt.id} /> · {attempt.state}
+            </span>
+          ))}
+        </p>
+      )}
 
       {/* ------------------------------------------------------ meta strip */}
       <dl className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-6 gap-y-6 border-b border-rule pb-6 mb-6">
@@ -191,6 +244,7 @@ export function RunDetailScreen({
           steps={steps}
           trail={trail}
           loadStep={loadStep}
+          onReplay={replay}
           live={run.state === 'running' || run.state === 'waiting_approval'}
         />
       )}
@@ -203,7 +257,14 @@ export function RunDetailScreen({
       >
         <div className="min-w-0">
           {tab === 'timeline' && (
-            <Timeline events={events} steps={steps} selected={selected} onSelect={setSelected} />
+            <Timeline
+              events={events}
+              steps={steps}
+              selected={selected}
+              onSelect={setSelected}
+              onReplay={replay}
+              replaying={replaying}
+            />
           )}
           {tab === 'raw' && (
             <RawEvents events={events} selected={selected} onSelect={setSelected} />
@@ -259,6 +320,16 @@ export function RunDetailScreen({
   )
 }
 
+function RunLink({ id }: { id: string }) {
+  const space = useSpace()
+  const to = space.runDetail(id)
+  return (
+    <Link to={to.to} params={to.params as never} className="app-data text-copper hover:underline">
+      {id.slice(0, 8)}
+    </Link>
+  )
+}
+
 function Meta({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
@@ -289,11 +360,16 @@ function Timeline({
   steps,
   selected,
   onSelect,
+  onReplay,
+  replaying,
 }: {
   events: RunEvent[]
   steps: StepState[]
   selected: RunEvent | null
   onSelect: (e: RunEvent) => void
+  /** Start a second attempt from this step's first chain position. */
+  onReplay: (fromSeq: number) => void
+  replaying: boolean
 }) {
   const locale = getLocale()
   const phases = useMemo(() => new Map(steps.map((s) => [s.node, s.phase])), [steps])
@@ -349,6 +425,19 @@ function Timeline({
               <span className="app-micro text-bone-faint ml-auto">
                 {relative(group.events[0].createdAt, locale)}
               </span>
+              {/* Per step, because "run it again from here" is a question about
+                  one step and the seq that answers it is the one this group
+                  starts at. A run-level event is nobody's step. */}
+              {group.node && (
+                <button
+                  type="button"
+                  disabled={replaying}
+                  onClick={() => onReplay(group.events[0].seq)}
+                  className="app-micro text-bone-faint hover:text-copper transition-colors disabled:opacity-50"
+                >
+                  {m.run_replay_here()}
+                </button>
+              )}
             </div>
 
             <ul>

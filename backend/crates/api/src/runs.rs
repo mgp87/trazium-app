@@ -69,11 +69,17 @@ pub struct Run {
     pub diverges_at: Option<i64>,
     pub cost_usd: f64,
     pub tokens: i64,
+    /// The run this one replayed, if it is a replay.
+    pub parent_run_id: Option<Uuid>,
+    /// The parent seq it resumed from. Steps the parent completed before this
+    /// were carried over; this step and everything after it ran again.
+    pub resumed_from: Option<i64>,
 }
 
 const COLUMNS: &str = "r.id, r.workflow_slug, w.name AS workflow_name, r.env_slug, r.def_hash,
      r.state::text AS state, r.trigger::text AS trigger, r.started_at, r.ended_at,
-     r.duration_ms, r.steps, r.chain_ok, r.diverges_at, r.cost_usd::text AS cost_usd, r.tokens";
+     r.duration_ms, r.steps, r.chain_ok, r.diverges_at, r.cost_usd::text AS cost_usd, r.tokens,
+     r.parent_run_id, r.resumed_from";
 
 fn row_to_run(r: &sqlx::postgres::PgRow) -> Run {
     Run {
@@ -94,6 +100,8 @@ fn row_to_run(r: &sqlx::postgres::PgRow) -> Run {
         // a float anyway, so it is read as text and parsed once, here.
         cost_usd: r.get::<String, _>("cost_usd").parse().unwrap_or(0.0),
         tokens: r.get("tokens"),
+        parent_run_id: r.get("parent_run_id"),
+        resumed_from: r.get("resumed_from"),
     }
 }
 
@@ -248,6 +256,8 @@ pub struct RunQuery {
     pub workflow: Option<String>,
     pub env: Option<String>,
     pub state: Option<String>,
+    /// The replays of one run — what a run detail asks to show its attempts.
+    pub parent: Option<Uuid>,
     pub limit: Option<i64>,
 }
 
@@ -269,12 +279,14 @@ pub async fn list(
           WHERE ($1::text IS NULL OR r.workflow_slug = $1)
             AND ($2::text IS NULL OR r.env_slug = $2)
             AND ($3::text IS NULL OR r.state::text = $3)
+            AND ($4::uuid IS NULL OR r.parent_run_id = $4)
           ORDER BY r.started_at DESC
-          LIMIT $4"
+          LIMIT $5"
     ))
     .bind(query.workflow.filter(|w| w != "all"))
     .bind(query.env.filter(|e| e != "all"))
     .bind(query.state.filter(|s| s != "all"))
+    .bind(query.parent)
     .bind(query.limit.unwrap_or(200).clamp(1, 500))
     .fetch_all(&mut *tx)
     .await?;
@@ -303,6 +315,164 @@ pub async fn get(
     tx.commit().await?;
 
     row.map(|r| Json(row_to_run(&r))).ok_or(ApiError::NotFound)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replay {
+    /// A seq in the parent's chain. Steps the parent completed strictly before
+    /// it are carried over; the step it belongs to, and everything after, runs
+    /// again.
+    pub from_seq: i64,
+}
+
+/// `POST /v1/runs/{id}/replay`
+///
+/// A replay is a new run, not an edit of the old one. The failure stays in the
+/// log exactly as it happened — a system that lets somebody rewrite a run into
+/// a success is the thing this product exists to make impossible — and the
+/// second attempt is its own chain that names its parent.
+///
+/// What it does not re-execute, it carries: each step the parent completed
+/// before `fromSeq` is appended to the child's chain as its own
+/// `step.completed`, carrying `replayed_from {run, seq}`. So the child's log
+/// answers "what actually ran this time?" and that pointer answers "where did
+/// the rest come from?" — both walkable by `verify`, neither taking the API's
+/// word for it.
+///
+/// The definition is the parent's, by hash. Replaying against whatever is
+/// promoted now would be a different execution wearing the same run's clothes,
+/// and the question a replay answers is "would this have worked?".
+pub async fn replay(
+    State(pool): State<PgPool>,
+    State(store): State<Arc<PayloadStore>>,
+    auth: Principal,
+    Path(id): Path<Uuid>,
+    Json(input): Json<Replay>,
+) -> ApiResult<(StatusCode, Json<Run>)> {
+    auth.require(Scope::Write)?;
+    let org_id = auth.org_id();
+
+    if input.from_seq < 1 {
+        return Err(ApiError::BadRequest(
+            "`fromSeq` is a position in the run's chain, which starts at 1".into(),
+        ));
+    }
+
+    let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
+    let parent = sqlx::query(
+        "SELECT workflow_slug, env_slug, def_hash, state::text AS state FROM runs WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(parent) = parent else {
+        return Err(ApiError::NotFound);
+    };
+    let state: String = parent.get("state");
+
+    /* A run still going has a log that is still growing, so "the steps before
+    seq N" is a moving answer. Cancel it first, or wait for it. */
+    if !matches!(state.as_str(), "completed" | "failed" | "cancelled") {
+        return Err(ApiError::BadRequest(format!(
+            "this run is still {state} — a replay resumes from a chain that has stopped changing"
+        )));
+    }
+
+    let (workflow, env, def_hash): (String, String, String) = (
+        parent.get("workflow_slug"),
+        parent.get("env_slug"),
+        parent.get("def_hash"),
+    );
+
+    let child: Uuid = sqlx::query_scalar(
+        "INSERT INTO runs (org_id, workflow_slug, env_slug, def_hash, state, trigger,
+                           parent_run_id, resumed_from)
+         VALUES ($1, $2, $3, $4, 'pending', 'manual', $5, $6)
+         RETURNING id",
+    )
+    .bind(org_id)
+    .bind(&workflow)
+    .bind(&env)
+    .bind(&def_hash)
+    .bind(id)
+    .bind(input.from_seq)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let run = engine::Run {
+        id: child,
+        org_id,
+        actor: auth.actor(),
+        env: env.clone(),
+    };
+    let parent_run = engine::Run {
+        id,
+        org_id,
+        actor: auth.actor(),
+        env,
+    };
+
+    /* The same input the parent was given. A replay with a different input
+    would answer a question nobody asked. */
+    let started = engine::input_of(&pool, &store, &parent_run).await?;
+    engine::start(
+        &mut tx,
+        &store,
+        &run,
+        serde_json::json!({
+            "input": started,
+            "trigger": "replay",
+            "parent_run": id,
+            "resumed_from": input.from_seq,
+        }),
+    )
+    .await?;
+
+    /* Carried over, one event each, in the order the parent completed them.
+    The engine reads these back exactly as it reads a resumed run's own steps
+    — that is why a replay needs no special case in the executor. */
+    for step in engine::reusable_steps(&pool, &store, &parent_run, input.from_seq).await? {
+        let mut payload = step.payload;
+        if let Some(object) = payload.as_object_mut() {
+            object.insert(
+                "replayed_from".into(),
+                serde_json::json!({ "run": id, "seq": step.seq }),
+            );
+        }
+        append(
+            &mut tx,
+            &store,
+            org_id,
+            NewEvent {
+                run_id: child,
+                event_type: "step.completed".into(),
+                /* The actor is whoever asked for the replay, not whoever ran
+                the original: this event is their claim that the earlier result
+                stands, and `replayed_from` is where it can be checked. */
+                actor: auth.actor(),
+                node: Some(step.node),
+                payload,
+            },
+        )
+        .await?;
+    }
+
+    queue::enqueue(&mut tx, org_id, child).await?;
+
+    let row = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM runs r JOIN workflows w
+           ON w.org_id = r.org_id AND w.slug = r.workflow_slug
+          WHERE r.id = $1"
+    ))
+    .bind(child)
+    .fetch_one(&mut *tx)
+    .await?;
+    let created = row_to_run(&row);
+    tx.commit().await?;
+
+    Ok((StatusCode::ACCEPTED, Json(created)))
 }
 
 /// `POST /v1/runs/{id}/cancel`

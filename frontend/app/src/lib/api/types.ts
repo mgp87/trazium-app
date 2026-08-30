@@ -147,6 +147,11 @@ export interface Run {
   divergesAt: number | null
   costUsd: number
   tokens: number
+  /** The run this one replayed, if it is a replay. */
+  parentRunId: Uuid | null
+  /** The parent seq it resumed from: steps the parent completed before this
+      were carried over, and this step onward ran again. */
+  resumedFrom: number | null
 }
 
 /* Exactly what the engine writes, under the engine's names. A type the backend

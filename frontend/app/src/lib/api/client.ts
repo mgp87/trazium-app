@@ -462,6 +462,29 @@ export async function promoteRef(slug: string, env: string, hash: Hash): Promise
 }
 
 /**
+ * POST /v1/runs/:id/replay — run it again from the step that broke.
+ *
+ * A new run, not an edit of the old one: the failure stays in the log exactly
+ * as it happened, and what the replay does not re-execute it carries, each
+ * carried step naming the parent seq its result came from.
+ */
+export async function replayRun(runId: string, fromSeq: number): Promise<Run> {
+  const child = await api.post(`/v1/runs/${runId}/replay`, { fromSeq })
+  return parseResponse(`POST /v1/runs/${runId}/replay`, runSchema, child)
+}
+
+/** GET /v1/runs?parent=:id — the replays of one run, newest first. */
+export async function listReplays(runId: string): Promise<Run[]> {
+  if (!isRealRun(runId)) return resolve(fx.RUNS.filter((r) => r.parentRunId === runId))
+  const rows = (await api.get(`/v1/runs?parent=${runId}`)) as unknown[]
+  return checked(
+    `GET /v1/runs?parent=${runId}`,
+    z.array(runSchema) as unknown as z.ZodType<Run[]>,
+    rows,
+  )
+}
+
+/**
  * One step's input, output and events.
  *
  * There is no endpoint for this and there should not be: the chain already

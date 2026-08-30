@@ -282,6 +282,18 @@ impl Client {
         Ok(out)
     }
 
+    pub async fn replay(&self, run: &str, from_seq: i64) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::POST,
+            &format!("/v1/runs/{run}/replay"),
+            Some((
+                "application/json",
+                serde_json::json!({ "fromSeq": from_seq }).to_string(),
+            )),
+        )
+        .await
+    }
+
     pub async fn verify(&self, run: &str) -> Result<serde_json::Value> {
         self.send(
             reqwest::Method::POST,
@@ -567,6 +579,18 @@ fn step_lines(group: &[serde_json::Value]) -> Vec<String> {
         ));
     }
     lines
+}
+
+/// `trazium replay` — the same run again, from the step that broke.
+///
+/// The seq comes from `trazium logs`, which prints one per line: a person reads
+/// the failure, and the number is on the line above it.
+pub async fn replay(client: &Client, run: &str, from_seq: i64) -> Result<String> {
+    let child = client.replay(run, from_seq).await?;
+    Ok(format!(
+        "{} — replaying {run} from seq {from_seq}",
+        child["id"].as_str().unwrap_or_default(),
+    ))
 }
 
 /// `trazium verify` — the gate. Returns the report's own exit code, so a

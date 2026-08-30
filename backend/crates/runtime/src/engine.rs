@@ -418,7 +418,7 @@ pub async fn execute(
                             pool,
                             store,
                             run,
-                            "llm.called",
+                            called_event(&node.kind),
                             Some(&node.id),
                             metrics.clone(),
                         )
@@ -618,6 +618,13 @@ async fn run_node(
         as its tools. It needs the definition, because what it may reach for
         is drawn there. */
         "model.agent" => run_agent(pool, store, run, def, node, input).await,
+
+        /* The nodes that touch the world. Everything above this line could be
+        replayed on a laptop with no network; these post the invoice, and the
+        difference is why they carry their own retry rules. */
+        "connection.http" => crate::actions::http(node, input).await,
+        "connection.slack" => crate::actions::slack(node, input).await,
+        "connection.email" => crate::actions::email(node, input).await,
 
         /* The only node that stops rather than doing something. It is not an
         error and not a failure: the run waits for a person, and waiting is
@@ -1048,6 +1055,21 @@ pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize
         resumed += 1;
     }
     Ok(resumed)
+}
+
+/// What a step's own call is recorded as.
+///
+/// A model call and an HTTP call both leave an event beside the step, and both
+/// carry what a person needs when the step is the one that cost money or took
+/// the time. They are not the same event, though — one has tokens and a model
+/// name, the other a status and a URL — and a reader filtering the log for
+/// model calls should not find a Slack message among them.
+fn called_event(kind: &str) -> &'static str {
+    if kind.starts_with("connection.") {
+        "http.called"
+    } else {
+        "llm.called"
+    }
 }
 
 /// Add one model call's tokens to the run's running total.

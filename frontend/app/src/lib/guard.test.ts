@@ -3,10 +3,35 @@
    guard, missed. */
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { isPublic } from './guard'
 
-// The pages somebody with no session — or no organisation — has to reach.
-for (const path of ['/signup', '/welcome', '/api/auth/sign-in', '/api/auth/callback']) {
+/* Every route the app serves, read from the generated tree rather than typed
+   out here. A page added tomorrow is checked tomorrow — a hand-written list
+   passes forever while the one screen somebody forgot to think about sits
+   outside it. */
+const tree = readFileSync(new URL('../routeTree.gen.ts', import.meta.url), 'utf8')
+const declared = [...tree.matchAll(/^ {2}'(\/[^']*)': typeof \w+$/gm)].map((m) => m[1])
+const routes = [...new Set(declared)]
+assert.ok(routes.length > 20, `the route tree parsed to ${routes.length} paths`)
+
+/* The only pages reachable without a session, named exactly. Anything else in
+   the tree has to be behind it — including whatever was added last week. */
+const OPEN = new Set(['/signup', '/welcome'])
+
+for (const path of routes) {
+  const open = OPEN.has(path) || path.startsWith('/api/auth')
+  assert.equal(
+    isPublic(path),
+    open,
+    open
+      ? `${path} must be reachable signed out`
+      : `${path} must require a session — every table in this product is behind a tenant`,
+  )
+}
+
+// And the handshake itself, which does its own checking.
+for (const path of ['/api/auth/sign-in', '/api/auth/callback', '/api/auth/sign-out']) {
   assert.equal(isPublic(path), true, `${path} must be reachable signed out`)
 }
 

@@ -113,14 +113,13 @@ pub async fn decide(
     principal: Option<Principal>,
     Path((run_id, seq)): Path<(Uuid, i64)>,
     Query(query): Query<TokenQuery>,
-    Json(input): Json<Decision>,
+    /* Bytes rather than `Json<Decision>`, so that who is asking is settled
+    before what they sent is parsed. As an extractor the body is read first,
+    and a stranger with a malformed one would be told it was malformed —
+    which is a different answer from "not for you", and answering it tells
+    somebody with no credential that this endpoint exists. */
+    body: axum::body::Bytes,
 ) -> ApiResult<Json<serde_json::Value>> {
-    if !matches!(input.decision.as_str(), "granted" | "denied") {
-        return Err(ApiError::BadRequest(
-            "a decision is `granted` or `denied`".into(),
-        ));
-    }
-
     let (org_id, actor) = match (&principal, query.token.as_deref()) {
         (Some(who), _) => {
             who.require(Scope::Write)?;
@@ -135,6 +134,14 @@ pub async fn decide(
         }
         (None, None) => return Err(ApiError::Unauthenticated),
     };
+
+    let input: Decision = serde_json::from_slice(&body)
+        .map_err(|e| ApiError::BadRequest(format!("this is not a decision: {e}")))?;
+    if !matches!(input.decision.as_str(), "granted" | "denied") {
+        return Err(ApiError::BadRequest(
+            "a decision is `granted` or `denied`".into(),
+        ));
+    }
 
     let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
     let node: Option<String> = sqlx::query_scalar(

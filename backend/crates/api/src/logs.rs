@@ -20,6 +20,12 @@
 //! by accident. The free-text search is deliberately narrow — the event's own
 //! metadata, never its payload, because a payload is a customer's data and a
 //! search that reaches into it is an exfiltration primitive with a text box.
+//!
+//! The run id matches by prefix rather than by substring. A uuid is hex, so a
+//! four-letter word made of hex digits — `ada`, `dead`, `cafe` — appears
+//! inside unrelated ids often enough to be a nuisance, and somebody searching
+//! for an id has one in their clipboard or the first characters the app showed
+//! them. A prefix answers that; a substring answers it and several others.
 
 use axum::{
     Json,
@@ -117,7 +123,7 @@ pub async fn list(
                  e.event_type ILIKE '%' || $6 || '%' OR
                  e.actor      ILIKE '%' || $6 || '%' OR
                  e.node       ILIKE '%' || $6 || '%' OR
-                 e.run_id::text ILIKE '%' || $6 || '%')
+                 e.run_id::text LIKE $6 || '%')
           ORDER BY e.created_at DESC, e.run_id DESC, e.seq DESC
           LIMIT $7",
     )

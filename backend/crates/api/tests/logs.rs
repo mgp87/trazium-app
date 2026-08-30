@@ -120,7 +120,11 @@ async fn the_log_reads_across_runs_and_loses_nothing() {
             .bind(run_id)
             .bind(seq)
             .bind(event_type)
-            .bind(if seq == 1 { "user:ada" } else { "runtime" })
+            /* Not a name spelled in hex. `ada` is four hex digits, so it
+            matches a random run id often enough to make this test flake —
+            which it did, and which is exactly the kind of coincidence a
+            substring search over ids invites. */
+            .bind(if seq == 1 { "user:zoya" } else { "runtime" })
             .bind((seq > 1).then_some("score"))
             .bind(&hash)
             .bind("—")
@@ -166,7 +170,7 @@ async fn the_log_reads_across_runs_and_loses_nothing() {
         ("env=staging", 3, "one environment"),
         ("type=step.started", 3, "one event type"),
         ("divergedOnly=true", 3, "only a chain that does not add up"),
-        ("q=ada", 3, "the actor"),
+        ("q=zoya", 3, "the actor"),
         ("q=score", 6, "the node"),
         ("workflow=screening&type=run.started", 2, "two together"),
         (
@@ -183,9 +187,24 @@ async fn the_log_reads_across_runs_and_loses_nothing() {
         );
     }
 
-    // A run id searches too, which is how somebody arrives from a support mail.
+    /* A run id searches too, which is how somebody arrives from a support
+    mail — whole, or the first characters the app showed them. */
     let (_, body) = call(&app, "GET", &format!("/v1/logs?q={billing}"), &key).await;
     assert_eq!(body["lines"].as_array().map(Vec::len), Some(3));
+
+    let prefix = &billing.to_string()[..8];
+    let (_, body) = call(&app, "GET", &format!("/v1/logs?q={prefix}"), &key).await;
+    assert_eq!(body["lines"].as_array().map(Vec::len), Some(3), "{body}");
+
+    /* By prefix, not by substring: a uuid is hex, so a word made of hex digits
+    appears inside unrelated ids often enough to be a nuisance. */
+    let tail = &billing.to_string()[24..];
+    let (_, body) = call(&app, "GET", &format!("/v1/logs?q={tail}"), &key).await;
+    assert_eq!(
+        body["lines"].as_array().map(Vec::len),
+        Some(0),
+        "the end of an id is not a search for it: {body}"
+    );
 
     // ------------------------------------- 3. paging through one microsecond
     let mut seen: Vec<(String, i64)> = Vec::new();

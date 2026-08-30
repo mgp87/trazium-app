@@ -15,6 +15,8 @@ const PUBLIC = [
   '/welcome',
   // The auth handshake itself, which does its own checking.
   '/api/auth',
+  // A leaked page here is a page anybody can read. Its self-check walks the
+  // generated route tree, so a screen added tomorrow is checked tomorrow.
 ]
 
 /** Whether this path is reachable without a session. */

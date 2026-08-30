@@ -1,0 +1,184 @@
+# API reference
+
+`https://api.trazium.com/v1`
+
+Everything the application does, it does through here. There is no privileged
+internal route — the browser holds a session and the CLI holds a key, and both
+arrive at the same endpoints under the same rules.
+
+<!-- routes:begin — every path below is checked against the router by crates/api/tests/docs.rs -->
+
+## Authenticating
+
+Two planes, told apart by the shape of what you present. There is no falling
+back from one to the other: a request's identity must not depend on which
+attempt happened to succeed.
+
+```http
+authorization: Bearer trz_api_9f3a_…      # an API key
+authorization: Bearer eyJhbGciOi…          # a WorkOS session token
+```
+
+**Scopes** on a key: `read`, `write`, `deploy`, `admin`. **Roles** on a
+person: `owner`, `admin`, `developer`, `auditor`. Each endpoint below names
+what it needs.
+
+An API key cannot reach `/v1/tokens` — issuing credentials is a person's act.
+
+### Refusals
+
+| Status | Code | Means |
+|---|---|---|
+| 401 | `unauthenticated` | No credential, or not one we issued. |
+| 403 | `forbidden` | Valid, but this scope may not. |
+| 403 | `not_owner` | This is an owner's act, and a key is not a person. |
+| 403 | `no_organisation` | Signed in, belonging to nothing. |
+| 403 | `wrong_credential` | The other plane's door. |
+| 404 | `not_found` | Absent, or another tenant's — the same answer either way. |
+| 429 | `rate_limited` | Too many, too fast. |
+
+Errors are `{"code": "...", "message": "..."}`, and the message is written for
+a person to read.
+
+---
+
+## Runs
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/runs` | `read` — newest first. `?workflow=` `?env=` `?state=` `?parent=` `?limit=` |
+| `POST` | `/v1/runs` | `write` — start one. Returns **202** as soon as it exists, not when it finishes. |
+| `GET` | `/v1/runs/{id}` | `read` |
+| `POST` | `/v1/runs/{id}/cancel` | `write` — asks rather than kills; the engine stops at the next step boundary. |
+| `POST` | `/v1/runs/{id}/replay` | `write` — `{"fromSeq": 87}`. A new run that carries what it does not re-execute. |
+| `GET` | `/v1/runs/{id}/events` | `read` — the chain, `?after=` `?limit=` |
+| `POST` | `/v1/runs/{id}/verify` | `read` — walks the chain. `exitCode` 0 or 1. |
+| `GET` | `/v1/logs` | `read` — events across every run. `?q=` `?workflow=` `?env=` `?type=` `?divergedOnly=` `?before=` |
+| `GET` | `/v1/payloads/{hash}` | `read` — a payload too big to travel with its event. |
+
+```bash
+curl -X POST $API/v1/runs -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"workflow": "screening", "env": "prod", "input": {"decision": "advance"}}'
+```
+
+Paginate events by `seq` and logs by the opaque `nextBefore` cursor. Both grow
+at the head, so an offset would walk backwards while you read it.
+
+## Definitions and refs
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/definitions` | `read` |
+| `POST` | `/v1/definitions` | `deploy` — YAML or JSON. Idempotent by content: the same file is the same version. |
+| `GET` | `/v1/definitions/{hash}` | `read` |
+| `GET` | `/v1/refs` | `read` — every pointer. |
+| `GET` | `/v1/workflows/{slug}/refs` | `read` — including the empty environments. |
+| `PUT` | `/v1/workflows/{slug}/refs/{env}` | `deploy` — `{"defHash": "…"}`. Moves the pointer, writes the event. |
+| `GET` | `/v1/environments` | `read` — the organisation's ordered pipeline. |
+| `GET` | `/v1/schema/workflow-v1.json` | public — the JSON Schema, for editors. |
+
+```bash
+curl -X POST $API/v1/definitions -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/yaml' --data-binary @screening.yaml
+```
+
+Promotion is refused when the definition names a secret the target environment
+does not have, and says which one.
+
+## Triggers
+
+| | | |
+|---|---|---|
+| `POST` | `/v1/hooks/{token}` | public — the door. The URL is the credential; an HMAC signature over the body is checked when the hook has a secret. |
+| `GET` | `/v1/workflows/{slug}/hooks` | `read` |
+| `PUT` | `/v1/workflows/{slug}/hooks/{env}` | `deploy` — create or rotate. |
+| `DELETE` | `/v1/workflows/{slug}/hooks/{env}` | `deploy` |
+| `GET` | `/v1/workflows/{slug}/schedule` | `read` |
+
+One token per workflow **and** environment: staging must not be able to fire
+production, and rotating one must not silently disable the other.
+
+## Approvals
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/approvals` | `read` — what is waiting, oldest first. |
+| `POST` | `/v1/approvals/{run}/{seq}` | `write`, **or** a one-approval token from an email link. `{"decision": "granted", "comment": "…"}` |
+
+## Secrets and credentials
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/secrets` | `read` — names and dates, never values. |
+| `PUT` | `/v1/secrets/{name}` | `admin` — set or rotate. |
+| `DELETE` | `/v1/secrets/{name}` | `admin` |
+| `GET` | `/v1/credentials` | `read` |
+| `POST` | `/v1/credentials` | `admin` — a provider key, validated against the provider unless you say otherwise. |
+| `DELETE` | `/v1/credentials/{name}` | `admin` |
+
+A value goes in and never comes out. Reading is by name, date and last four
+characters — enough to tell two keys apart, not enough to use one.
+
+## Organisation
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/me` | any — who is asking, and where. The smoke test, and the only endpoint both planes answer for. |
+| `PATCH` | `/v1/org` | `admin` — rename. The slug does not follow: it is in bookmarks and issued tokens. |
+| `GET` | `/v1/members` | `read` — a list only an owner could open is a list nobody checks. |
+| `PATCH` | `/v1/members/{id}` | `admin` — `{"role": "developer"}` |
+| `DELETE` | `/v1/members/{id}` | `admin` — ends the membership, not the person. |
+| `GET` | `/v1/tokens` | session only |
+| `POST` | `/v1/tokens` | session only — the secret exists in this one response and nowhere else. |
+| `DELETE` | `/v1/tokens/{id}` | session only |
+
+An organisation always has an owner: the last one cannot be demoted or
+removed. Only an owner grants ownership — and an API key holds `admin` without
+being anybody, so it cannot.
+
+## Usage
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/usage` | `read` — `?range=24h\|7d\|30d`. Runs, failures, latency, approvals, tokens, models. |
+| `GET` | `/v1/usage/slots` | `read` — how busy this organisation is and how busy it may be. |
+
+No money in it. Nothing here knows what a model costs, and a spend column
+reading `$0.00` for real traffic would be worse than no column.
+
+## Health
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/health` | public — the container's healthcheck. |
+| `GET` | `/v1/ready` | public — the database answers. |
+
+<!-- routes:end -->
+
+---
+
+## Limits
+
+**600 requests a minute per address** before you are identified, and a
+per-credential budget after. The first exists because verifying a key costs an
+argon2 hash on purpose, and that cost is paid before anybody knows whether the
+key is real.
+
+**2 MiB** request bodies. A run's payloads are bounded separately, per
+organisation.
+
+## Notes that save an afternoon
+
+**A run id is a UUID; a `seq` is a position in that run's chain.** Together
+they name an event exactly, and that pair is what an approval link, a replay
+and a finding all point at.
+
+**Payloads over 32 KiB** are not in their event. The event carries the hash;
+`GET /v1/payloads/{hash}` carries the bytes. A client that reads only
+`event.payload` sees `null` for exactly the payloads worth reading.
+
+**`verify` is a gate, not a report.** It exits 1 naming the position where the
+chain stops adding up, which is what makes it useful in CI.
+
+See also: **[CLI](cli.md)** — every one of these has a command.

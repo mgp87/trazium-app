@@ -1,0 +1,260 @@
+//! The documentation still describes this build.
+//!
+//! Documentation rots quietly. Nobody notices an endpoint missing from a
+//! reference — the reference looks complete, because a reference always looks
+//! complete — and the person who notices is a customer who wanted that
+//! endpoint and concluded it did not exist.
+//!
+//! So the three references that can be checked mechanically are checked:
+//! every route the router serves appears in `api.md`, every command the binary
+//! accepts appears in `cli.md`, and the list of node types `nodes.md` claims
+//! are executable is the list the engine actually dispatches. Each reads the
+//! source rather than a list somebody maintains — a list maintained by hand is
+//! the thing being guarded against.
+//!
+//! What this cannot check is whether the prose is true. That is what review is
+//! for. It can make sure the prose is at least *about* this build.
+
+use std::collections::BTreeSet;
+
+/// Repository paths, from this crate's manifest.
+fn repo(path: &str) -> String {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+    std::fs::read_to_string(format!("{root}/{path}"))
+        .unwrap_or_else(|e| panic!("reading {path}: {e}"))
+}
+
+fn source(path: &str) -> String {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    std::fs::read_to_string(format!("{root}/{path}"))
+        .unwrap_or_else(|e| panic!("reading {path}: {e}"))
+}
+
+#[test]
+fn every_route_is_in_the_api_reference() {
+    let router = source("crates/api/src/lib.rs");
+    let reference = repo("docs/api.md");
+
+    let served: BTreeSet<String> = router
+        .split(".route(")
+        .skip(1)
+        .filter_map(|rest| {
+            let open = rest.find('"')?;
+            let close = rest[open + 1..].find('"')?;
+            Some(rest[open + 1..open + 1 + close].to_string())
+        })
+        .filter(|p| p.starts_with("/v1"))
+        .collect();
+
+    assert!(served.len() > 30, "the router parsed to {}", served.len());
+
+    let missing: Vec<&String> = served
+        .iter()
+        .filter(|path| !reference.contains(path.as_str()))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "the api serves these and docs/api.md does not mention them: {missing:#?}\n\
+         An endpoint missing from a reference is an endpoint a customer \
+         concludes does not exist."
+    );
+
+    /* And the other way: a documented path that no longer exists sends
+    somebody to a 404 with our name on it. */
+    let documented: BTreeSet<String> = reference
+        .split('`')
+        .filter(|s| s.starts_with("/v1"))
+        .map(|s| s.trim().to_string())
+        .collect();
+
+    let gone: Vec<&String> = documented
+        .iter()
+        .filter(|path| !served.contains(*path))
+        .collect();
+
+    assert!(
+        gone.is_empty(),
+        "docs/api.md documents paths this build does not serve: {gone:#?}"
+    );
+}
+
+#[test]
+fn every_command_is_in_the_cli_reference() {
+    let main = source("crates/cli/src/main.rs");
+    let reference = repo("docs/cli.md");
+
+    /* The subcommands, as clap sees them: a doc comment, then a variant. The
+    parser here is crude on purpose — it reads the same lines a person reads,
+    so a variant that stops being documented in the code is also caught. */
+    let enum_body = main
+        .split("enum Command {")
+        .nth(1)
+        .expect("the command enum")
+        .split("\n}")
+        .next()
+        .expect("its end");
+
+    let commands: BTreeSet<String> = enum_body
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            l.chars().next().is_some_and(char::is_uppercase)
+                && (l.ends_with(" {") || l.ends_with(','))
+        })
+        .map(|l| {
+            l.trim_end_matches(" {")
+                .trim_end_matches(',')
+                .to_ascii_lowercase()
+        })
+        .collect();
+
+    assert!(
+        commands.len() >= 8,
+        "the binary parsed to {commands:?}, which is not a CLI"
+    );
+
+    let missing: Vec<&String> = commands
+        .iter()
+        .filter(|c| !reference.contains(&format!("`{c}`")))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "the cli accepts these and docs/cli.md does not mention them: {missing:#?}"
+    );
+}
+
+#[test]
+fn the_node_reference_does_not_promise_more_than_the_engine_runs() {
+    let engine = source("crates/runtime/src/engine.rs");
+    let reference = repo("docs/nodes.md");
+
+    /* What `nodes.md` claims, between its markers. The block is there so this
+    is one list in one place rather than a scrape of a table's tick marks. */
+    let block = reference
+        .split("<!-- executable:begin")
+        .nth(1)
+        .expect("docs/nodes.md has an executable block")
+        .split("<!-- executable:end")
+        .next()
+        .expect("and closes it");
+
+    // The fenced list inside the markers, not the marker's own sentence.
+    let claimed: BTreeSet<String> = block
+        .split("```")
+        .nth(1)
+        .expect("the block is fenced")
+        .split_whitespace()
+        .filter(|w| w.contains('.') || *w == "approval")
+        .map(|w| w.trim_end_matches('*').trim_end_matches('.').to_string())
+        .collect();
+
+    /* What the engine dispatches: the match arms of `run_pure` and `run_node`,
+    which is the only place a node kind becomes something that runs. */
+    /* A match arm, which is how a kind becomes something that runs:
+    `"model.llm" => call_model(...)`. Read as text because the alternative
+    is a macro that both sides have to remember to use. */
+    let dispatched: BTreeSet<String> = engine
+        .lines()
+        .filter_map(|line| {
+            let (before, _) = line.split_once("=>")?;
+            let quoted = before.trim().strip_prefix('"')?.strip_suffix('"')?;
+            (quoted.contains('.') || quoted == "approval").then(|| quoted.to_string())
+        })
+        .collect();
+
+    // Triggers are dispatched by prefix rather than one arm each.
+    let mut dispatched = dispatched;
+    if engine.contains(r#"k.starts_with("trigger.")"#) {
+        dispatched.insert("trigger".into());
+    }
+
+    let overclaimed: Vec<&String> = claimed
+        .iter()
+        .filter(|kind| !dispatched.contains(*kind))
+        .collect();
+    assert!(
+        overclaimed.is_empty(),
+        "docs/nodes.md says these run and the engine does not dispatch them: \
+         {overclaimed:#?}\nA reference that promises a node somebody's workflow \
+         then fails on is worse than one that omits it."
+    );
+
+    let unclaimed: Vec<&String> = dispatched
+        .iter()
+        .filter(|kind| !claimed.contains(*kind))
+        .collect();
+    assert!(
+        unclaimed.is_empty(),
+        "the engine runs these and docs/nodes.md does not say so: {unclaimed:#?}"
+    );
+
+    /* And every type in the vocabulary is described somewhere, running or not
+    — a definition may name any of them, so a reader meeting one in a file has
+    to be able to look it up. */
+    let def = source("crates/core/src/def.rs");
+    let vocabulary: BTreeSet<String> = def
+        .split("KINDS")
+        .nth(1)
+        .expect("the vocabulary")
+        .split("];")
+        .next()
+        .expect("its end")
+        .split('"')
+        .filter(|s| s.contains('.') && !s.contains(' '))
+        .map(str::to_string)
+        .collect();
+
+    assert!(vocabulary.len() > 40, "parsed {} kinds", vocabulary.len());
+
+    let undocumented: Vec<&String> = vocabulary
+        .iter()
+        .filter(|kind| {
+            // A family documented as a family covers its members.
+            let family = kind.split('.').next().unwrap_or_default();
+            !reference.contains(kind.as_str()) && !reference.contains(&format!("{family}.*"))
+        })
+        .collect();
+
+    assert!(
+        undocumented.is_empty(),
+        "these node types are valid in a definition and appear nowhere in \
+         docs/nodes.md: {undocumented:#?}"
+    );
+}
+
+#[test]
+fn the_documentation_links_resolve() {
+    /* A reference whose links 404 is a reference somebody stops trusting after
+    the second one. Only relative links are checked — the web is not this
+    test's problem. */
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+
+    for page in [
+        "docs/quickstart.md",
+        "docs/concepts.md",
+        "docs/nodes.md",
+        "docs/api.md",
+        "docs/cli.md",
+        "README.md",
+    ] {
+        let text = repo(page);
+        let from = std::path::Path::new(root)
+            .join(page)
+            .parent()
+            .expect("a directory")
+            .to_path_buf();
+
+        for link in text.split("](").skip(1).filter_map(|s| s.split(')').next()) {
+            if link.starts_with("http") || link.starts_with('#') {
+                continue;
+            }
+            let target = link.split('#').next().unwrap_or(link);
+            assert!(
+                from.join(target).exists(),
+                "{page} links to `{link}`, which is not there"
+            );
+        }
+    }
+}

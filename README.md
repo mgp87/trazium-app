@@ -36,9 +36,35 @@ Everything the CLI does, the `/v1` API does; everything the UI does goes through
 
 ## Documentation
 
+**Start here**
+
+- [Quickstart](docs/quickstart.md) — nothing to a verified run in ten minutes,
+  from the terminal and from the application.
+- [Concepts](docs/concepts.md) — the log as truth, content-addressed
+  definitions, refs, replay. Twenty minutes and the rest stops being
+  surprising.
+
+**Reference**
+
+- [Nodes](docs/nodes.md) — every node type, and which ones this build can run.
+- [API](docs/api.md) — the `/v1` surface.
+- [CLI](docs/cli.md) — the ten commands.
+- [GitOps recipe](examples/gitops/README.md) — push, promote and verify from a
+  pipeline.
+
+The three references are checked against the code by
+`crates/api/tests/docs.rs`: a route, a command or an executable node type that
+is missing from its reference fails the build. Documentation rots quietly, and
+the person who notices is a customer who concluded the feature did not exist.
+
+**Internal**
+
 - [Architecture](docs/architecture.md) — components, data model, flows.
 - [Tech stack](docs/tech_stack.md) — what is used and why.
-- [Product backlog](docs/backlog.md) — features, milestones, DoD (Spanish, working doc).
+- [Security checklist](docs/security-checklist.md) — what is protected, and
+  what is not yet, written as not yet.
+- [Product backlog](docs/backlog.md) — features, milestones, DoD (Spanish,
+  working doc).
 
 ## License
 

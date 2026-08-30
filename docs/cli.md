@@ -1,0 +1,224 @@
+# CLI reference
+
+```bash
+trazium <command>
+```
+
+Ten commands. Every one of them is the API doing the same thing, so anything
+here can be done from a pipeline with `curl` and anything in the
+[API](api.md) can be done from here.
+
+<!-- commands:begin — checked against the binary by crates/api/tests/docs.rs -->
+
+| Command | What it does |
+|---|---|
+| `login` | Store a token for this machine, after proving it works. |
+| `whoami` | Which organisation this token belongs to, and what it may do. |
+| `validate` | Check definitions with no network, no token and no account. |
+| `push` | Upload definitions. Every file, or none of them. |
+| `promote` | Point an environment at a version. |
+| `secrets` | Store a secret, read from stdin. |
+| `runs` | What has executed, newest first. |
+| `logs` | One run, step by step. |
+| `replay` | Run it again from the step that broke. |
+| `dash` | What is live, who moved it, and whether the record still adds up. |
+| `verify` | Recompute a run's chain. Exits 1 if it diverges. |
+
+<!-- commands:end -->
+
+Exit codes: **0** ok, **1** refused or diverged. That is the whole contract, so
+a pipeline needs no parser.
+
+---
+
+## login
+
+```bash
+trazium login --token trz_api_9f3a_…
+trazium login --api https://api.example.com     # a self-hosted deployment
+TRAZIUM_TOKEN=trz_api_… trazium login           # from the environment
+```
+
+The token is checked before it is stored, so a typo fails here rather than
+three commands later. It lands in the config directory for your platform.
+
+## whoami
+
+```bash
+trazium whoami
+# Acme (acme) — scopes: read, write, deploy
+```
+
+A key holds scopes; a person holds a role. Saying which is which answers half
+of "why can I not do this?".
+
+## validate
+
+```bash
+trazium validate workflows/*.yaml
+# ok    workflows/screening.yaml   6d269374b8e89d00…  screening
+# ok    workflows/onboarding.yaml  9f3ac21b77de4410…  onboarding
+```
+
+The hash is the definition's identity — the same file gives the same one on
+any machine, because it is a hash of the canonical form rather than of the
+bytes you saved.
+
+No network, no token, no account. This is the pre-commit hook and the first
+thing a pipeline runs.
+
+A broken file stops the batch and says which one:
+
+```bash
+trazium validate workflows/*.yaml
+# trazium: onboarding.yaml: unknown node type `made.up` — 1 of 2 refused
+```
+
+## push
+
+```bash
+trazium push workflows/*.yaml
+# 6d269374b8e89d00…  screening   workflows/screening.yaml
+# 9f3ac21b77de4410…  onboarding  workflows/onboarding.yaml
+```
+
+Each line is the version, the workflow and the file it came from. The CLI
+hashes the file before sending and compares that against what the server
+stored: if two builds ever disagree about a definition's identity, you hear it
+here rather than finding two versions of one workflow in your history.
+
+All or nothing: a broken file in the set stops the whole set, because half a
+deployment is worse than none.
+
+Idempotent by content. Pushing the same file twice is quiet and lands on the
+same version — so a pipeline that runs on every commit does not fill the
+version list with copies.
+
+## promote
+
+```bash
+trazium promote screening --env prod --def screening.yaml
+# screening @ prod: 9f3ac21b77de -> 6d269374b8e8
+
+trazium promote screening --env prod --def 6d269374b8e89d00…   # by hash
+```
+
+`--def` takes a file or a hash. A pipeline that just pushed a file should not
+have to scrape the previous command's output for its hash.
+
+Promoting what is already live is quiet. Promoting a definition that names a
+secret the environment does not have is refused, naming the secret.
+
+## secrets
+
+```bash
+echo -n "sk-live-…" | trazium secrets set anthropic_key --env prod
+# anthropic_key set in prod
+```
+
+The value comes from stdin, so it never lands in shell history or a process
+listing. Setting an existing name rotates it.
+
+## runs
+
+```bash
+trazium runs
+trazium runs --workflow screening --state failed
+```
+
+```
+019402f1-…  completed   screening          prod       412ms  6d269374b8e8
+019402f0-…  failed      screening          prod      1200ms  6d269374b8e8
+```
+
+## logs
+
+```bash
+trazium logs 019402f1-…
+```
+
+```
+ok    inbound                    12ms
+          1  run.started         user:ada
+          2  step.started        runtime
+          3  step.completed      runtime
+ok    score                    3000ms  3815 tok
+          4  step.started        runtime
+          5  llm.called          provider:anthropic
+          6  step.completed      runtime
+FAIL  notify                   1000ms
+          7  step.started        runtime
+          8  step.failed         550 unknown recipient
+```
+
+The run as steps rather than as a wall of events, with the failure's own
+sentence on its line — which is usually why you ran the command. The number
+beside each line is the `seq`, and it is what `replay --from` takes.
+
+## replay
+
+```bash
+trazium replay 019402f1-… --from 7
+# 019402f2-…  — replaying 019402f1 from seq 7
+```
+
+A new run. The steps the parent completed before that position are carried
+over — not re-executed — and each says which parent event it came from. The
+failure stays in the original log exactly as it happened.
+
+## dash
+
+```bash
+trazium dash
+```
+
+A live view: what is running, what is queued, which versions are promoted
+where, who moved them, and whether the control-plane chain still verifies.
+Quit with `q`.
+
+## verify
+
+```bash
+trazium verify 019402f1-…
+```
+
+```
+run 019402f1-…  chain head 7d4a1f6b2c9d
+  ok    chain.walk       142 events, every hash follows its predecessor
+  ok    payload.hashes   every payload matches the hash inside its event
+  ok    definition       the version this run executed still resolves
+exit 0
+```
+
+Diverged, it names the position:
+
+```
+  FAIL  chain.walk       seq 47: stored hash does not follow seq 46
+exit 1
+```
+
+**In CI**, that exit code is the whole integration:
+
+```yaml
+- name: the record still adds up
+  run: trazium verify ${{ steps.run.outputs.run_id }}
+```
+
+---
+
+## Configuration
+
+| | |
+|---|---|
+| `TRAZIUM_TOKEN` | Used by `login`, and by any command when no token is stored. |
+| `TRAZIUM_HOME` | Where the token lives. Defaults to `~/.trazium`. |
+| Config file | `~/.trazium/config.json` |
+
+The environment outranks the file, so a pipeline does not need a login step.
+
+## See also
+
+- **[Quickstart](quickstart.md)** — first run in ten minutes.
+- **[GitOps recipe](../examples/gitops/README.md)** — push, promote and verify
+  from a pipeline, with a checksum-verifying install.
+- **[API](api.md)** — the same surface over HTTP.

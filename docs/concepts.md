@@ -1,0 +1,171 @@
+# Concepts
+
+Six ideas. Once they are in place the rest of Trazium follows from them, and
+the parts that look unusual stop looking unusual.
+
+---
+
+## The log is the truth
+
+Most systems keep a status column and write a log beside it for people. Here
+it is the other way round: the log is what happened, and everything else —
+the run's state, its duration, its step count, what the timeline draws — is a
+projection of it that can be rebuilt.
+
+That inversion is what makes the rest possible. A run that was interrupted
+resumes by reading its own log rather than by trusting a status somebody wrote
+before the process died. A replay reads the log to know which steps it may
+skip. `verify` reads the log because there is nothing else to read.
+
+Each event carries the hash of the one before it:
+
+```
+event_hash = blake3( canonical(event) || previous_event_hash )
+```
+
+So the events form a chain. Change one, remove one, reorder two, and every
+hash after that point stops following. Nobody has to notice the edit; the
+arithmetic notices.
+
+The application role in the database holds no `UPDATE` or `DELETE` on the
+events table. Not "does not use" — does not *have*. An event can only come
+into existence through one code path, and no code path can change one
+afterwards.
+
+## A definition is content, not a name
+
+You do not edit "the screening workflow". You push a version of it, and that
+version is identified by the hash of its canonical form:
+
+```
+screening.yaml  →  e3b0c44298fc1c14…
+```
+
+Push the same file twice and nothing happens: same content, same version.
+Change a comment and nothing happens either — the hash is over the canonical
+form, which is the meaning rather than the typing.
+
+**Canonical** means one JSON representation of the same value: keys sorted,
+numbers formatted one way, text normalised. Two machines that disagree about
+any of that would disagree about the hash, so this is pinned by golden vectors
+shared between the Rust and the TypeScript implementations. A definition that
+hashes differently in the CLI and the browser would be a definition nobody can
+verify.
+
+## Refs are pointers, and pointers move
+
+An environment — `prod`, `staging`, whatever your pipeline calls them — is a
+pointer at a version:
+
+```
+screening @ prod     → e3b0c44298fc…
+screening @ staging  → 9f3ac21b77de…
+```
+
+`promote` moves a pointer. The version it moves away from still exists; the
+version it points at does not change. This is `git` with the same reasoning
+behind it, and for the same reason: "what is in production" and "what was in
+production on the 4th" are different questions and both need answers.
+
+A run pins the version it executes at the moment it starts. Promote a minute
+later and that run still says which definition it ran — because "the workflow
+was changed afterwards" is the first thing anybody asks when an execution is
+questioned.
+
+## A run is a walk with a record
+
+A run starts at the trigger and walks the edges. Each step reads what the
+previous one produced, so a template like `{{ order.reference }}` names a path
+into that value.
+
+Every step writes `step.started` before it acts and `step.completed` after.
+Between them, a node that called something writes what it called — a model
+call, an HTTP request — with the tokens or the status and the latency.
+
+Steps are bounded: how many, for how long, how large a payload may be, how
+many iterations an agent may take and how many tokens it may spend. A run that
+exceeds one fails naming the number it broke and the number it was allowed.
+
+**Payloads above 32 KiB** do not travel in the event. The event keeps the hash
+and the bytes go to object storage — but the hash is inside the hashed event,
+so a tampered blob is exactly as detectable as a tampered row.
+
+## Replay is a second attempt, not an edit
+
+When a run fails at step four of six, you do not fix the run. You replay it
+from that step:
+
+```bash
+trazium replay 019402f1-… --from 87
+```
+
+That makes a **new** run. The failure stays in the log exactly as it happened
+— a system where somebody can rewrite a failure into a success is the thing
+this product exists to make impossible.
+
+What the replay does not re-execute, it carries: each step the parent
+completed before that position is written into the child's chain as its own
+`step.completed`, holding `replayed_from {run, seq}`. So the child's log says
+what actually ran this time, and that pointer says where the rest came from.
+Both are walkable by `verify`. Neither takes the API's word for it.
+
+## Secrets are named, never held
+
+A definition refers to a secret and never contains one:
+
+```yaml
+config:
+  credentials: "{{secrets.anthropic_key}}"
+```
+
+The value is stored encrypted per organisation and resolved into a copy of the
+node's config in the moment before the step runs. It exists in the clear for
+the length of that step and nowhere else.
+
+Anything resolved is masked **before** the payload is hashed, not when
+something reads it later. The log is append-only: a secret that reaches it
+cannot be taken back, so the masking has to happen on the way in. What you see
+in a record afterwards is the shape without the value:
+
+```json
+{ "authorization": "Bearer «redacted»" }
+```
+
+Promoting a definition that names a secret the target environment does not
+have is refused, naming the secret — a failure at the moment somebody is
+looking at the screen, rather than three hours into a run.
+
+---
+
+## The two doors
+
+Everything the application does, it does through `/v1`. There is no privileged
+internal route: the browser holds a session, the CLI holds a key, and both
+arrive at the same endpoints with the same rules.
+
+The planes do not mix. A session token and an API key are told apart by their
+shape, and there is no falling back from one to the other — a request's
+identity must not depend on which attempt happened to succeed. An API key
+cannot read the endpoints that manage keys; a session cannot pretend to be a
+pipeline.
+
+## Where a tenant lives
+
+Every table carrying customer data is behind row-level security, keyed on the
+organisation the current transaction declared. Not a `WHERE` clause somebody
+has to remember — a policy the database enforces, forced even for the table's
+owner.
+
+The handful of operations that happen *before* a tenant is known — resolving a
+token to an organisation, finding interrupted runs across all of them —
+each go through one narrow function that returns one thing and nothing else.
+
+---
+
+## Reading further
+
+- **[Nodes](nodes.md)** — what you can put in a definition.
+- **[API](api.md)** · **[CLI](cli.md)** — the surfaces.
+- **[Architecture](architecture.md)** — components and data flow.
+- **[Security](security-checklist.md)** — what is protected and how, with what
+  is not yet done written as not yet done.

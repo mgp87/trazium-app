@@ -115,7 +115,22 @@ const yaml = toYaml(STARTER_DEFINITION)
 assert.match(yaml, /^version: 1$/m)
 assert.match(yaml, /^ {2}- id: inbound$/m)
 assert.match(yaml, /channel: "#hiring-ops"/, 'strings needing quotes must be quoted')
-assert.match(yaml, /- score_candidate/, 'arrays render as block sequences')
+/* Block sequences, checked against a definition built here rather than the
+   starter one: an agent's tools are the nodes it points at now, so the starter
+   has no list left to assert on — and a serialiser test that depends on
+   fixture content breaks whenever the fixture changes for unrelated reasons. */
+assert.match(
+  toYaml({
+    ...base,
+    nodes: [
+      { id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: {} },
+      { id: 'n', kind: 'connection.slack', x: 0, y: 0, config: { channels: ['#ops', '#hiring'] } },
+    ],
+    edges: [{ id: 'e', source: 'a', target: 'n' }],
+  }),
+  /^ {8}- "#ops"$/m,
+  'arrays render as block sequences',
+)
 assert.ok(!yaml.includes('undefined'), 'no undefined leaks into the YAML')
 
 // A secret referenced from inside a list field must still be found: several
@@ -212,9 +227,22 @@ assert.equal(
 )
 assert.equal(reread.nodes.length, exported.nodes.length)
 assert.equal(reread.edges.length, exported.edges.length)
+/* A list in a node's config survives the round trip. Built here rather than
+   read off the starter definition, which no longer has one: an agent's tools
+   are the edges it draws. */
+const withList = fromYaml(
+  toYaml({
+    ...base,
+    nodes: [
+      { id: 'a', kind: 'trigger.manual', x: 0, y: 0, config: {} },
+      { id: 'n', kind: 'connection.slack', x: 0, y: 0, config: { channels: ['#ops', '#hiring'] } },
+    ],
+    edges: [{ id: 'e_a__n__out', source: 'a', target: 'n' }],
+  }),
+)
 assert.deepEqual(
-  reread.nodes.find((n) => n.id === 'screen')?.config.tools,
-  ['score_candidate', 'clause_lookup'],
+  withList.nodes.find((n) => n.id === 'n')?.config.channels,
+  ['#ops', '#hiring'],
   'list config survives the round trip',
 )
 assert.equal(

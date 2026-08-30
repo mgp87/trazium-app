@@ -497,17 +497,29 @@ export function eventsFor(run: Run): RunEvent[] {
       eventHash,
       createdAt: new Date(startMs + offsetMs).toISOString(),
       payloadBytes: bytes,
-      payload: samplePayload(type, run, seq),
+      payload: samplePayload(type, node, run, seq),
     })
   }
 
   push('run.started', `trigger:${run.trigger}`, null, 0, 214)
   push('step.started', 'runtime', 'fetch_application', 120, 96)
   push('step.completed', 'runtime', 'fetch_application', 940, 8_412)
+  /* The agent, turn by turn: it thinks, reaches for one of the nodes it points
+     at, is told what came back, and thinks again. The tool's events name the
+     tool rather than the agent, because a tool call is an ordinary step run by
+     the same code — which is what the turns view puts back together. */
   push('step.started', 'runtime', 'screen', 1_100, 4_209)
-  push('llm.called', 'provider:anthropic', 'screen', 4_380, 2_884)
-  push('agent.decision', 'node:screen', 'screen', 4_420, 1_002)
-  push('step.completed', 'runtime', 'screen', 4_460, 3_010)
+  push('llm.called', 'provider:anthropic', 'screen', 2_200, 2_884)
+  push('agent.decision', 'node:screen', 'screen', 2_240, 1_002)
+  push('step.started', 'runtime', 'clause_lookup', 2_300, 412)
+  push('step.completed', 'runtime', 'clause_lookup', 2_980, 3_140)
+  push('llm.called', 'provider:anthropic', 'screen', 3_900, 2_301)
+  push('agent.decision', 'node:screen', 'screen', 3_940, 1_014)
+  push('step.started', 'runtime', 'score_candidate', 4_000, 388)
+  push('step.completed', 'runtime', 'score_candidate', 4_120, 296)
+  push('llm.called', 'provider:anthropic', 'screen', 4_800, 1_902)
+  push('agent.decision', 'node:screen', 'screen', 4_840, 986)
+  push('step.completed', 'runtime', 'screen', 4_900, 6_120)
 
   push('step.started', 'runtime', 'approve', 4_560, 320)
 
@@ -543,7 +555,68 @@ export function eventsFor(run: Run): RunEvent[] {
   return out
 }
 
-function samplePayload(type: RunEvent['type'], run: Run, seq: number): Record<string, unknown> {
+/* One entry per turn the agent took. The rationale is what the model said on
+   its way to deciding; the whole of it lives in the step's transcript, which is
+   what the turns view prefers when it has it. */
+const AGENT_TURNS: Array<Record<string, unknown>> = [
+  {
+    iteration: 1,
+    tool: 'clause_lookup',
+    rationale:
+      'The role brief mentions a regulated-sector clause I should read before scoring anything.',
+    tokens_spent: 1_204,
+  },
+  {
+    iteration: 2,
+    tool: 'score_candidate',
+    rationale:
+      'Clause 4.2 requires three years of regulated-sector delivery. The CV evidences eleven months, so this scores low rather than failing outright.',
+    tokens_spent: 2_611,
+  },
+  {
+    iteration: 3,
+    tool: null,
+    rationale: 'That is enough to answer.',
+    tokens_spent: 3_402,
+  },
+]
+
+/** Which turn a decision at this seq belongs to — decisions come in order. */
+function turnAt(seq: number): number {
+  return AGENT_DECISION_SEQS.indexOf(seq)
+}
+
+/* The offsets of the three `agent.decision` pushes within a run's chain, which
+   is the only thing tying a payload back to its turn in fixture data. */
+const AGENT_DECISION_SEQS = [144, 148, 152]
+
+function samplePayload(
+  type: RunEvent['type'],
+  node: string | null,
+  run: Run,
+  seq: number,
+): Record<string, unknown> {
+  /* The agent's own step, which carries the whole transcript and the answer —
+     the two things a turns view prefers over the truncated copy in each
+     decision event. */
+  if (node === 'screen' && type === 'step.completed') {
+    return {
+      type: 'model.agent',
+      output: {
+        answer:
+          'Score 41 of 100. Clause 4.2 asks for three years of regulated-sector delivery; this candidate evidences eleven months, so the gap is experience rather than fit.',
+        iterations: AGENT_TURNS.length,
+        tokens: 3_402,
+        transcript: AGENT_TURNS.map((turn) => ({
+          iteration: turn.iteration,
+          text: turn.rationale,
+          tool: turn.tool,
+        })),
+      },
+      branch: 'default',
+    }
+  }
+
   switch (type) {
     case 'run.started':
       return {
@@ -577,13 +650,7 @@ function samplePayload(type: RunEvent['type'], run: Run, seq: number): Record<st
         latency_ms: 3280,
       }
     case 'agent.decision':
-      return {
-        iteration: 2,
-        tool: 'score_candidate',
-        args_hash: fakeHash(`${run.id}:args`),
-        rationale:
-          'Role brief requires 3 years of regulated-sector delivery; CV evidences 11 months.',
-      }
+      return AGENT_TURNS[turnAt(seq)] ?? AGENT_TURNS[0]
     case 'approval.granted':
       return {
         step: 'approve',
@@ -1144,8 +1211,33 @@ export const STARTER_DEFINITION: WorkflowDefinition = {
       config: {
         model: 'claude-sonnet-4-5',
         max_iterations: 6,
-        budget_usd: 0.5,
-        tools: ['score_candidate', 'clause_lookup'],
+        budget_tokens: 100_000,
+      },
+    },
+    /* An agent's tools are the nodes it points at — drawn on the canvas,
+       versioned in the definition, and impossible to widen at runtime. They
+       used to be a list in the agent's own config, which is a second place to
+       keep in step with the graph and a capability nobody would see in a
+       diff. */
+    {
+      id: 'clause_lookup',
+      kind: 'connection.http',
+      x: 520,
+      y: 300,
+      config: {
+        method: 'GET',
+        url: 'https://api.example/clauses?q={{query}}',
+        description: 'Look a contract clause up by text',
+      },
+    },
+    {
+      id: 'score_candidate',
+      kind: 'validate.assert',
+      x: 520,
+      y: 396,
+      config: {
+        path: 'score',
+        description: 'Score a candidate against the role brief',
       },
     },
     {
@@ -1184,6 +1276,8 @@ export const STARTER_DEFINITION: WorkflowDefinition = {
     { id: 'e1', source: 'inbound', target: 'fetch_application' },
     { id: 'e2', source: 'fetch_application', target: 'screen' },
     { id: 'e3', source: 'screen', target: 'gate' },
+    { id: 'e7', source: 'screen', target: 'clause_lookup' },
+    { id: 'e8', source: 'screen', target: 'score_candidate' },
     { id: 'e4', source: 'gate', target: 'approve', label: 'true' },
     { id: 'e5', source: 'gate', target: 'advance', label: 'false' },
     { id: 'e6', source: 'approve', target: 'notify_recruiter' },

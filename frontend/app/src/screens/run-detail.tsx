@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Code } from '#/components/code'
 import { RunTrace } from '#/components/run-trace'
 import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
+import { type AgentRun, agentTurns } from '#/lib/agent'
 import {
   getDefinition,
   getPayload,
@@ -440,44 +441,52 @@ function Timeline({
               )}
             </div>
 
-            <ul>
-              {group.events.map((event) => {
-                const bad = Boolean(event.recomputedHash) || event.type.endsWith('.failed')
-                const active = selected?.seq === event.seq
-                return (
-                  <li key={event.seq}>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(event)}
-                      aria-current={active ? 'true' : undefined}
-                      className={cn(
-                        'w-full text-left border-b border-rule py-2 pr-3 transition-colors',
-                        active ? 'bg-copper/6' : 'hover:bg-rule/40',
-                        bad && 'bg-vermillion/8',
-                      )}
-                    >
-                      <span className="flex items-baseline gap-3 flex-wrap">
-                        <span className={cn('app-data', bad ? 'text-vermillion' : 'text-copper')}>
-                          {event.seq}
+            {/* An agent's turns rather than its raw events: what it thought,
+                what it reached for, and what came back — which is the question
+                somebody opens an agent step to ask. The events are still in
+                the Raw tab, unfolded. */}
+            {group.agent ? (
+              <AgentTurns agent={group.agent} selected={selected} onSelect={onSelect} />
+            ) : (
+              <ul>
+                {group.events.map((event) => {
+                  const bad = Boolean(event.recomputedHash) || event.type.endsWith('.failed')
+                  const active = selected?.seq === event.seq
+                  return (
+                    <li key={event.seq}>
+                      <button
+                        type="button"
+                        onClick={() => onSelect(event)}
+                        aria-current={active ? 'true' : undefined}
+                        className={cn(
+                          'w-full text-left border-b border-rule py-2 pr-3 transition-colors',
+                          active ? 'bg-copper/6' : 'hover:bg-rule/40',
+                          bad && 'bg-vermillion/8',
+                        )}
+                      >
+                        <span className="flex items-baseline gap-3 flex-wrap">
+                          <span className={cn('app-data', bad ? 'text-vermillion' : 'text-copper')}>
+                            {event.seq}
+                          </span>
+                          <span className={cn('app-data', bad ? 'text-vermillion' : 'text-bone')}>
+                            {event.type}
+                          </span>
+                          <span className="app-micro text-bone-faint">{event.actor}</span>
+                          <span className="app-micro text-bone-faint ml-auto">
+                            {bytes(event.payloadBytes, locale)}
+                          </span>
                         </span>
-                        <span className={cn('app-data', bad ? 'text-vermillion' : 'text-bone')}>
-                          {event.type}
-                        </span>
-                        <span className="app-micro text-bone-faint">{event.actor}</span>
-                        <span className="app-micro text-bone-faint ml-auto">
-                          {bytes(event.payloadBytes, locale)}
-                        </span>
-                      </span>
-                      {event.recomputedHash && (
-                        <span className="app-micro text-vermillion block mt-2">
-                          {m.run_tampered_note()}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+                        {event.recomputedHash && (
+                          <span className="app-micro text-vermillion block mt-2">
+                            {m.run_tampered_note()}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </li>
         )
       })}
@@ -485,9 +494,150 @@ function Timeline({
   )
 }
 
+/* ---------------------------------------------------------- agent turns */
+
+/**
+ * One agent step, turn by turn.
+ *
+ * Five iterations have to be readable at a glance, so a turn is one line of
+ * what the model said and one line of what it did. The exact arguments and the
+ * exact result are a click away rather than on the page: they are payloads,
+ * they can be megabytes, and the panel that shows them already knows how to
+ * fetch one that spilled to the store.
+ */
+function AgentTurns({
+  agent,
+  selected,
+  onSelect,
+}: {
+  agent: AgentRun
+  selected: RunEvent | null
+  onSelect: (e: RunEvent) => void
+}) {
+  return (
+    <ol>
+      {agent.turns.map((turn) => {
+        const active = turn.decision.seq === selected?.seq
+        return (
+          <li key={turn.decision.seq} className="border-b border-rule py-3">
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => onSelect(turn.decision)}
+                className={cn('app-data shrink-0', active ? 'text-copper' : 'text-bone-faint')}
+                aria-current={active ? 'true' : undefined}
+              >
+                {turn.iteration}
+              </button>
+              <p className="text-bone-dim min-w-0 flex-1">
+                {turn.text || <span className="text-bone-faint">{m.agent_said_nothing()}</span>}
+                {turn.truncated && (
+                  <span className="app-micro text-bone-faint"> {m.agent_truncated()}</span>
+                )}
+              </p>
+              {turn.tokensSpent !== null && (
+                <span className="app-micro text-bone-faint shrink-0">{turn.tokensSpent} tok</span>
+              )}
+            </div>
+
+            {turn.tool ? (
+              <div className="flex items-baseline gap-3 flex-wrap mt-2 pl-6">
+                <span className={cn('app-data', turn.toolFailed ? 'text-vermillion' : 'text-bone')}>
+                  → {turn.tool}
+                </span>
+                {turn.toolInput && (
+                  <PayloadLink
+                    event={turn.toolInput}
+                    label={m.trace_input()}
+                    selected={selected}
+                    onSelect={onSelect}
+                  />
+                )}
+                {turn.toolOutput && (
+                  <PayloadLink
+                    event={turn.toolOutput}
+                    label={turn.toolFailed ? m.trace_failed() : m.trace_output()}
+                    selected={selected}
+                    onSelect={onSelect}
+                  />
+                )}
+              </div>
+            ) : (
+              <p className="app-micro text-bone-faint mt-2 pl-6">{m.agent_answered()}</p>
+            )}
+          </li>
+        )
+      })}
+
+      {agent.answer !== null && (
+        <li className="py-3">
+          <p className="app-label text-bone-faint mb-1.5">{m.agent_answer()}</p>
+          <p className="text-bone">{agent.answer}</p>
+        </li>
+      )}
+      {agent.error !== null && (
+        <li className="py-3">
+          <p className="app-data text-vermillion">{agent.error}</p>
+        </li>
+      )}
+    </ol>
+  )
+}
+
+/** A payload one click away, shown in the panel that knows how to fetch it. */
+function PayloadLink({
+  event,
+  label,
+  selected,
+  onSelect,
+}: {
+  event: RunEvent
+  label: string
+  selected: RunEvent | null
+  onSelect: (e: RunEvent) => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(event)}
+      aria-current={selected?.seq === event.seq ? 'true' : undefined}
+      className={cn(
+        'app-micro transition-colors',
+        selected?.seq === event.seq ? 'text-copper' : 'text-bone-faint hover:text-copper',
+      )}
+    >
+      {label}
+    </button>
+  )
+}
+
+/** The chain range each agent step covers, tool calls included. */
+function agentSpans(events: RunEvent[]): Array<{ node: string; from: number; to: number }> {
+  const agents = new Set(
+    events.filter((e) => e.type === 'agent.decision' && e.node).map((e) => e.node as string),
+  )
+
+  return [...agents].map((node) => {
+    const own = events.filter((e) => e.node === node)
+    const started = own.find((e) => e.type === 'step.started')
+    const ended = [...own]
+      .reverse()
+      .find((e) => e.type === 'step.completed' || e.type === 'step.failed')
+    return {
+      node,
+      from: started?.seq ?? own[0].seq,
+      /* Still going: everything after it so far is this agent's, because a
+         tool call is the only thing that could be there. */
+      to: ended?.seq ?? Number.POSITIVE_INFINITY,
+    }
+  })
+}
+
 type StepGroup = {
   node: string | null
   events: RunEvent[]
+  /** The turns, when this step is an agent. */
+  agent: AgentRun | null
   durationMs: number | null
   /** Summed across this step's `llm.called` events, or null if it made none. */
   tokens: number | null
@@ -495,17 +645,29 @@ type StepGroup = {
   failed: boolean
 }
 
-/** Consecutive events of the same node, in chain order. */
+/**
+ * Consecutive events of the same step, in chain order.
+ *
+ * An agent's tools are nodes of the same workflow, run by the same code, so
+ * their events land between the agent's own — and grouping strictly by node
+ * would scatter one agent across a dozen alternating headings. Everything
+ * inside an agent's span belongs to the agent; the turns view puts each tool
+ * call back beside the decision that asked for it.
+ */
 function groupByStep(events: RunEvent[]): StepGroup[] {
   const groups: StepGroup[] = []
+  const spans = agentSpans(events)
 
   for (const event of events) {
+    const span = spans.find((s) => event.seq >= s.from && event.seq <= s.to)
+    const owner = span ? span.node : (event.node ?? null)
     const last = groups[groups.length - 1]
-    if (last && last.node === (event.node ?? null)) last.events.push(event)
+    if (last && last.node === owner) last.events.push(event)
     else
       groups.push({
-        node: event.node ?? null,
+        node: owner,
         events: [event],
+        agent: null,
         durationMs: null,
         tokens: null,
         completed: false,
@@ -514,6 +676,7 @@ function groupByStep(events: RunEvent[]): StepGroup[] {
   }
 
   for (const group of groups) {
+    group.agent = group.node ? agentTurns(events, group.node) : null
     const first = group.events[0]
     const last = group.events[group.events.length - 1]
     group.completed = group.events.some((e) => e.type === 'step.completed')

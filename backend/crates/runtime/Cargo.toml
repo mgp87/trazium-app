@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 trazium-core = { path = "../core" }
+rquickjs.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 serde.workspace = true

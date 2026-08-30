@@ -25,6 +25,11 @@ anyhow = "1"
 thiserror = "2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rusty-s3 = "0.10"
+# The JavaScript sandbox (F-023). QuickJS rather than V8: it is small enough to
+# embed, it starts in microseconds — a workflow step cannot afford a runtime
+# that takes 30ms to exist — and it has no I/O at all unless somebody hands it
+# some, which is the property that matters most here.
+rquickjs = { version = "0.12", features = ["bindgen"] }
 url = "2"
 serde_norway = "0.9"
 schemars = "1"

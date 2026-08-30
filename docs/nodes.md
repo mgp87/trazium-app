@@ -13,7 +13,8 @@ the engine's own dispatch, so it cannot flatter itself.
 
 <!-- executable:begin — checked by crates/api/tests/docs.rs -->
 ```
-trigger.*  logic.branch  logic.merge  validate.assert
+trigger.*  logic.branch  logic.merge  logic.filter  logic.loop
+validate.assert  code.custom
 model.llm  model.agent   approval
 connection.http  connection.slack  connection.email
 ```
@@ -46,10 +47,10 @@ tick, the input a person typed.
 
 | Type | Runs | What it does |
 |---|:--:|---|
-| `logic.branch` | ✅ | Reads one value and leaves by the edge labelled with it. An unlabelled edge is the default, which is what makes a branch total. |
+| `logic.branch` | ✅ | Leaves by the edge labelled with a value — read from a field, or computed by an expression. An unlabelled edge is the default, which is what makes a branch total. |
 | `logic.merge` | ✅ | A join in the drawing, a pass-through in the execution. |
-| `logic.filter` | ⬜ | Continue only when a condition holds. |
-| `logic.loop` | ⬜ | Repeat over a list. |
+| `logic.filter` | ✅ | Branches `kept` or `dropped` on an expression. Not a failure: a webhook that did not match is not an error. |
+| `logic.loop` | ✅ | Maps a script over a list, capped. |
 | `logic.wait` | ⬜ | Pause for a duration. |
 
 ```yaml
@@ -61,6 +62,52 @@ edges:
   - { from: gate, to: approve, when: reject }
   - { from: gate, to: advance }               # the default
 ```
+
+A branch can also decide by expression, when the answer is computed rather
+than read. The value it produced goes in the log, so "why did it go that way"
+is answerable without re-running anything:
+
+```yaml
+- id: gate
+  type: logic.branch
+  config:
+    expression: input.order.total > 1000 ? "review" : "auto"
+```
+
+A filter is the same idea with two answers, and it is deliberately not a
+failure — a run that stopped because nothing matched is a run that did its job:
+
+```yaml
+- id: only_eu
+  type: logic.filter
+  config:
+    expression: input.order.currency === "EUR"
+
+edges:
+  - { from: only_eu, to: process, when: kept }
+  - { from: only_eu, to: archive, when: dropped }
+```
+
+A loop maps a script over a list. Each item gets `item`, `index` and the whole
+`input`, and each runs in its own sandbox — an item that spins burns its own
+budget rather than the loop's, and cannot leave anything behind for the next:
+
+```yaml
+- id: normalise
+  type: logic.loop
+  config:
+    over: order.lines
+    max_iterations: 1000        # the default; exceeding it fails the step
+    expression: '{ sku: item.sku, total: item.qty * item.price }'
+```
+
+The cap is the point. A list that arrived from a webhook is a list somebody
+else decided the length of. Exceeding it fails the step naming both numbers
+rather than quietly doing the first hundred.
+
+**This is not a sub-graph repeated.** Running the nodes downstream once per
+item is a different feature, and calling this one by that name would promise
+it.
 
 ## Validation
 
@@ -217,7 +264,44 @@ the error handling already filled in.
 
 | Type | Runs | What it does |
 |---|:--:|---|
-| `code.custom` | ⬜ | A sandboxed JavaScript step (F-023). |
+| `code.custom` | ✅ | JavaScript, sandboxed. |
+
+```yaml
+- id: shape
+  type: code.custom
+  config:
+    code: |
+      const names = input.people.map(p => p.name).sort();
+      return { count: names.length, first: names[0] };
+```
+
+`code` is a body and `expression` is a value — the difference is which key you
+used, not something the engine works out. (It used to guess by looking for the
+word `return`, which turned `while (true) {}` into a syntax error where a
+person expected a timeout. A heuristic that converts one failure into a
+different failure is worse than a second key.)
+
+**What a script can reach.** Nothing. There is no `fetch`, no `require`, no
+file system, no network and no modules — not because a list forbids them but
+because they do not exist in the runtime. Allow-lists are for things that
+exist.
+
+**What a script may spend.**
+
+| | | |
+|---|---|---|
+| CPU | 2 seconds | `timeout_ms` per node, up to 10s |
+| Memory | 128 MB | |
+| Wall clock | 30 seconds | the outer backstop |
+
+A script that exceeds its CPU fails the step saying so, and takes nothing else
+with it: a fresh runtime per evaluation means there is nothing shared to
+corrupt, and the worker that carried it picks up the next run normally. That
+is tested with two runs at once — one spinning, one working — and the second
+has to finish while the first is still burning.
+
+For scale: a thousand-item `reduce` costs about a thousandth of the CPU budget.
+The limit is for loops that do not end, not for work.
 
 ---
 

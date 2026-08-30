@@ -619,6 +619,44 @@ async fn run_node(
         is drawn there. */
         "model.agent" => run_agent(pool, store, run, def, node, input).await,
 
+        /* JavaScript, which is the one place a customer's text becomes
+        instructions. It runs with nothing to reach for and a clock the engine
+        holds — see `sandbox`. */
+        "code.custom" => script(node, input, "return input").await,
+
+        /* A branch whose answer is computed rather than read. The value it
+        produced is the edge label, and it goes in the log — "why did it go
+        that way" is answerable without re-running anything. */
+        "logic.branch" => {
+            let decided = script(node, input, "return true").await?;
+            Ok(Step {
+                output: input.clone(),
+                branch: Some(scalar(&decided.output)),
+                metrics: Some(json!({ "decided": decided.output })),
+            })
+        }
+
+        /* A filter is a script that answers yes or no. It stops the run
+        rather than failing it: a webhook that did not match is not an error,
+        and a workflow that logged one as a failure would teach somebody to
+        ignore its failures. */
+        "logic.filter" => match script(node, input, "return true").await {
+            Ok(step) => {
+                let kept = !matches!(step.output, Value::Bool(false) | Value::Null);
+                Ok(Step {
+                    output: input.clone(),
+                    branch: Some(if kept { "kept" } else { "dropped" }.into()),
+                    metrics: None,
+                })
+            }
+            Err(why) => Err(why),
+        },
+
+        /* A loop maps a script over a list, capped. It is not a sub-graph
+        repeated — that is a different feature, and calling this one by that
+        name would promise it. */
+        "logic.loop" => run_loop(node, input).await,
+
         /* The nodes that touch the world. Everything above this line could be
         replayed on a laptop with no network; these post the invoice, and the
         difference is why they carry their own retry rules. */
@@ -699,6 +737,13 @@ fn run_pure(node: &trazium_core::def::Node, input: &Value) -> Option<Result<Step
 
             other => Err(format!("`{other}` is not a pure node")),
         }
+    }
+
+    /* A branch that decides by expression runs a script, so it is not pure and
+    is handled with the rest. The field form is, and stays here — it is the
+    common one and needs no sandbox to answer. */
+    if node.kind == "logic.branch" && node.config.contains_key("expression") {
+        return None;
     }
 
     match node.kind.as_str() {
@@ -1055,6 +1100,132 @@ pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize
         resumed += 1;
     }
     Ok(resumed)
+}
+
+/// Run a node's script over its input.
+///
+/// Two keys, and the difference is which one the definition used rather than
+/// anything this function guesses:
+///
+///   expression: input.total * 1.21        # a value
+///   code: |                                # a body
+///     const rate = input.vat ?? 0.21;
+///     return input.total * (1 + rate);
+///
+/// It guessed once — "does it contain `return`?" — and `while (true) {}`
+/// became `return (while (true) {})`, which is a syntax error where a customer
+/// expected a timeout. A heuristic that turns one failure into a different
+/// failure is worse than a second config key.
+async fn script(
+    node: &trazium_core::def::Node,
+    input: &Value,
+    default: &str,
+) -> Result<Step, String> {
+    let wrapped = match (
+        node.config.get("code").and_then(|v| v.as_str()),
+        node.config.get("expression").and_then(|v| v.as_str()),
+    ) {
+        (Some(body), _) => body.to_string(),
+        (None, Some(expression)) => format!("return ({expression})"),
+        (None, None) => default.to_string(),
+    };
+
+    let limits = crate::sandbox::Limits {
+        cpu: node
+            .config
+            .get("timeout_ms")
+            .and_then(|v| v.as_u64())
+            .map(|ms| std::time::Duration::from_millis(ms.clamp(50, 10_000)))
+            .unwrap_or_else(|| crate::sandbox::Limits::default().cpu),
+        ..crate::sandbox::Limits::default()
+    };
+
+    let started = std::time::Instant::now();
+    let output = crate::sandbox::evaluate(&wrapped, input, limits)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(Step {
+        output,
+        branch: None,
+        metrics: Some(json!({ "latency_ms": started.elapsed().as_millis() as u64 })),
+    })
+}
+
+/// `logic.loop` — a script over each item of a list.
+///
+/// The cap is the point. A list that arrives from a webhook is a list somebody
+/// else decided the length of, and a loop over ten thousand items is ten
+/// thousand chances to spend a customer's afternoon. Exceeding it fails the
+/// step saying both numbers, rather than quietly doing the first hundred.
+async fn run_loop(node: &trazium_core::def::Node, input: &Value) -> Result<Step, String> {
+    let path = node
+        .config
+        .get("over")
+        .and_then(|v| v.as_str())
+        .ok_or("a loop needs `over: <field>` naming the list")?;
+
+    let found = at(input, path);
+    let items: &Vec<Value> = match &found {
+        Value::Array(items) => items,
+        other => {
+            return Err(format!(
+                "`{path}` is {}, and a loop needs a list",
+                type_of(other)
+            ));
+        }
+    };
+
+    let max = node
+        .config
+        .get("max_iterations")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1_000) as usize;
+    if items.len() > max {
+        return Err(format!(
+            "`{path}` has {} items and this loop allows {max}",
+            items.len()
+        ));
+    }
+
+    /* One runtime per item rather than one for the list: an item that spins
+    burns its own two seconds and not the whole loop's, and an item cannot
+    leave anything behind for the next one. It costs microseconds — QuickJS
+    starts far faster than the step that produced the list. */
+    let started = std::time::Instant::now();
+    let mut out = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let scoped = json!({ "item": item, "index": index, "input": input });
+        let step = script(node, &scoped, "return input.item")
+            .await
+            .map_err(|why| format!("item {index}: {why}"))?;
+        out.push(step.output);
+    }
+
+    Ok(Step {
+        output: json!({ "input": input, "items": out }),
+        branch: None,
+        metrics: Some(json!({
+            "iterations": out_len(&out),
+            "latency_ms": started.elapsed().as_millis() as u64,
+        })),
+    })
+}
+
+fn out_len(items: &[Value]) -> usize {
+    items.len()
+}
+
+/// What something is, for a sentence a person reads.
+fn type_of(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "missing",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
 }
 
 /// What a step's own call is recorded as.

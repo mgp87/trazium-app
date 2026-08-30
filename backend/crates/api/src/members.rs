@@ -391,3 +391,68 @@ mod tests {
         assert!(may_change(Some("admin"), "owner", "owner", 0).is_ok());
     }
 }
+
+/* ------------------------------------------------------- the organisation */
+
+#[derive(Debug, Deserialize)]
+pub struct OrgPatch {
+    /// What the team calls itself. The slug does not follow it: a slug is in
+    /// URLs people have bookmarked and in the tokens they have issued, and a
+    /// rename is not a reason to break either.
+    pub name: String,
+}
+
+/// `PATCH /v1/org` — rename the organisation.
+///
+/// The first name an organisation has is its WorkOS id, because that is the
+/// only thing known about it before anybody says otherwise (0011). This is how
+/// somebody says otherwise, and it is recorded like any other governed change.
+pub async fn rename(
+    State(pool): State<PgPool>,
+    State(store): State<Arc<PayloadStore>>,
+    auth: Principal,
+    Json(input): Json<OrgPatch>,
+) -> ApiResult<Json<serde_json::Value>> {
+    auth.require(Scope::Admin)?;
+    let name = input.name.trim();
+    if name.is_empty() || name.chars().count() > 120 {
+        return Err(ApiError::BadRequest(
+            "a name is between 1 and 120 characters".into(),
+        ));
+    }
+
+    let org_id = auth.org_id();
+    let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
+    let previous: String = sqlx::query_scalar("SELECT name FROM orgs WHERE id = $1")
+        .bind(org_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+
+    if previous == name {
+        return Ok(Json(serde_json::json!({ "name": previous })));
+    }
+
+    sqlx::query("UPDATE orgs SET name = $2 WHERE id = $1")
+        .bind(org_id)
+        .bind(name)
+        .execute(&mut *tx)
+        .await?;
+
+    append(
+        &mut tx,
+        &store,
+        org_id,
+        NewEvent {
+            run_id: control_run(org_id),
+            event_type: "org.renamed".into(),
+            actor: auth.actor(),
+            node: None,
+            payload: serde_json::json!({ "from": previous, "to": name }),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(serde_json::json!({ "name": name })))
+}

@@ -1,13 +1,16 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { PageHeader, Select, Table, Td, Th } from '#/components/ui'
+import { useState } from 'react'
+import { Btn, Field, Input, PageHeader, Select, Table, Td, Th } from '#/components/ui'
 import {
+  getOrg,
   getPermissions,
   listMembers,
   listProjects,
+  renameOrg,
   setCapabilityRoles,
   setMemberRole,
 } from '#/lib/api/client'
-import type { Capability, Role } from '#/lib/api/types'
+import type { Capability, Org, Role } from '#/lib/api/types'
 import { relative } from '#/lib/format'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -38,6 +41,7 @@ const CAP_LABEL: Record<Capability, () => string> = {
 
 export const Route = createFileRoute('/admin')({
   loader: async () => ({
+    org: await getOrg(),
     members: await listMembers(),
     projects: await listProjects(),
     permissions: await getPermissions(),
@@ -46,7 +50,7 @@ export const Route = createFileRoute('/admin')({
 })
 
 function Admin() {
-  const { members, projects, permissions } = Route.useLoaderData()
+  const { org, members, projects, permissions } = Route.useLoaderData()
   const router = useRouter()
   const locale = getLocale()
 
@@ -56,6 +60,14 @@ function Admin() {
   return (
     <>
       <PageHeader title={m.nav_setup()} subtitle={m.admin_subtitle()} />
+
+      {/* -------------------------------------------------- organisation */}
+      <section className="mb-12">
+        <h2 className="app-label text-bone-faint pb-3 border-b border-copper-deep mb-4">
+          {m.admin_organisation()}
+        </h2>
+        <OrgName org={org} onRenamed={() => router.invalidate()} />
+      </section>
 
       {/* -------------------------------------------------------- people */}
       <section className="mb-12">
@@ -195,5 +207,62 @@ function Admin() {
         </Table>
       </section>
     </>
+  )
+}
+
+/* The organisation's name, and nothing else about it.
+
+   An organisation's first name is the WorkOS id it was created under, because
+   that is all anybody knew about it at the time. This is where somebody says
+   what it is actually called — and the slug deliberately stays put, because it
+   is in bookmarked URLs and in issued tokens. */
+function OrgName({ org, onRenamed }: { org: Org; onRenamed: () => void }) {
+  const [name, setName] = useState(org.name)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await renameOrg(name.trim())
+      onRenamed()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-wrap items-end gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <div className="min-w-0 basis-72">
+        <Field label={m.admin_org_name()} error={error ?? undefined}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+        </Field>
+      </div>
+      <div className="min-w-0">
+        <p className="app-label text-bone-faint">{m.admin_org_slug()}</p>
+        <p className="app-data text-bone-dim mt-2">{org.slug}</p>
+      </div>
+      <div className="min-w-0">
+        <p className="app-label text-bone-faint">{m.admin_org_plan()}</p>
+        <p className="app-data text-bone-dim mt-2">{org.plan}</p>
+      </div>
+      <Btn
+        type="submit"
+        size="sm"
+        variant="primary"
+        disabled={busy || !name.trim() || name.trim() === org.name}
+      >
+        {m.common_save()}
+      </Btn>
+    </form>
   )
 }

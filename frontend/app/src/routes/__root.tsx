@@ -11,7 +11,7 @@ import {
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { AppShell } from '#/components/app-shell'
 import { Empty } from '#/components/ui'
-import { getMe, listAlertEvents, listProjects } from '#/lib/api/client'
+import { getMe, listAlertEvents, listApprovals, listProjects } from '#/lib/api/client'
 import { getProfile } from '#/lib/api/session'
 import { isPublic } from '#/lib/guard'
 import { m } from '#/paraglide/messages'
@@ -74,6 +74,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
          point of a notification list is deciding whether to stop what you are
          doing. */
       alerts: await listAlertEvents(),
+      /* A decision somebody owes is the one thing in this product that waits
+         on a person — so the sidebar says how many, rather than making them
+         open the page to find out there are none. */
+      approvals: (await listApprovals()).length,
       projects: await listProjects(),
     }
   },
@@ -150,6 +154,7 @@ function RootLayout() {
       org={data.org}
       sessionOrgId={data.sessionOrgId}
       alerts={data.alerts}
+      approvals={data.approvals}
       viewer={data.viewer}
       projects={data.projects}
     >

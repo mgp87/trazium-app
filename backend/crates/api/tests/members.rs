@@ -206,7 +206,54 @@ async fn an_organisation_always_has_an_owner() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    // ------------------------------------------------- 6. it is all recorded
+    // --------------------------------------------- 6. naming the organisation
+    /* An organisation's first name is the WorkOS id it was created under,
+    because that is all anybody knew at the time. This is where somebody says
+    what it is actually called. */
+    let (status, body) = call(
+        &app,
+        "PATCH",
+        "/v1/org",
+        &key,
+        Some(&json!({ "name": "Acme Logistics" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["name"], "Acme Logistics");
+
+    let (_, me) = call(&app, "GET", "/v1/me", &key, None).await;
+    assert_eq!(me["org"]["name"], "Acme Logistics");
+    assert_eq!(
+        me["org"]["slug"], "members",
+        "the slug stays: it is in bookmarked URLs and in issued tokens, and a \
+         rename is not a reason to break either"
+    );
+
+    let (status, body) = call(
+        &app,
+        "PATCH",
+        "/v1/org",
+        &key,
+        Some(&json!({ "name": "  " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        "/v1/org",
+        &reader,
+        Some(&json!({ "name": "Whoever" })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "reading is not administering"
+    );
+
+    // ------------------------------------------------- 7. it is all recorded
     let control = api::refs::control_run(org).to_string();
     let (_, events) = call(
         &app,
@@ -231,6 +278,11 @@ async fn an_organisation_always_has_an_owner() {
         "one per change, and nothing for the refusals: {types:?}"
     );
     assert_eq!(types.iter().filter(|t| **t == "member.removed").count(), 1);
+    assert_eq!(
+        types.iter().filter(|t| **t == "org.renamed").count(),
+        1,
+        "and the rename with them — one refused, one no-op, one change"
+    );
 
     let changed = events["events"]
         .as_array()

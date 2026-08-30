@@ -48,6 +48,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/ready", get(ready))
         // Authenticated.
         .route("/v1/me", get(tokens::me))
+        .route("/v1/org", patch(members::rename))
         .route("/v1/members", get(members::list))
         .route(
             "/v1/members/{id}",

@@ -148,6 +148,22 @@ export async function getViewer(): Promise<Viewer> {
   return (await getMe()).viewer
 }
 
+/** The organisation alone. A session is in exactly one at a time. */
+export async function getOrg(): Promise<Org> {
+  return (await getMe()).org
+}
+
+/**
+ * PATCH /v1/org — rename the organisation.
+ *
+ * The slug does not follow the name: it is in URLs people have bookmarked and
+ * in the tokens they have issued, and a rename is not a reason to break
+ * either.
+ */
+export async function renameOrg(name: string): Promise<{ name: string }> {
+  return (await api.patch('/v1/org', { name })) as { name: string }
+}
+
 /** GET /v1/members — everybody in this organisation. */
 export const listMembers = (): Promise<Member[]> =>
   checked('GET /v1/members', z.array(memberSchema), api.get('/v1/members'))
@@ -336,9 +352,16 @@ export async function verifyRun(id: string): Promise<VerifyResult> {
   )
 }
 
-/** GET /v1/approvals — what is waiting on a person, oldest first. */
+/**
+ * GET /v1/approvals — what is waiting on a person, oldest first.
+ *
+ * Only what the API answers. The demonstration rows that used to be blended in
+ * went when the endpoint became real: a count in the sidebar that includes
+ * three approvals nobody can decide is a number that teaches people to ignore
+ * the badge.
+ */
 export async function listApprovals(scope?: Scope): Promise<Approval[]> {
-  const waiting = (await api.get('/v1/approvals').catch(() => [])) as Array<Record<string, unknown>>
+  const waiting = (await api.get('/v1/approvals')) as Array<Record<string, unknown>>
   /* The API answers with the run and the seq that identify a decision; the
      screen has always spoken of a workflow and a node. Mapped here, which is
      what a seam is for. */
@@ -355,8 +378,7 @@ export async function listApprovals(scope?: Scope): Promise<Approval[]> {
     summary: a.summary as string,
   })) as Approval[]
 
-  const fixtures = fx.APPROVALS.filter((a) => inScopeOf(scope)(a.workflow))
-  return [...live.filter((a) => inScopeOf(scope)(a.workflow)), ...fixtures]
+  return live.filter((a) => inScopeOf(scope)(a.workflow))
 }
 
 /** POST /v1/approvals/:run/:seq — the decision, and the run resumes.

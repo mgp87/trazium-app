@@ -45,6 +45,8 @@ function Mark({ className }: { className?: string }) {
 
 type NavItem = {
   to: string
+  /** A number worth interrupting somebody for. Nothing renders when zero. */
+  badge?: number
   /** Path params for `to`, and the resolved pathname for active-matching. */
   params?: Record<string, string>
   href: string
@@ -90,7 +92,7 @@ const GOVERN_ITEMS: NavItem[] = [
    project's name and links into /projects/$slug/…; what remains below is only
    what a project cannot own. The URL is the scope; the menu says where you
    stand. */
-function navSections(project: Project | null): NavSection[] {
+function navSections(project: Project | null, approvals: number): NavSection[] {
   /* `/projects` is exact-match: inside /projects/hiring/… the org "Projects"
      item must not light up — the project section already carries the state. */
   const projectsItem = org('/projects', m.nav_projects, FolderKanban, true)
@@ -108,6 +110,11 @@ function navSections(project: Project | null): NavSection[] {
           exact: p.tail === '',
           label: p.label,
           icon: p.icon,
+          /* The count is the organisation's. Inside a project it still says
+             how many decisions are waiting on this person overall, because a
+             badge that went quiet when somebody narrowed their view would hide
+             the one thing that waits on them. */
+          badge: p.tail === '/approvals' ? approvals : undefined,
         })),
       },
       {
@@ -128,6 +135,7 @@ function navSections(project: Project | null): NavSection[] {
         exact: p.tail === '',
         label: p.label,
         icon: p.icon,
+        badge: p.tail === '/approvals' ? approvals : undefined,
       })),
     },
     {
@@ -172,6 +180,7 @@ export function AppShell({
   org,
   sessionOrgId,
   alerts,
+  approvals,
   viewer,
   projects,
 }: {
@@ -180,6 +189,8 @@ export function AppShell({
   /** The WorkOS organisation the session holds, for the switcher. */
   sessionOrgId: string | null
   alerts: AlertEvent[]
+  /** Decisions waiting on this person, for the sidebar. */
+  approvals: number
   viewer: Viewer
   projects: Project[]
 }) {
@@ -190,7 +201,7 @@ export function AppShell({
      project's menu, and nothing else has to be remembered anywhere. */
   const { projectSlug } = useParams({ strict: false }) as { projectSlug?: string }
   const project = projects.find((p) => p.slug === projectSlug) ?? null
-  const sections = navSections(project)
+  const sections = navSections(project, approvals)
 
   /* The mobile scroller is ~700px of destinations in a 336px strip, so the
      active item can sit off-screen and the operator cannot see where they
@@ -305,6 +316,13 @@ export function AppShell({
                         )}
                         <Icon className="size-4 shrink-0" strokeWidth={1.6} />
                         <span>{item.label()}</span>
+                        {/* Only when there is something to say. A badge that
+                            shows a zero is a badge people learn to skip. */}
+                        {item.badge ? (
+                          <span className="app-micro ml-auto shrink-0 border border-copper-deep text-copper px-1.5">
+                            {item.badge}
+                          </span>
+                        ) : null}
                       </Link>
                     </li>
                   )

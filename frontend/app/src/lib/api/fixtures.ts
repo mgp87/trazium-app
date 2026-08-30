@@ -142,6 +142,7 @@ export const MEMBERS: Member[] = PEOPLE.map((p, i) => ({
   role: p.role,
   lastActive: iso(int(rng(`active${i}`), 3, 400) * MIN),
   status: i === 5 ? 'invited' : 'active',
+  joinedAt: iso(int(rng(`joined${i}`), 30, 600) * DAY),
 }))
 
 export const TOKENS: ApiToken[] = [

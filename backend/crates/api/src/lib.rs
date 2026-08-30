@@ -17,6 +17,7 @@ pub mod definitions;
 pub mod error;
 pub mod events;
 pub mod hooks;
+pub mod members;
 pub mod payloads;
 pub mod refs;
 pub mod runs;
@@ -28,7 +29,7 @@ use axum::{
     Router,
     extract::State,
     http::StatusCode,
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use sqlx::PgPool;
 
@@ -47,6 +48,11 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/ready", get(ready))
         // Authenticated.
         .route("/v1/me", get(tokens::me))
+        .route("/v1/members", get(members::list))
+        .route(
+            "/v1/members/{id}",
+            patch(members::set_role).delete(members::remove),
+        )
         .route(
             "/v1/definitions",
             get(definitions::list).post(definitions::create),

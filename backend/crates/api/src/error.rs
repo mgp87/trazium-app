@@ -36,6 +36,11 @@ pub enum ApiError {
     #[error("this session is not scoped to an organisation")]
     NoOrganisation,
 
+    /// A role question rather than a scope one: some acts are an owner's
+    /// whether or not a token says `admin`.
+    #[error("only an owner can do this")]
+    NotOwner,
+
     #[error("{0}")]
     BadRequest(String),
 
@@ -68,6 +73,7 @@ impl ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", self.to_string()),
             Self::KeyPlane => (StatusCode::FORBIDDEN, "wrong_credential", self.to_string()),
             Self::NoOrganisation => (StatusCode::FORBIDDEN, "no_organisation", self.to_string()),
+            Self::NotOwner => (StatusCode::FORBIDDEN, "not_owner", self.to_string()),
             Self::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,

@@ -169,6 +169,19 @@ export const workflowRefSchema = z.object({
   behind: z.number().int().nonnegative().optional(),
 })
 
+export const memberSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  email: z.string(),
+  role: z.enum(['owner', 'admin', 'developer', 'auditor']),
+  status: z.enum(['active', 'invited']),
+  /* Null until they have signed in once: a member who was invited and has not
+     arrived has no last activity, which is different from having been idle
+     since the epoch. */
+  lastActive: isoSchema.nullable(),
+  joinedAt: isoSchema,
+})
+
 export const runSchema = z.object({
   id: z.string().min(1),
   workflow: z.string().min(1),

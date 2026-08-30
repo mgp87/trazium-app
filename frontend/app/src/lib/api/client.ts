@@ -15,6 +15,7 @@ import {
   apiTokenSchema,
   definitionSchema,
   environmentDefSchema,
+  memberSchema,
   parseResponse,
   runEventSchema,
   runSchema,
@@ -23,7 +24,7 @@ import {
 } from '../schema'
 import * as fx from './fixtures'
 import { api } from './http'
-import { getProfile } from './session'
+import { getProfile, inviteToOrganization, listInvitations, revokeInvitation } from './session'
 import type {
   AlertChannel,
   AlertEvent,
@@ -147,8 +148,9 @@ export async function getViewer(): Promise<Viewer> {
   return (await getMe()).viewer
 }
 
-/** GET /v1/org/members */
-export const listMembers = (): Promise<Member[]> => resolve(fx.MEMBERS)
+/** GET /v1/members — everybody in this organisation. */
+export const listMembers = (): Promise<Member[]> =>
+  checked('GET /v1/members', z.array(memberSchema), api.get('/v1/members'))
 
 /** GET /v1/tokens — real. Session plane: an API key cannot reach this. */
 export const listTokens = (): Promise<ApiToken[]> =>
@@ -766,30 +768,41 @@ export async function setCapabilityRoles(capability: Capability, roles: Role[]):
   fx.PERMISSIONS[capability] = roles
 }
 
-/** PATCH /v1/org/members/:id */
-export async function setMemberRole(id: string, role: Role): Promise<void> {
-  const member = fx.MEMBERS.find((mem) => mem.id === id)
-  if (!member) throw new NotFoundError(`member ${id}`)
-  member.role = role
+/**
+ * PATCH /v1/members/:id — change what somebody may do.
+ *
+ * An organisation always has an owner and only an owner grants ownership, so
+ * some of these are refused. The API is where those rules live; this only
+ * carries the answer back.
+ */
+export async function setMemberRole(id: string, role: Role): Promise<Member> {
+  const updated = await api.patch(`/v1/members/${id}`, { role })
+  return parseResponse(`PATCH /v1/members/${id}`, memberSchema, updated)
 }
 
-/** POST /v1/org/members — an invite, so the row lands in `invited`. */
+/** DELETE /v1/members/:id — end a membership. The person's record stays. */
+export async function removeMember(id: string): Promise<void> {
+  await api.del(`/v1/members/${id}`)
+}
+
+/**
+ * An invitation, which is WorkOS's rather than ours.
+ *
+ * A person has to exist as an identity before they can be a member of
+ * anything, so this is not a row we write — the membership appears when they
+ * accept and sign in, carrying the role the invitation named.
+ */
 export async function inviteMember(input: {
-  name: string
   email: string
-  role: Role
-}): Promise<Member> {
-  if (fx.MEMBERS.some((mem) => mem.email === input.email)) {
-    throw new Error(`${input.email} is already a member`)
-  }
-  const member: Member = {
-    ...input,
-    id: `mem_${fx.MEMBERS.length}`,
-    lastActive: new Date().toISOString(),
-    status: 'invited',
-  }
-  fx.MEMBERS.push(member)
-  return resolve(member)
+  role: Exclude<Role, 'owner'>
+}): Promise<void> {
+  await inviteToOrganization({ data: input })
+}
+
+export const listPendingInvitations = () => listInvitations()
+
+export async function cancelInvitation(id: string): Promise<void> {
+  await revokeInvitation({ data: { id } })
 }
 
 /** POST /v1/org/tokens — the only moment the secret half exists. */

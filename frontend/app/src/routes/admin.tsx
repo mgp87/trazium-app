@@ -122,7 +122,7 @@ function Admin() {
                   </span>
                 </Td>
                 <Td className="text-right text-bone-faint">
-                  {relative(member.lastActive, locale)}
+                  {member.lastActive ? relative(member.lastActive, locale) : '—'}
                 </Td>
               </tr>
             ))}

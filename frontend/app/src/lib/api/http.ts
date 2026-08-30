@@ -97,5 +97,7 @@ export const api = {
     }),
   put: (path: string, body?: unknown) =>
     call({ data: { method: 'PUT', path, body: JSON.stringify(body ?? {}) } }),
+  patch: (path: string, body?: unknown) =>
+    call({ data: { method: 'PATCH', path, body: JSON.stringify(body ?? {}) } }),
   del: (path: string) => call({ data: { method: 'DELETE', path } }),
 }

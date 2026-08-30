@@ -72,8 +72,10 @@ export interface Member {
   name: string
   email: string
   role: Role
-  lastActive: Iso
+  /** Null until they have signed in once. */
+  lastActive: Iso | null
   status: 'active' | 'invited'
+  joinedAt: Iso
 }
 
 export type TokenScope = 'read' | 'write' | 'deploy' | 'admin' | 'ingest'

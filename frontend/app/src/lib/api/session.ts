@@ -142,3 +142,64 @@ export const createOrganization = createServerFn({ method: 'POST' })
     await switchToOrganization({ data: { organizationId: org.id } })
     return { organizationId: org.id, name: org.name }
   })
+
+/**
+ * Invite somebody into this organisation.
+ *
+ * The invitation is WorkOS's, not ours. A person has to exist as an identity
+ * before they can be a member of anything, and an email we sent ourselves
+ * would produce somebody who signs in belonging to nothing — landing on
+ * `/welcome` and making a second organisation, which is the opposite of being
+ * invited into this one.
+ *
+ * The role travels with the invitation and arrives as a claim on their first
+ * session, which is what `app_principal_from_workos` reads to write their
+ * membership row (0011). A role WorkOS does not know becomes the least
+ * privileged one, and an owner can change it afterwards.
+ */
+export const inviteToOrganization = createServerFn({ method: 'POST' })
+  .inputValidator(
+    z.object({
+      email: z.string().trim().email(),
+      role: z.enum(['admin', 'developer', 'auditor']),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const auth = await getAuth()
+    if (!auth.user || !auth.organizationId) throw new Error('not in an organisation')
+
+    const invitation = await workos().userManagement.sendInvitation({
+      email: data.email,
+      organizationId: auth.organizationId,
+      roleSlug: data.role,
+      /* Who invited them, so the mail says so and the membership can be traced
+         back to a person rather than to the application. */
+      inviterUserId: auth.user.id,
+    })
+    return { id: invitation.id, email: invitation.email, state: invitation.state }
+  })
+
+/** Invitations sent and not yet accepted. */
+export const listInvitations = createServerFn({ method: 'GET' }).handler(async () => {
+  const auth = await getAuth()
+  if (!auth.user || !auth.organizationId) return []
+
+  const { data } = await workos().userManagement.listInvitations({
+    organizationId: auth.organizationId,
+  })
+  return data
+    .filter((invitation) => invitation.state === 'pending')
+    .map((invitation) => ({
+      id: invitation.id,
+      email: invitation.email,
+      expiresAt: invitation.expiresAt,
+    }))
+})
+
+/** Withdraw one that has not been accepted. */
+export const revokeInvitation = createServerFn({ method: 'POST' })
+  .inputValidator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    await workos().userManagement.revokeInvitation(data.id)
+    return { revoked: data.id }
+  })

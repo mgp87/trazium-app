@@ -4,7 +4,7 @@ import { Code } from '#/components/code'
 import { ConfigList } from '#/components/flow/config-list'
 import { SPEC } from '#/components/flow/node-kinds'
 import { Hash, PageHeader, Panel, StateStamp } from '#/components/ui'
-import { getDefinition, getRun, getStepDetail, listLogs, NotFoundError } from '#/lib/api/client'
+import { getDefinition, getRun, getStepDetail, listEvents, NotFoundError } from '#/lib/api/client'
 import type { LogLine } from '#/lib/api/types'
 import { absolute, bytes, duration } from '#/lib/format'
 import { useSpace } from '#/lib/space'
@@ -23,9 +23,18 @@ import { getLocale } from '#/paraglide/runtime'
 export async function loadLogDetail(runId: string, seqParam: string) {
   const seq = Number(seqParam)
   const run = await getRun(runId)
-  /* Scoped to this run, so the neighbours are the chain's, not the filtered
-     list's — the row above in a filtered log is rarely the previous event. */
-  const lines = (await listLogs({ limit: 20_000 })).filter((l) => l.runId === runId)
+  /* This run's own chain, not a window of the whole log filtered down to it.
+     The neighbours have to be the chain's — the row above in a filtered log is
+     rarely the previous event — and reading one run's events is one request
+     rather than twenty thousand lines to throw most of away. */
+  const events = await listEvents(runId)
+  const lines: LogLine[] = events.map((event) => ({
+    ...event,
+    workflow: run.workflow,
+    workflowName: run.workflowName,
+    env: run.env,
+    runState: run.state,
+  }))
   const line = lines.find((l) => l.seq === seq)
   if (!line) throw new NotFoundError(`event ${runId}#${seqParam}`)
 

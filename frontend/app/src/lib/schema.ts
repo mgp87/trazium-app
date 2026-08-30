@@ -217,6 +217,16 @@ export const runEventSchema = z.object({
   payloadBytes: z.number().int().nonnegative(),
 })
 
+/* A log line is a run event with the run's own facts alongside it, so a line
+   reads without opening anything. The API joins them; this is the shape that
+   arrives. */
+export const logLineSchema = runEventSchema.extend({
+  workflow: z.string().min(1),
+  workflowName: z.string(),
+  env: environmentSchema,
+  runState: runStateSchema,
+})
+
 export const verifyResultSchema = z.object({
   runId: z.string().min(1),
   checks: z.array(

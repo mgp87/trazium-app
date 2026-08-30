@@ -14,8 +14,6 @@ import type {
   Definition,
   Environment,
   EnvironmentDef,
-  LogLine,
-  LogQuery,
   Member,
   ModelUsage,
   NodeKind,
@@ -1140,42 +1138,6 @@ export function stepDetail(run: Run, node: string) {
     output: outputEvent?.payload ?? null,
     events,
   }
-}
-
-/* ----------------------------------------------------------------- logs */
-
-/** Every event across every run, newest first. The backend paginates; here the
-    whole set is small enough to filter in place. */
-export function logLines(query: LogQuery = {}): LogLine[] {
-  const q = query.q?.trim().toLowerCase()
-  const out: LogLine[] = []
-
-  for (const run of RUNS) {
-    if (query.workflow && run.workflow !== query.workflow) continue
-    if (query.env && run.env !== query.env) continue
-    if (query.divergedOnly && run.chainOk !== false) continue
-
-    for (const ev of eventsFor(run)) {
-      if (query.type && ev.type !== query.type) continue
-      if (
-        q &&
-        !`${ev.type} ${ev.node ?? ''} ${ev.actor} ${run.id} ${run.workflowName}`
-          .toLowerCase()
-          .includes(q)
-      )
-        continue
-      out.push({
-        ...ev,
-        workflow: run.workflow,
-        workflowName: run.workflowName,
-        env: run.env,
-        runState: run.state,
-      })
-    }
-  }
-
-  out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-  return query.limit ? out.slice(0, query.limit) : out
 }
 
 /* ----------------------------------------------------- editor definition */

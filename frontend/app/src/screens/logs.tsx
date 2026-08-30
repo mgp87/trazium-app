@@ -27,6 +27,9 @@ import { getLocale } from '#/paraglide/runtime'
 
 export async function loadLogs(scope: Scope) {
   return {
+    /* A window of the log, filtered and virtualised in the browser. The API
+       pages it; this asks for the window whole because typing into the filter
+       has to be instant, and a round trip per keystroke is not. */
     lines: await listLogs({ limit: 4000 }, scope),
     workflows: await listWorkflows(scope),
     environments: await listEnvironments(),

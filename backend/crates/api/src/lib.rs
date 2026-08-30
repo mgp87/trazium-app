@@ -17,6 +17,7 @@ pub mod definitions;
 pub mod error;
 pub mod events;
 pub mod hooks;
+pub mod logs;
 pub mod members;
 pub mod payloads;
 pub mod refs;
@@ -48,6 +49,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/ready", get(ready))
         // Authenticated.
         .route("/v1/me", get(tokens::me))
+        .route("/v1/logs", get(logs::list))
         .route("/v1/org", patch(members::rename))
         .route("/v1/members", get(members::list))
         .route(

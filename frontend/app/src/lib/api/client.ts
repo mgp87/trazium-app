@@ -15,6 +15,7 @@ import {
   apiTokenSchema,
   definitionSchema,
   environmentDefSchema,
+  logLineSchema,
   memberSchema,
   parseResponse,
   runEventSchema,
@@ -493,9 +494,48 @@ export async function getSlots(): Promise<{
 export const getUsage = (range: UsageRange = '7d', scope?: Scope): Promise<UsageReport> =>
   resolve(fx.usage(range, inScopeOf(scope)))
 
-/** GET /v1/logs — events across every run, newest first. */
-export const listLogs = (query: LogQuery = {}, scope?: Scope): Promise<LogLine[]> =>
-  resolve(fx.logLines(query).filter((l) => inScopeOf(scope)(l.workflow)))
+/**
+ * GET /v1/logs — events across every run, newest first.
+ *
+ * Paginated by position rather than offset, and followed to the limit the
+ * caller asked for: the screen filters and virtualises a window of the log in
+ * the browser, so it wants the window whole rather than a page at a time.
+ *
+ * A project scope narrows to its workflows here, because the API has no notion
+ * of a project yet — one round trip, filtered on arrival, rather than one
+ * request per workflow.
+ */
+export async function listLogs(query: LogQuery = {}, scope?: Scope): Promise<LogLine[]> {
+  const want = query.limit ?? 1000
+  const lines: unknown[] = []
+  let before: string | null = null
+
+  while (lines.length < want) {
+    const params = new URLSearchParams({
+      ...(query.q ? { q: query.q } : {}),
+      ...(query.workflow && query.workflow !== 'all' ? { workflow: query.workflow } : {}),
+      ...(query.env && query.env !== 'all' ? { env: query.env } : {}),
+      ...(query.type ? { type: query.type } : {}),
+      ...(query.divergedOnly ? { divergedOnly: 'true' } : {}),
+      ...(before ? { before } : {}),
+      limit: String(Math.min(1000, want - lines.length)),
+    })
+    const page = (await api.get(`/v1/logs?${params}`)) as {
+      lines: unknown[]
+      nextBefore: string | null
+    }
+    lines.push(...page.lines)
+    if (page.nextBefore === null) break
+    before = page.nextBefore
+  }
+
+  const parsed = await checked(
+    'GET /v1/logs',
+    z.array(logLineSchema) as unknown as z.ZodType<LogLine[]>,
+    lines,
+  )
+  return parsed.filter((l) => inScopeOf(scope)(l.workflow))
+}
 
 /** GET /v1/definitions/:hash — the graph a run executed, not the current draft. */
 export async function getDefinition(hash: string): Promise<WorkflowDefinition> {

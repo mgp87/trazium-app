@@ -8,6 +8,7 @@
    internal route, so nothing may be added here that /v1 would not expose. */
 
 import { z } from 'zod'
+import { getLocale } from '#/paraglide/runtime'
 import { fromFile, toYaml } from '../canon'
 import { type RangeKey, resolveRange, within } from '../range'
 import {
@@ -22,6 +23,7 @@ import {
 } from '../schema'
 import * as fx from './fixtures'
 import { api } from './http'
+import { getProfile } from './session'
 import type {
   AlertChannel,
   AlertEvent,
@@ -91,19 +93,59 @@ export class NotFoundError extends Error {
   }
 }
 
-/** GET /v1/me — who is looking, and what they can reach. */
-export const getViewer = (): Promise<Viewer> => resolve(fx.VIEWER)
-
-/** PATCH /v1/me */
-export async function updateViewer(
-  patch: Partial<Pick<Viewer, 'name' | 'timezone' | 'avatarUrl'>>,
-): Promise<Viewer> {
-  Object.assign(fx.VIEWER, patch)
-  return resolve(fx.VIEWER)
+interface Me {
+  org: { id: string; name: string; slug: string; plan: string }
+  principal: { id: string; role?: Role }
 }
 
-/** GET /v1/orgs */
-export const listOrgs = (): Promise<Org[]> => resolve(fx.ORGS)
+/**
+ * Who is looking, and where.
+ *
+ * Two sources, because the answer genuinely has two halves. WorkOS holds the
+ * person — their name, their email, their picture — and is where they change
+ * it, so a copy of ours would be a copy that goes stale. `/v1/me` holds what
+ * this organisation says about them: which tenant, and which role. Neither
+ * knows the other's half, and neither should.
+ *
+ * Both come back together because the shell needs both on every page, and
+ * asking `/v1/me` twice for the two halves of one answer is a round trip the
+ * page did not need to cost.
+ */
+export async function getMe(): Promise<{ org: Org; viewer: Viewer }> {
+  const [profile, me] = await Promise.all([
+    getProfile(),
+    api.get('/v1/me') as Promise<unknown> as Promise<Me>,
+  ])
+  if (!profile) throw new NotFoundError('session')
+
+  return {
+    org: me.org,
+    viewer: {
+      /* Our own id for this person, not the WorkOS one: it is what every event
+         in the log names, so it is the one worth showing beside a run. */
+      id: me.principal.id,
+      name: profile.name,
+      email: profile.email,
+      avatarUrl: profile.avatarUrl,
+      /* An API key reaching this endpoint has scopes rather than a role. The
+         app is the session plane, so this is a person — but a key is not
+         nobody, and the least privileged reading is the safe one. */
+      role: me.principal.role ?? 'auditor',
+      orgId: me.org.id,
+      orgName: me.org.name,
+      joinedAt: profile.joinedAt,
+      /* The browser's, because nothing stores one: a timezone somebody set on
+         a screen we do not have would be a preference with nowhere to live. */
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      locale: getLocale(),
+    },
+  }
+}
+
+/** The viewer alone, for a screen with no use for the organisation row. */
+export async function getViewer(): Promise<Viewer> {
+  return (await getMe()).viewer
+}
 
 /** GET /v1/org/members */
 export const listMembers = (): Promise<Member[]> => resolve(fx.MEMBERS)

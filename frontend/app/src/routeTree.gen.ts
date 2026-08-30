@@ -23,6 +23,7 @@ import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as TokensRouteImport } from './routes/tokens'
 import { Route as UsageRouteImport } from './routes/usage'
+import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectSlugRouteImport } from './routes/projects.$projectSlug'
 import { Route as RunsIndexRouteImport } from './routes/runs.index'
@@ -31,6 +32,7 @@ import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
 import { Route as WorkflowsSlugRouteImport } from './routes/workflows.$slug'
 import { Route as ApiAuthCallbackRouteImport } from './routes/api/auth/callback'
 import { Route as ApiAuthSignInRouteImport } from './routes/api/auth/sign-in'
+import { Route as ApiAuthSignOutRouteImport } from './routes/api/auth/sign-out'
 import { Route as ApiAuthSignUpRouteImport } from './routes/api/auth/sign-up'
 import { Route as LogsRunIdSeqRouteImport } from './routes/logs_.$runId.$seq'
 import { Route as ProjectsProjectSlugIndexRouteImport } from './routes/projects.$projectSlug.index'
@@ -115,6 +117,11 @@ const UsageRoute = UsageRouteImport.update({
   path: '/usage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WelcomeRoute = WelcomeRouteImport.update({
+  id: '/welcome',
+  path: '/welcome',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
   id: '/projects/',
   path: '/projects/',
@@ -153,6 +160,11 @@ const ApiAuthCallbackRoute = ApiAuthCallbackRouteImport.update({
 const ApiAuthSignInRoute = ApiAuthSignInRouteImport.update({
   id: '/api/auth/sign-in',
   path: '/api/auth/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAuthSignOutRoute = ApiAuthSignOutRouteImport.update({
+  id: '/api/auth/sign-out',
+  path: '/api/auth/sign-out',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAuthSignUpRoute = ApiAuthSignUpRouteImport.update({
@@ -246,6 +258,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
+  '/welcome': typeof WelcomeRoute
   '/projects/$projectSlug': typeof ProjectsProjectSlugRouteWithChildren
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
@@ -254,6 +267,7 @@ export interface FileRoutesByFullPath {
   '/workflows/': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
+  '/api/auth/sign-out': typeof ApiAuthSignOutRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
   '/logs/$runId/$seq': typeof LogsRunIdSeqRoute
   '/projects/$projectSlug/alerts': typeof ProjectsProjectSlugAlertsRoute
@@ -283,6 +297,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
+  '/welcome': typeof WelcomeRoute
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
   '/projects': typeof ProjectsIndexRoute
@@ -290,6 +305,7 @@ export interface FileRoutesByTo {
   '/workflows': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
+  '/api/auth/sign-out': typeof ApiAuthSignOutRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
   '/logs/$runId/$seq': typeof LogsRunIdSeqRoute
   '/projects/$projectSlug/alerts': typeof ProjectsProjectSlugAlertsRoute
@@ -320,6 +336,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
+  '/welcome': typeof WelcomeRoute
   '/projects/$projectSlug': typeof ProjectsProjectSlugRouteWithChildren
   '/runs/$runId': typeof RunsRunIdRoute
   '/workflows/$slug': typeof WorkflowsSlugRoute
@@ -328,6 +345,7 @@ export interface FileRoutesById {
   '/workflows/': typeof WorkflowsIndexRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/sign-in': typeof ApiAuthSignInRoute
+  '/api/auth/sign-out': typeof ApiAuthSignOutRoute
   '/api/auth/sign-up': typeof ApiAuthSignUpRoute
   '/logs_/$runId/$seq': typeof LogsRunIdSeqRoute
   '/projects/$projectSlug/alerts': typeof ProjectsProjectSlugAlertsRoute
@@ -359,6 +377,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/tokens'
     | '/usage'
+    | '/welcome'
     | '/projects/$projectSlug'
     | '/runs/$runId'
     | '/workflows/$slug'
@@ -367,6 +386,7 @@ export interface FileRouteTypes {
     | '/workflows/'
     | '/api/auth/callback'
     | '/api/auth/sign-in'
+    | '/api/auth/sign-out'
     | '/api/auth/sign-up'
     | '/logs/$runId/$seq'
     | '/projects/$projectSlug/alerts'
@@ -396,6 +416,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/tokens'
     | '/usage'
+    | '/welcome'
     | '/runs/$runId'
     | '/workflows/$slug'
     | '/projects'
@@ -403,6 +424,7 @@ export interface FileRouteTypes {
     | '/workflows'
     | '/api/auth/callback'
     | '/api/auth/sign-in'
+    | '/api/auth/sign-out'
     | '/api/auth/sign-up'
     | '/logs/$runId/$seq'
     | '/projects/$projectSlug/alerts'
@@ -432,6 +454,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/tokens'
     | '/usage'
+    | '/welcome'
     | '/projects/$projectSlug'
     | '/runs/$runId'
     | '/workflows/$slug'
@@ -440,6 +463,7 @@ export interface FileRouteTypes {
     | '/workflows/'
     | '/api/auth/callback'
     | '/api/auth/sign-in'
+    | '/api/auth/sign-out'
     | '/api/auth/sign-up'
     | '/logs_/$runId/$seq'
     | '/projects/$projectSlug/alerts'
@@ -470,6 +494,7 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   TokensRoute: typeof TokensRoute
   UsageRoute: typeof UsageRoute
+  WelcomeRoute: typeof WelcomeRoute
   ProjectsProjectSlugRoute: typeof ProjectsProjectSlugRouteWithChildren
   RunsRunIdRoute: typeof RunsRunIdRoute
   WorkflowsSlugRoute: typeof WorkflowsSlugRoute
@@ -478,6 +503,7 @@ export interface RootRouteChildren {
   WorkflowsIndexRoute: typeof WorkflowsIndexRoute
   ApiAuthCallbackRoute: typeof ApiAuthCallbackRoute
   ApiAuthSignInRoute: typeof ApiAuthSignInRoute
+  ApiAuthSignOutRoute: typeof ApiAuthSignOutRoute
   ApiAuthSignUpRoute: typeof ApiAuthSignUpRoute
   LogsRunIdSeqRoute: typeof LogsRunIdSeqRoute
 }
@@ -582,6 +608,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UsageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/welcome': {
+      id: '/welcome'
+      path: '/welcome'
+      fullPath: '/welcome'
+      preLoaderRoute: typeof WelcomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/projects/': {
       id: '/projects/'
       path: '/projects'
@@ -636,6 +669,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/sign-in'
       fullPath: '/api/auth/sign-in'
       preLoaderRoute: typeof ApiAuthSignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/sign-out': {
+      id: '/api/auth/sign-out'
+      path: '/api/auth/sign-out'
+      fullPath: '/api/auth/sign-out'
+      preLoaderRoute: typeof ApiAuthSignOutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/sign-up': {
@@ -779,6 +819,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   TokensRoute: TokensRoute,
   UsageRoute: UsageRoute,
+  WelcomeRoute: WelcomeRoute,
   ProjectsProjectSlugRoute: ProjectsProjectSlugRouteWithChildren,
   RunsRunIdRoute: RunsRunIdRoute,
   WorkflowsSlugRoute: WorkflowsSlugRoute,
@@ -787,6 +828,7 @@ const rootRouteChildren: RootRouteChildren = {
   WorkflowsIndexRoute: WorkflowsIndexRoute,
   ApiAuthCallbackRoute: ApiAuthCallbackRoute,
   ApiAuthSignInRoute: ApiAuthSignInRoute,
+  ApiAuthSignOutRoute: ApiAuthSignOutRoute,
   ApiAuthSignUpRoute: ApiAuthSignUpRoute,
   LogsRunIdSeqRoute: LogsRunIdSeqRoute,
 }

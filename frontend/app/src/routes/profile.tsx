@@ -1,19 +1,9 @@
-import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
-import { Camera, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { Avatar } from '#/components/avatar'
-import { Btn, Hash, PageHeader, Panel, Stamp } from '#/components/ui'
-import {
-  getPermissions,
-  getViewer,
-  listProjects,
-  listRuns,
-  listWorkflows,
-  updateViewer,
-} from '#/lib/api/client'
+import { Hash, PageHeader, Panel, Stamp } from '#/components/ui'
+import { getPermissions, getViewer, listProjects, listRuns, listWorkflows } from '#/lib/api/client'
 import type { Capability, Role } from '#/lib/api/types'
-import { readImageFile } from '#/lib/export'
-import { absolute, bytes, relative } from '#/lib/format'
+import { absolute, relative } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 
@@ -56,7 +46,6 @@ export const Route = createFileRoute('/profile')({
 
 function Profile() {
   const { viewer, projects, workflows, permissions, runs } = Route.useLoaderData()
-  const router = useRouter()
   const locale = getLocale()
 
   const nameOf = (slug: string) => workflows.find((w) => w.slug === slug)?.name ?? slug
@@ -78,15 +67,10 @@ function Profile() {
       <PageHeader title={m.profile_title()} subtitle={m.profile_subtitle()} />
 
       <div className="flex flex-wrap items-start gap-6 border-y border-rule py-6 mb-10">
-        <AvatarField
-          name={viewer.name}
-          src={viewer.avatarUrl}
-          locale={locale}
-          onChange={async (next) => {
-            await updateViewer({ avatarUrl: next })
-            router.invalidate()
-          }}
-        />
+        {/* WorkOS holds the picture and the name, and is where a person
+            changes them — an upload here would write a copy that goes stale
+            the moment they update it at the source. */}
+        <Avatar name={viewer.name} src={viewer.avatarUrl} size="lg" />
 
         <div className="min-w-0 flex-1 basis-64">
           <p className="app-title text-bone text-[1.375rem]">{viewer.name}</p>
@@ -102,16 +86,12 @@ function Profile() {
 
       {/* ---------------------------------------------------------- facts */}
       <dl className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-x-6 gap-y-8 mb-10">
-        <Fact label={m.profile_member_number()}>
-          <Hash value={viewer.memberNumber} />
-        </Fact>
         <Fact label={m.profile_user_id()}>
           <Hash value={viewer.id} />
         </Fact>
         <Fact label={m.profile_organization()}>{viewer.orgName}</Fact>
         <Fact label={m.profile_timezone()}>{viewer.timezone}</Fact>
         <Fact label={m.profile_joined()}>{absolute(viewer.joinedAt, locale)}</Fact>
-        <Fact label={m.members_lastactive()}>{relative(viewer.lastActive, locale)}</Fact>
       </dl>
 
       <div className="grid gap-6 lg:grid-cols-2 mb-10">
@@ -197,71 +177,6 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
     <div className="min-w-0">
       <dt className="app-label text-bone-faint">{label}</dt>
       <dd className="app-data text-bone mt-2 truncate">{children}</dd>
-    </div>
-  )
-}
-
-/* Changing the picture.
-
-   The file never leaves the browser here: it is read to a data URL and handed
-   to the same PATCH the rest of the profile uses. When there is a real API this
-   becomes an upload and the field keeps its shape. The cap is deliberately
-   small — an avatar renders at 80px, and a 5MB JPEG in a JSON body is somebody
-   else's incident later. */
-const MAX_AVATAR_BYTES = 512 * 1024
-
-function AvatarField({
-  name,
-  src,
-  locale,
-  onChange,
-}: {
-  name: string
-  src: string | null
-  locale: string
-  onChange: (next: string | null) => Promise<void>
-}) {
-  const [error, setError] = useState<string | null>(null)
-
-  const pick = async () => {
-    const picked = await readImageFile(MAX_AVATAR_BYTES)
-    if (!picked) return
-    if ('error' in picked) {
-      return setError(
-        m.profile_avatar_too_large({
-          size: bytes(picked.bytes, locale),
-          max: bytes(MAX_AVATAR_BYTES, locale),
-        }),
-      )
-    }
-    setError(null)
-    await onChange(picked.dataUrl)
-  }
-
-  return (
-    <div>
-      <Avatar name={name} src={src} size="lg" />
-
-      <div className="flex flex-wrap gap-2 mt-3">
-        <Btn size="sm" variant="ghost" onClick={() => void pick()}>
-          <Camera className="size-3.5" />
-          {src ? m.profile_avatar_replace() : m.profile_avatar_add()}
-        </Btn>
-        {src && (
-          <Btn size="sm" variant="quiet" onClick={() => void onChange(null)}>
-            <Trash2 className="size-3.5" />
-            {m.profile_avatar_remove()}
-          </Btn>
-        )}
-      </div>
-
-      {error ? (
-        <p className="app-micro text-vermillion mt-2 max-w-[32ch]">{error}</p>
-      ) : (
-        <p className="app-micro text-bone-faint mt-2 max-w-[32ch]">
-          {m.profile_avatar_hint({ max: bytes(MAX_AVATAR_BYTES, locale) })}
-        </p>
-      )}
     </div>
   )
 }

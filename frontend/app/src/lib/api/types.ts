@@ -698,18 +698,17 @@ export type PermissionMatrix = Record<Capability, Role[]>
    joined, which organisation it is currently acting in. */
 
 export interface Viewer {
+  /** Our id for this person — the one every event in the log names. */
   id: Uuid
-  /** The number people quote to support. Not the primary key. */
-  memberNumber: string
   name: string
   email: string
   role: Role
   orgId: Uuid
   orgName: string
-  /** Absolute or data URL. Null renders the monogram instead. */
+  /** From WorkOS, where a person changes it. Null renders the monogram. */
   avatarUrl: string | null
+  /** The browser's, because nothing stores a preference for it. */
   timezone: string
   locale: string
   joinedAt: Iso
-  lastActive: Iso
 }

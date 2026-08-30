@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react'
 import type { Viewer } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
-import { localizeHref } from '#/paraglide/runtime'
 import { Avatar } from './avatar'
 
 /* The account menu.
@@ -65,8 +64,10 @@ export function UserMenu({ viewer }: { viewer: Viewer }) {
             {m.nav_setup()}
           </Link>
 
+          {/* Not localised: this is a server route, and a locale prefix in
+              front of it matches nothing. */}
           <a
-            href={localizeHref('/api/auth/sign-in')}
+            href="/api/auth/sign-out"
             className={cn(item, 'border-t border-rule text-bone-faint hover:text-vermillion')}
           >
             <LogOut className="size-4 shrink-0" strokeWidth={1.6} />

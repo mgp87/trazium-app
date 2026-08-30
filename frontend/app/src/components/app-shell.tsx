@@ -25,6 +25,7 @@ import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale, locales, setLocale } from '#/paraglide/runtime'
 import { AlertsBell } from './alerts-bell'
+import { OrgSwitcher } from './org-switcher'
 import { ScopeSwitcher } from './scope-switcher'
 import { UserMenu } from './user-menu'
 
@@ -169,12 +170,15 @@ function ScopeRibbon({ project }: { project: Project | null }) {
 export function AppShell({
   children,
   org,
+  sessionOrgId,
   alerts,
   viewer,
   projects,
 }: {
   children: ReactNode
   org: Org
+  /** The WorkOS organisation the session holds, for the switcher. */
+  sessionOrgId: string | null
   alerts: AlertEvent[]
   viewer: Viewer
   projects: Project[]
@@ -325,12 +329,7 @@ export function AppShell({
       {/* -------------------------------------------------------- content */}
       <div className="min-w-0 flex flex-col">
         <header className="sticky top-0 z-10 min-h-[57px] shrink-0 border-b border-rule bg-ink/95 flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2 sm:py-0 sm:h-[57px] sm:flex-nowrap">
-          {/* One organisation today, so this states which one rather than
-              offering a switch that goes nowhere. */}
-          <p className="app-label flex items-center gap-2 min-w-0">
-            <span className="text-bone truncate">{org.name}</span>
-            <span className="text-bone-faint hidden sm:inline">{org.plan}</span>
-          </p>
+          <OrgSwitcher org={org} sessionOrgId={sessionOrgId} />
 
           <ScopeSwitcher projects={projects} />
 

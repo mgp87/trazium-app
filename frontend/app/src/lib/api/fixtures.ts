@@ -35,7 +35,6 @@ import type {
   UsageReport,
   UsageSlice,
   VerifyResult,
-  Viewer,
   Workflow,
   WorkflowDefinition,
   WorkflowRef,
@@ -1550,23 +1549,4 @@ export function draftFor(slug: string): WorkflowDefinition {
 
 export function setDraft(slug: string, def: WorkflowDefinition): void {
   DRAFTS.set(slug, def)
-}
-
-/* ----------------------------------------------------------------- viewer */
-
-export const VIEWER: Viewer = {
-  id: MEMBERS[1].id,
-  memberNumber: 'TRZ-0042',
-  name: MEMBERS[1].name,
-  email: MEMBERS[1].email,
-  role: MEMBERS[1].role,
-  orgId: ORGS[0].id,
-  orgName: ORGS[0].name,
-  /* No avatar on file. The monogram is not a placeholder for a missing image —
-     it is what most accounts will show, so it is the designed state. */
-  avatarUrl: null,
-  timezone: 'Europe/Madrid',
-  locale: 'en',
-  joinedAt: iso(210 * DAY),
-  lastActive: iso(4 * MIN),
 }

@@ -5,12 +5,15 @@ import {
   HeadContent,
   Link,
   Outlet,
+  redirect,
   Scripts,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { AppShell } from '#/components/app-shell'
 import { Empty } from '#/components/ui'
-import { getViewer, listAlertEvents, listOrgs, listProjects } from '#/lib/api/client'
+import { getMe, listAlertEvents, listProjects } from '#/lib/api/client'
+import { getProfile } from '#/lib/api/session'
+import { isPublic } from '#/lib/guard'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
@@ -22,22 +25,58 @@ interface MyRouterContext {
 }
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
-  beforeLoad: async () => {
+  /* The guard, in one place. The API authorises every request for itself, so
+     this adds no authority — it decides what a browser is shown, and sends
+     somebody who is not signed in to sign in rather than to a screen that
+     would fail one request at a time.
+
+     `beforeLoad` rather than the loader: a redirect thrown here happens before
+     any of the shell's data is fetched, so a signed-out visitor never triggers
+     a request that was always going to be refused. */
+  beforeLoad: async ({ location }) => {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('lang', getLocale())
     }
+    if (isPublic(location.pathname)) return
+
+    const profile = await getProfile()
+    if (!profile) {
+      /* Where they were going, so signing in lands there rather than on the
+         overview — a link somebody was sent is usually the reason they are
+         signing in at all. */
+      throw redirect({
+        href: `/api/auth/sign-in?returnPathname=${encodeURIComponent(location.pathname)}`,
+      })
+    }
+
+    /* Signed in, and belonging to nothing. Every table is behind a tenant, so
+       there is nothing to show until an organisation exists. */
+    if (!profile.organizationId) throw redirect({ to: '/welcome' })
+
+    return { profile }
   },
 
   /* The shell's own data comes through the seam like everything else, so no
-     component below it reaches for a fixture. */
-  loader: async () => ({
-    org: (await listOrgs())[0],
-    /* The bell shows the firings themselves, not just a count: the whole point
-       of a notification list is deciding whether to stop what you are doing. */
-    alerts: await listAlertEvents(),
-    viewer: await getViewer(),
-    projects: await listProjects(),
-  }),
+     component below it reaches for a fixture. A public page has no session and
+     therefore no shell — asking for either would fail the request the guard
+     just decided not to make. */
+  loader: async ({ location, context }) => {
+    if (isPublic(location.pathname)) return null
+    const { org, viewer } = await getMe()
+    return {
+      /* The WorkOS organisation this session holds, which is what the switcher
+         compares against — our own row for the same tenant is a different id
+         seen from the other side. */
+      sessionOrgId: 'profile' in context ? context.profile.organizationId : null,
+      org,
+      viewer,
+      /* The bell shows the firings themselves, not just a count: the whole
+         point of a notification list is deciding whether to stop what you are
+         doing. */
+      alerts: await listAlertEvents(),
+      projects: await listProjects(),
+    }
+  },
 
   head: () => ({
     meta: [
@@ -101,9 +140,19 @@ function BackHome() {
 }
 
 function RootLayout() {
-  const { org, alerts, viewer, projects } = Route.useLoaderData()
+  const data = Route.useLoaderData()
+  /* Signing in, signing up, or naming a first organisation: pages that belong
+     to somebody who has no organisation to be shown a shell for. */
+  if (!data) return <Outlet />
+
   return (
-    <AppShell org={org} alerts={alerts} viewer={viewer} projects={projects}>
+    <AppShell
+      org={data.org}
+      sessionOrgId={data.sessionOrgId}
+      alerts={data.alerts}
+      viewer={data.viewer}
+      projects={data.projects}
+    >
       <Outlet />
     </AppShell>
   )

@@ -134,6 +134,8 @@ async fn every_route_refuses_a_stranger() {
     let app = api::router(AppState {
         pool,
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
+        // No throttle in tests: they are one caller by definition.
+        sources: Arc::new(RateLimiter::per_minute(1_000_000)),
         payloads: store,
         workos: api::workos::Workos::from_env(),
     });
@@ -182,6 +184,38 @@ async fn every_route_refuses_a_stranger() {
     }
     assert_eq!(checked, patterns.len(), "every route was probed");
 
+    // ------------------------------------------------------------ headers
+    /* Set on every answer, including the refusals — a header that only
+    arrives on a 200 is a header that is missing wherever it mattered. */
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/v1/runs")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    for (header, expected) in [
+        ("x-content-type-options", "nosniff"),
+        ("x-frame-options", "DENY"),
+        ("referrer-policy", "no-referrer"),
+        ("cache-control", "no-store"),
+    ] {
+        assert_eq!(
+            res.headers().get(header).and_then(|v| v.to_str().ok()),
+            Some(expected),
+            "{header} is missing from a refusal"
+        );
+    }
+    assert!(
+        res.headers().contains_key("strict-transport-security"),
+        "a browser ignores this over plain http, which is correct, and is not \
+         a reason to leave it out of the deployments that terminate TLS"
+    );
+
     // A token that was never issued is a stranger too, however well shaped.
     for presented in [
         "trz_api_dead_beef",
@@ -217,6 +251,106 @@ async fn every_route_refuses_a_stranger() {
         status == StatusCode::UNAUTHORIZED || status == StatusCode::NOT_FOUND,
         "a guessed approval token got {status}"
     );
+}
+
+/// A stranger cannot make this process work indefinitely.
+///
+/// Verifying an API key costs an argon2 hash on purpose, and the cost is paid
+/// before anybody knows whether the token is real. Without a budget in front
+/// of that, one connection with no credential at all can spend this process's
+/// CPU as fast as it can send bytes — which is why the budget is keyed on the
+/// address rather than on the credential it is protecting.
+#[tokio::test]
+async fn a_stranger_gets_a_budget() {
+    let Ok(admin_url) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("TEST_DATABASE_URL unset — skipping the database tests");
+        return;
+    };
+    let (authority, _) = admin_url.rsplit_once('/').expect("url with a database");
+    let host = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or_else(|| authority.trim_start_matches("postgres://"));
+
+    /* Its own database, migrated. The budget is spent before authentication
+    reaches a database at all — but the first three attempts have to fail for
+    the right reason, and "not a token anybody issued" is a question only the
+    schema can answer. */
+    const THROTTLE_DB: &str = "trazium_throttle_test";
+    let admin = PgPool::connect(&admin_url).await.expect("connect admin");
+    sqlx::query(&format!(
+        "DROP DATABASE IF EXISTS {THROTTLE_DB} WITH (FORCE)"
+    ))
+    .execute(&admin)
+    .await
+    .expect("drop");
+    sqlx::query(&format!("CREATE DATABASE {THROTTLE_DB}"))
+        .execute(&admin)
+        .await
+        .expect("create");
+    admin.close().await;
+    api::db::migrate(&format!("{authority}/{THROTTLE_DB}"))
+        .await
+        .expect("migrations");
+
+    let store = Arc::new(PayloadStore::Fs(trazium_core::payload::FsStore::new(
+        std::env::temp_dir().join(format!("trazium-throttle-{}", Uuid::new_v4())),
+    )));
+    let app = api::router(AppState {
+        pool: api::db::connect(&format!(
+            "postgres://trazium_app:trazium_app@{host}/{THROTTLE_DB}"
+        )),
+        limits: Arc::new(RateLimiter::per_minute(1_000_000)),
+        // Three, so the fourth is the one that proves the budget exists.
+        sources: Arc::new(RateLimiter::per_minute(3)),
+        payloads: store,
+        workos: api::workos::Workos::from_env(),
+    });
+
+    /* A token shaped like a real one, so each attempt would reach the argon2
+    verify this budget exists to protect. */
+    let attempt = || async {
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/runs")
+                    .header("authorization", "Bearer trz_api_dead_beefbeefbeef")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response")
+            .status()
+    };
+
+    for n in 1..=3 {
+        assert_eq!(
+            attempt().await,
+            StatusCode::UNAUTHORIZED,
+            "attempt {n} is refused for being nobody, not for being too many"
+        );
+    }
+    assert_eq!(
+        attempt().await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the fourth is refused before it costs anything"
+    );
+
+    /* And the budget is the caller's, not the endpoint's: a different route
+    from the same address is the same stranger. */
+    let elsewhere = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/v1/health")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(elsewhere.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
 /// One request, with no credential at all.

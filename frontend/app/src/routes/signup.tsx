@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Btn } from '#/components/ui'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -9,13 +9,38 @@ import { getLocale } from '#/paraglide/runtime'
 const TERMS_VERSION = '2026-07-28'
 
 export const Route = createFileRoute('/signup')({
+  /* Whether this deployment challenges at all, and with which key. The secret
+     half never leaves the server; the site key is public by design. */
+  loader: () => ({
+    siteKey: process.env.TURNSTILE_SITE_KEY ?? null,
+  }),
   component: SignUp,
 })
 
 function SignUp() {
+  const { siteKey } = Route.useLoaderData()
   const locale = getLocale()
   const site = locale === 'es' ? 'https://trazium.ai/es' : 'https://trazium.ai'
   const [accepted, setAccepted] = useState(false)
+  const [solved, setSolved] = useState<string | null>(null)
+
+  /* The widget, loaded only where a key says to. A deployment with no key —
+     a laptop, a preview — has no challenge and no script from Cloudflare. */
+  useEffect(() => {
+    if (!siteKey) return
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js'
+    script.async = true
+    document.head.append(script)
+    return () => script.remove()
+  }, [siteKey])
+
+  useEffect(() => {
+    if (!siteKey)
+      return /* The widget writes its token into a hidden input; the callback is what
+       the global script calls, and it has to exist before the script runs. */
+    ;(window as unknown as { onTurnstile?: (token: string) => void }).onTurnstile = setSolved
+  }, [siteKey])
 
   const proceed = () => {
     if (!accepted) return
@@ -27,6 +52,14 @@ function SignUp() {
     )
     // biome-ignore lint/suspicious/noDocumentCookie: cookieStore is Chromium-only; this is a 30-minute client gate, not the record
     document.cookie = `trz_terms=${payload}; path=/; max-age=1800; samesite=lax`
+
+    /* The challenge's answer travels the same way and for the same reason: the
+       next hop is a redirect, and a redirect carries no body. Short-lived,
+       because a Turnstile token is single-use and expires on its own. */
+    if (solved) {
+      // biome-ignore lint/suspicious/noDocumentCookie: cookieStore is Chromium-only; this is a one-hop carrier, not the record
+      document.cookie = `trz_turnstile=${encodeURIComponent(solved)}; path=/; max-age=300; samesite=lax`
+    }
     window.location.href = '/api/auth/sign-up'
   }
 
@@ -71,8 +104,24 @@ function SignUp() {
         {m.signup_version({ version: TERMS_VERSION })}
       </p>
 
+      {/* Only where a key configured one. The widget solves itself for most
+          people and asks nothing; it exists for the traffic that is not
+          people. */}
+      {siteKey && (
+        <div
+          className="cf-turnstile mt-6"
+          data-sitekey={siteKey}
+          data-callback="onTurnstile"
+          data-theme="dark"
+        />
+      )}
+
       <div className="flex flex-wrap gap-3 mt-8">
-        <Btn variant="primary" disabled={!accepted} onClick={proceed}>
+        <Btn
+          variant="primary"
+          disabled={!accepted || (Boolean(siteKey) && !solved)}
+          onClick={proceed}
+        >
           {m.signup_continue()}
         </Btn>
         <a

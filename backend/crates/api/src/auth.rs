@@ -148,7 +148,10 @@ impl Session {
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    /// Per credential, once one is known.
     pub limits: Arc<RateLimiter>,
+    /// Per address, before one is. See `guard::throttle`.
+    pub sources: Arc<RateLimiter>,
     pub payloads: Arc<trazium_core::payload::PayloadStore>,
     pub workos: crate::workos::Workos,
 }
@@ -363,7 +366,7 @@ pub fn mint(kind: &str) -> MintedToken {
 /// dev stack already runs.
 pub struct RateLimiter {
     per_minute: u32,
-    windows: Mutex<HashMap<Uuid, (u64, u32)>>,
+    windows: Mutex<HashMap<u64, (u64, u32)>>,
 }
 
 impl RateLimiter {
@@ -374,7 +377,30 @@ impl RateLimiter {
         }
     }
 
+    /// Whoever is asking, before anyone knows who that is.
+    ///
+    /// The window is keyed by address rather than by credential, which is the
+    /// only key available to a request that has not authenticated yet — and
+    /// the one that matters, because verifying a token costs an argon2 hash on
+    /// purpose. Without this, anybody at all can make this process do that
+    /// work as fast as they can send bytes.
+    ///
+    /// A hash rather than the address itself: the map is a bounded thing that
+    /// holds two minutes of traffic, and a collision merges two strangers'
+    /// budgets rather than leaking anything between them.
+    pub fn check_source(&self, source: &str) -> ApiResult<()> {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(source, &mut hasher);
+        self.check_key(std::hash::Hasher::finish(&hasher))
+    }
+
     pub fn check(&self, token_id: Uuid) -> ApiResult<()> {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&token_id, &mut hasher);
+        self.check_key(std::hash::Hasher::finish(&hasher))
+    }
+
+    fn check_key(&self, key: u64) -> ApiResult<()> {
         let minute = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("the clock is after 1970")
@@ -382,10 +408,10 @@ impl RateLimiter {
             / 60;
 
         let mut windows = self.windows.lock().expect("rate limiter mutex");
-        // The map only ever holds tokens seen this minute and the last one.
+        // The map only ever holds callers seen this minute and the last one.
         windows.retain(|_, (w, _)| *w + 1 >= minute);
 
-        let entry = windows.entry(token_id).or_insert((minute, 0));
+        let entry = windows.entry(key).or_insert((minute, 0));
         if entry.0 != minute {
             *entry = (minute, 0);
         }
@@ -493,13 +519,34 @@ mod tests {
         // A different token has its own window.
         assert!(limiter.check(Uuid::new_v4()).is_ok());
 
-        // Rewind this token's window by a minute: the limit is per window, not
-        // for all time.
+        /* Rewind this token's window: the limit is per window, not for all
+        time. The map is keyed by the hash of whoever is asking, so the test
+        reaches for it the same way the limiter does. */
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&id, &mut hasher);
+        let key = std::hash::Hasher::finish(&hasher);
         limiter
             .windows
             .lock()
             .unwrap()
-            .insert(id, (u64::MAX / 2, 99));
+            .insert(key, (u64::MAX / 2, 99));
         assert!(limiter.check(id).is_ok());
+    }
+
+    /// The budget a stranger gets, which is keyed by address rather than by a
+    /// credential nobody has presented yet.
+    #[test]
+    fn an_address_has_its_own_window() {
+        let limiter = RateLimiter::per_minute(2);
+        assert!(limiter.check_source("203.0.113.7").is_ok());
+        assert!(limiter.check_source("203.0.113.7").is_ok());
+        assert!(
+            limiter.check_source("203.0.113.7").is_err(),
+            "the third request from one place is refused before it costs an \
+             argon2 hash"
+        );
+
+        // Somebody else is somebody else.
+        assert!(limiter.check_source("203.0.113.8").is_ok());
     }
 }

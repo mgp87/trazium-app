@@ -16,6 +16,7 @@ pub mod db;
 pub mod definitions;
 pub mod error;
 pub mod events;
+pub mod guard;
 pub mod hooks;
 pub mod logs;
 pub mod members;
@@ -38,6 +39,25 @@ use sqlx::PgPool;
 use crate::auth::AppState;
 
 pub fn router(state: AppState) -> Router {
+    routes()
+        /* Outermost first: a request is counted before it is parsed, and
+        answered with headers whatever happened to it. A limiter behind the
+        body extractor would let a stranger spend this process's memory before
+        being turned away. */
+        .layer(axum::middleware::from_fn(guard::headers))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            guard::throttle,
+        ))
+        /* Declared rather than left to a default, so the number is somewhere a
+        reviewer can find it. A definition is a YAML file somebody wrote and a
+        run's input is a webhook body; neither is a megabyte, and the engine
+        bounds what a step may carry separately (F-025). */
+        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        .with_state(state)
+}
+
+fn routes() -> Router<AppState> {
     Router::new()
         // Public: the container's HEALTHCHECK and compose's
         // `depends_on: service_healthy` wait on these, before any token exists.
@@ -97,7 +117,6 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/runs/{id}/events", get(events::list))
         .route("/v1/payloads/{hash}", get(payloads::get))
         .route("/v1/runs/{id}/verify", post(verify::run))
-        .with_state(state)
 }
 
 async fn ready(State(pool): State<PgPool>) -> (StatusCode, &'static str) {

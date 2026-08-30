@@ -85,11 +85,27 @@ impl Workos {
     /// configure WorkOS should fail closed and say so, not fall through to some
     /// other way of deciding who somebody is.
     pub fn from_env() -> Self {
+        let client_id = std::env::var("WORKOS_CLIENT_ID").ok();
         let jwks_url = std::env::var("WORKOS_JWKS_URL").ok().or_else(|| {
-            std::env::var("WORKOS_CLIENT_ID")
-                .ok()
+            client_id
+                .as_ref()
                 .map(|id| format!("https://api.workos.com/sso/jwks/{id}"))
         });
+
+        /* A JWKS without the client id is the dangerous half of a
+        configuration. The issuer is pinned from the client id, so with keys
+        and no id this would accept anything that JWKS ever signed — including
+        a token minted for a different application that happens to share it.
+        Refusing to start is the only safe reading: a session plane nobody
+        meant to weaken is worse than one that is plainly off. */
+        assert!(
+            !(jwks_url.is_some() && client_id.is_none()),
+            "WORKOS_JWKS_URL is set without WORKOS_CLIENT_ID. The issuer is \
+             pinned from the client id, so this configuration would accept any \
+             token those keys ever signed. Set WORKOS_CLIENT_ID, or unset both \
+             to run on API keys alone."
+        );
+
         if jwks_url.is_none() {
             eprintln!("WORKOS_CLIENT_ID unset — the session plane is off; API keys still work");
         }
@@ -158,10 +174,16 @@ impl Workos {
         access token is short-lived and the app refreshes it; tolerating a
         long-dead one to be kind to a badly-set clock is the wrong trade. */
         validation.leeway = 30;
+        /* Pinned, always. `from_env` refuses to start without the client id
+        when the session plane is on, so reaching here without one means the
+        plane is off and no token can be presented anyway. */
         if let Ok(client_id) = std::env::var("WORKOS_CLIENT_ID") {
             validation.set_issuer(&[format!(
                 "https://api.workos.com/user_management/{client_id}"
             )]);
+            validation.set_required_spec_claims(&["exp", "iss"]);
+        } else {
+            return Err(ApiError::Unauthenticated);
         }
 
         jsonwebtoken::decode::<Claims>(token, &key, &validation)

@@ -81,11 +81,13 @@ async fn a_person_signs_in_and_a_key_never_becomes_one() {
         .expect("pem");
     let signing = EncodingKey::from_rsa_pem(pem.as_bytes()).expect("signing key");
 
-    // This process is the api; setting its environment is how a deployment
-    // configures WorkOS. Nothing else in this test binary reads these.
+    /* This process is the api; setting its environment is how a deployment
+    configures WorkOS. Both halves, because keys without a client id is the
+    configuration the api refuses to start under (F-072): the issuer is pinned
+    from the client id, and unpinned keys accept anything they ever signed. */
     unsafe {
         std::env::set_var("WORKOS_JWKS_URL", &jwks_url);
-        std::env::remove_var("WORKOS_CLIENT_ID");
+        std::env::set_var("WORKOS_CLIENT_ID", CLIENT_ID);
     }
 
     // ------------------------------------------------------------ database
@@ -112,6 +114,8 @@ async fn a_person_signs_in_and_a_key_never_becomes_one() {
     let app = api::router(AppState {
         pool: api::db::connect(&app_url),
         limits: Arc::new(RateLimiter::per_minute(10_000)),
+        // No throttle in tests: they are one caller by definition.
+        sources: Arc::new(RateLimiter::per_minute(1_000_000)),
         payloads: Arc::new(trazium_core::payload::PayloadStore::Fs(
             trazium_core::payload::FsStore::new(std::env::temp_dir().join("trazium-session-test")),
         )),
@@ -267,6 +271,34 @@ async fn a_person_signs_in_and_a_key_never_becomes_one() {
         "a token WorkOS did not sign is not a session"
     );
 
+    /* Signed by the right key, for the wrong application. WorkOS signs for
+    every client it serves, so without the issuer pinned this token — real
+    signature, real keys, someone else's tenant entirely — would be accepted
+    as a session here. That is the configuration `Workos::from_env` refuses to
+    start under, and this is what it is protecting. */
+    let now = chrono::Utc::now().timestamp();
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(KID.into());
+    let neighbour = jsonwebtoken::encode(
+        &header,
+        &json!({
+            "sub": "user_ada",
+            "sid": "session_test",
+            "org_id": "org_acme",
+            "iss": "https://api.workos.com/user_management/client_01SOMEONE_ELSE",
+            "iat": now - 10,
+            "exp": now + 3600,
+        }),
+        &signing,
+    )
+    .expect("sign");
+    let (status, _) = call(&app, "GET", "/v1/me", Some(&neighbour), None).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "a token these keys signed for another application is not a session here"
+    );
+
     // A session that names no organisation has no tenant to act in.
     let unscoped = sign(&signing, "user_ada", None, None, 3600);
     let (status, body) = call(&app, "GET", "/v1/me", Some(&unscoped), None).await;
@@ -292,6 +324,11 @@ async fn a_person_signs_in_and_a_key_never_becomes_one() {
     owner.close().await;
 }
 
+/// The client this deployment is configured for. Its tokens name it as their
+/// issuer, and tokens naming anything else are refused — which is the point of
+/// pinning it.
+const CLIENT_ID: &str = "client_01TEST";
+
 /// A token shaped like the ones AuthKit issues.
 fn sign(
     key: &EncodingKey,
@@ -304,6 +341,7 @@ fn sign(
     let mut claims = json!({
         "sub": sub,
         "sid": "session_test",
+        "iss": format!("https://api.workos.com/user_management/{CLIENT_ID}"),
         "iat": now - 10,
         "exp": now + lifetime_secs,
     });

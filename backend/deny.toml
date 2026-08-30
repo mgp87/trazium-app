@@ -1,0 +1,38 @@
+# What may travel in this binary.
+#
+# Two questions, both of which are cheaper to answer now than during a
+# customer's procurement review: is anything here published with a known
+# advisory, and is anything here licensed in a way we cannot ship.
+
+[advisories]
+# Anything with a published advisory fails the build. An exception goes here
+# with its id and a sentence — never as a lowered severity.
+yanked = "deny"
+
+[licenses]
+# Permissive only. This ships as a binary to customers, including self-hosted
+# (F-140), so a copyleft dependency arriving three levels down is a legal
+# problem discovered at the worst possible moment.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "CC0-1.0",
+  "MPL-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+# Two versions of the same crate is ordinary in a young tree and not worth
+# failing a build over; it is worth seeing.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -87,6 +87,12 @@ async fn a_replay_resumes_from_the_step_that_broke() {
     let asked = Arc::new(AtomicUsize::new(0));
     let base = provider_server(asked.clone()).await;
 
+    /* The fake provider lives on 127.0.0.1, which the engine refuses by
+    default — a `base_url` pointing inside our own network is how a definition
+    would ask the engine to fetch a metadata endpoint (F-072). A deployment
+    with the model next door says so explicitly, and so does this test. */
+    unsafe { std::env::set_var("TRAZIUM_ALLOW_INTERNAL_BASE_URLS", "1") };
+
     unsafe {
         std::env::set_var(
             "TRAZIUM_MASTER_KEY",
@@ -472,6 +478,8 @@ fn router(pool: &PgPool, payloads: Arc<PayloadStore>) -> Router {
     api::router(AppState {
         pool: pool.clone(),
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
+        // No throttle in tests: they are one caller by definition.
+        sources: Arc::new(RateLimiter::per_minute(1_000_000)),
         payloads,
         workos: api::workos::Workos::from_env(),
     })

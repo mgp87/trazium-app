@@ -326,6 +326,8 @@ fn router(pool: &PgPool) -> Router {
     api::router(AppState {
         pool: pool.clone(),
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
+        // No throttle in tests: they are one caller by definition.
+        sources: Arc::new(RateLimiter::per_minute(1_000_000)),
         payloads: Arc::new(PayloadStore::Fs(trazium_core::payload::FsStore::new(
             std::env::temp_dir().join("trazium-credentials-test"),
         ))),

@@ -1,0 +1,18 @@
+# Advisories this build knowingly carries, each with the reason it is
+# acceptable and the condition that would make it not.
+#
+# An ignore here is a decision somebody took, not a check somebody switched
+# off. Anything added must say what it is, why it cannot be fixed now, and
+# what would change that — otherwise it will still be here at the next audit
+# with nobody able to say why.
+
+[advisories]
+ignore = [
+  # RUSTSEC-2023-0071 — Marvin attack on `rsa` (timing side-channel in private
+  # key operations). `rsa` is a dev-dependency only: `crates/api/tests/session.rs`
+  # generates a throwaway keypair to sign a test token against a fake JWKS. It
+  # is not in any shipped binary, and no key it touches exists outside a test
+  # process. Upstream has no fixed release. Revisit when one lands, or when
+  # anything outside `tests/` reaches for the crate.
+  "RUSTSEC-2023-0071",
+]

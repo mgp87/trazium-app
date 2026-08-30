@@ -131,6 +131,15 @@ services:
       # which is what a production deploy that migrates in its own step does.
       MIGRATE_DATABASE_URL: postgres://trazium:trazium@db:5432/trazium
       CACHE_URL: redis://cache:6379
+      # A model living inside this network. On here because the dev stack is
+      # where somebody points a workflow at a local Ollama; in production this
+      # stays unset, so a definition cannot ask the engine to fetch a metadata
+      # endpoint and report what came back into a run.
+      TRAZIUM_ALLOW_INTERNAL_BASE_URLS: '1'
+      # Behind a proxy, the header it stamps the caller's address into — the
+      # pre-auth budget counts against that. Nothing here, because compose
+      # talks to the api directly and the socket is the caller.
+      # TRAZIUM_CLIENT_IP_HEADER: Fly-Client-IP
       # The session plane. Without it the api still serves API keys and refuses
       # every session token — which is the right way to fail when a deployment
       # has not been told who signs its users in.

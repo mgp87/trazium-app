@@ -187,6 +187,8 @@ fn router(app_url: &str, per_minute: u32) -> Router {
     api::router(AppState {
         pool: api::db::connect(app_url),
         limits: Arc::new(RateLimiter::per_minute(per_minute)),
+        // No throttle in tests: they are one caller by definition.
+        sources: Arc::new(RateLimiter::per_minute(1_000_000)),
         payloads: Arc::new(trazium_core::payload::PayloadStore::Fs(
             trazium_core::payload::FsStore::new(std::env::temp_dir().join("trazium-auth-test")),
         )),

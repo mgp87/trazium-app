@@ -341,6 +341,8 @@ fn router(pool: &PgPool, payloads: Arc<PayloadStore>) -> Router {
     api::router(AppState {
         pool: pool.clone(),
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
+        // No throttle in tests: they are one caller by definition.
+        sources: Arc::new(RateLimiter::per_minute(1_000_000)),
         payloads,
         workos: api::workos::Workos::from_env(),
     })

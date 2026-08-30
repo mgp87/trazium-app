@@ -33,6 +33,10 @@ async fn main() {
     let state = AppState {
         pool: db::connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL")),
         limits: Arc::new(RateLimiter::per_minute(per_minute)),
+        /* Per address, before a credential is known — the budget that stops a
+        stranger spending this process's CPU on argon2. Generous by design:
+        see `guard::PER_SOURCE_PER_MINUTE`. */
+        sources: Arc::new(RateLimiter::per_minute(api::guard::PER_SOURCE_PER_MINUTE)),
         payloads: Arc::new(api::payloads::from_env()),
         workos: api::workos::Workos::from_env(),
     };
@@ -76,7 +80,18 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     println!("trazium-api listening on {addr}");
-    axum::serve(listener, api::router(state))
-        .await
-        .expect("serve");
+    /* With connect info, so the pre-auth limiter has an address to count
+    against. Without it every caller in the world shares one bucket, which is
+    a limiter that protects nobody and inconveniences everybody at once.
+
+    Behind a proxy the socket is the proxy's, so production sets
+    `TRAZIUM_CLIENT_IP_HEADER` to whatever that proxy stamps the real one in
+    — and only that header is read, because anybody can send an
+    `X-Forwarded-For`. */
+    axum::serve(
+        listener,
+        api::router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .expect("serve");
 }

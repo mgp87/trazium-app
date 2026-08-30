@@ -409,6 +409,11 @@ pub async fn execute(
                     that dies between the two still says the model was
                     asked, which is the half that costs money. */
                     if let Some(metrics) = &step.metrics {
+                        /* The projection follows the event, as always. A run's
+                        token count is the sum of what its model calls
+                        reported, so it is added here rather than computed
+                        later from a scan nobody would run. */
+                        count_tokens(pool, run, metrics).await?;
                         emit(
                             pool,
                             store,
@@ -1043,6 +1048,29 @@ pub async fn resume_orphans(pool: &PgPool, store: &PayloadStore) -> Result<usize
         resumed += 1;
     }
     Ok(resumed)
+}
+
+/// Add one model call's tokens to the run's running total.
+///
+/// The events are the record and this is a projection of them — which is why
+/// it is an increment rather than a recount: the same event that says the model
+/// was asked is the one this follows, and a total assembled from anywhere else
+/// could disagree with the log.
+async fn count_tokens(pool: &PgPool, run: &Run, metrics: &Value) -> Result<(), EngineError> {
+    let spent = metrics["input_tokens"].as_i64().unwrap_or(0)
+        + metrics["output_tokens"].as_i64().unwrap_or(0);
+    if spent == 0 {
+        return Ok(());
+    }
+
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    sqlx::query("UPDATE runs SET tokens = tokens + $2 WHERE id = $1")
+        .bind(run.id)
+        .bind(spent)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// When the run began, from the projection. The engine needs a start it can

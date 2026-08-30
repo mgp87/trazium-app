@@ -400,94 +400,6 @@ export interface WorkflowDefinition {
 
 export type UsageRange = '24h' | '7d' | '30d'
 
-/** One bucket: an hour for the 24h range, a day otherwise. */
-export interface UsageBucket {
-  start: Iso
-  runs: number
-  failed: number
-  approvals: number
-  /** Latency percentiles over completed runs in the bucket. */
-  p50Ms: number
-  p95Ms: number
-  costUsd: number
-  tokensIn: number
-  tokensOut: number
-}
-
-/** A rollup by workflow, environment or trigger — same shape, one renderer. */
-export interface UsageSlice {
-  key: string
-  label: string
-  runs: number
-  failed: number
-  p95Ms: number
-  costUsd: number
-  /** Fraction of total cost, precomputed so the bar and the figure agree. */
-  share: number
-}
-
-/**
- * What a model actually cost, and what the catalogue said it would.
- *
- * `priceIn`/`priceOut` are dollars per million tokens at the rate in force for
- * the period. Keeping them alongside the totals is what makes an estimate
- * auditable: the arithmetic is visible rather than asserted.
- */
-export interface ModelUsage {
-  model: string
-  provider: string
-  calls: number
-  tokensIn: number
-  tokensOut: number
-  cachedTokensIn: number
-  priceIn: number
-  priceOut: number
-  costUsd: number
-  /** What the same traffic would have cost without prompt caching. */
-  uncachedCostUsd: number
-  /** Mean tokens out per call — the number that moves a forecast most. */
-  avgOutPerCall: number
-}
-
-export interface UsageReport {
-  range: UsageRange
-  from: Iso
-  to: Iso
-  /** 'hour' for 24h, 'day' otherwise. Drives the axis labels. */
-  grain: 'hour' | 'day'
-  buckets: UsageBucket[]
-  totals: {
-    runs: number
-    failed: number
-    approvals: number
-    costUsd: number
-    tokensIn: number
-    tokensOut: number
-    p50Ms: number
-    p95Ms: number
-    verified: number
-    divergences: number
-  }
-  byWorkflow: UsageSlice[]
-  byEnvironment: UsageSlice[]
-  byTrigger: UsageSlice[]
-  models: ModelUsage[]
-  /**
-   * Straight-line projection to the end of the calendar month from the run
-   * rate observed over `basisDays`. Deliberately the simplest method there is,
-   * because a forecast nobody can reproduce is not evidence.
-   */
-  projection: {
-    costUsd: number
-    runs: number
-    basisDays: number
-    monthToDateUsd: number
-  }
-}
-
-/* -------------------------------------------------------------------- logs */
-
-/** An event with enough run context to be read outside its run. */
 export interface LogLine extends RunEvent {
   workflow: string
   workflowName: string
@@ -504,6 +416,73 @@ export interface LogQuery {
   /** Only events belonging to runs whose chain diverges. */
   divergedOnly?: boolean
   limit?: number
+}
+
+/** One bucket: an hour for the 24h range, a day otherwise. */
+export interface UsageBucket {
+  start: Iso
+  runs: number
+  failed: number
+  approvals: number
+  /** Latency percentiles over completed runs in the bucket. */
+  p50Ms: number
+  p95Ms: number
+  tokens: number
+}
+
+/** A rollup by workflow, environment or trigger — same shape, one renderer. */
+export interface UsageSlice {
+  key: string
+  label: string
+  runs: number
+  failed: number
+  p95Ms: number
+  tokens: number
+  /** Fraction of the window's runs, precomputed so the bar and the figure agree. */
+  share: number
+}
+
+/** What a model was actually asked, from the events that reported it. */
+export interface ModelUsage {
+  model: string
+  provider: string
+  calls: number
+  tokensIn: number
+  tokensOut: number
+  /** Mean tokens out per call — the number that moves a forecast most. */
+  avgOutPerCall: number
+}
+
+/* No money here, deliberately.
+
+   Nothing in this product knows what a model costs. There is no price
+   catalogue and there will not be one until billing brings one with an
+   effective date, because a price without one silently rewrites last month's
+   figures. A spend column reading $0.00 for real traffic would be worse than
+   no column at all: zero reads as free. */
+
+export interface UsageReport {
+  range: UsageRange
+  from: Iso
+  to: Iso
+  /** 'hour' for 24h, 'day' otherwise. Drives the axis labels. */
+  grain: 'hour' | 'day'
+  buckets: UsageBucket[]
+  totals: {
+    runs: number
+    failed: number
+    approvals: number
+    tokensIn: number
+    tokensOut: number
+    p50Ms: number
+    p95Ms: number
+    verified: number
+    divergences: number
+  }
+  byWorkflow: UsageSlice[]
+  byEnvironment: UsageSlice[]
+  byTrigger: UsageSlice[]
+  models: ModelUsage[]
 }
 
 /* ----------------------------------------------------------- execution path

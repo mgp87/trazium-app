@@ -23,6 +23,7 @@ pub mod payloads;
 pub mod refs;
 pub mod runs;
 pub mod tokens;
+pub mod usage;
 pub mod verify;
 pub mod workos;
 
@@ -88,6 +89,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/workflows/{slug}/refs/{env}", put(refs::promote))
         .route("/v1/runs", get(runs::list).post(runs::create))
+        .route("/v1/usage", get(usage::report))
         .route("/v1/usage/slots", get(runs::slots))
         .route("/v1/runs/{id}", get(runs::get))
         .route("/v1/runs/{id}/cancel", post(runs::cancel))

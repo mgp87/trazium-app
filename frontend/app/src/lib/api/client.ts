@@ -490,9 +490,20 @@ export async function getSlots(): Promise<{
   )
 }
 
-/** GET /v1/usage?range= — a metered rollup, not a fold over raw runs. */
-export const getUsage = (range: UsageRange = '7d', scope?: Scope): Promise<UsageReport> =>
-  resolve(fx.usage(range, inScopeOf(scope)))
+/**
+ * GET /v1/usage?range= — what actually ran, counted from rows.
+ *
+ * A project scope narrows the slices here; the totals stay the
+ * organisation's, because a number labelled "runs this week" that quietly
+ * meant "in this project" is the kind of figure that ends up in a board pack.
+ */
+export async function getUsage(range: UsageRange = '7d', scope?: Scope): Promise<UsageReport> {
+  const report = (await api.get(`/v1/usage?range=${range}`)) as unknown as UsageReport
+  if (!scope) return report
+
+  const mine = inScopeOf(scope)
+  return { ...report, byWorkflow: report.byWorkflow.filter((s) => mine(s.key)) }
+}
 
 /**
  * GET /v1/logs — events across every run, newest first.

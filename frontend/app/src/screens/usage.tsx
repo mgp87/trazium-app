@@ -6,7 +6,7 @@ import { Btn, Metric, PageHeader, Panel, Table, Td, Th } from '#/components/ui'
 import { getUsage, type Scope } from '#/lib/api/client'
 import type { UsageRange, UsageReport, UsageSlice } from '#/lib/api/types'
 import { downloadCsv, downloadJson, exportName } from '#/lib/export'
-import { count, duration, money } from '#/lib/format'
+import { count, duration } from '#/lib/format'
 import { type Space, useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -33,15 +33,20 @@ export function loadUsage(scope: Scope, deps: { range: UsageRange }) {
   return getUsage(deps.range, scope)
 }
 
-type Tab = 'executions' | 'spend' | 'models'
+type Tab = 'executions' | 'tokens' | 'models'
 
 /* Three questions, three tabs, one rollup.
 
-   "How much did we run, and did it work" is an operator's question; "what is
-   this costing and where is it going" is a budget holder's; "which model, at
-   what rate, and what would it be without caching" is the one that decides
+   "How much did we run, and did it work" is an operator's question; "how much
+   did the models get asked, and by which workflow" is a capacity question; and
+   "which model, how often, how much does it say back" is the one that decides
    whether a workflow ships. They read the same report, so switching tabs never
-   refetches and the totals cannot disagree between them. */
+   refetches and the totals cannot disagree between them.
+
+   None of them is a money question, because nothing in this product knows a
+   price. That answer belongs to billing, which will bring a catalogue with an
+   effective date — a rate without one silently rewrites a month that already
+   closed. */
 export function UsageScreen({
   report,
   range,
@@ -99,8 +104,8 @@ export function UsageScreen({
         <Metric label={m.usage_p50()} value={duration(report.totals.p50Ms, locale)} />
         <Metric label={m.usage_p95()} value={duration(report.totals.p95Ms, locale)} />
         <Metric
-          label={m.usage_spend()}
-          value={money(report.totals.costUsd, locale)}
+          label={m.usage_tokens()}
+          value={count(report.totals.tokensIn + report.totals.tokensOut, locale)}
           tone="copper"
         />
         <Metric
@@ -114,7 +119,7 @@ export function UsageScreen({
         {(
           [
             ['executions', m.usage_tab_executions()],
-            ['spend', m.usage_tab_spend()],
+            ['tokens', m.usage_tab_tokens()],
             ['models', m.usage_tab_models()],
           ] as const
         ).map(([key, label]) => (
@@ -137,7 +142,7 @@ export function UsageScreen({
       </div>
 
       {tab === 'executions' && <Executions report={report} />}
-      {tab === 'spend' && <Spend report={report} />}
+      {tab === 'tokens' && <Tokens report={report} />}
       {tab === 'models' && <Models report={report} />}
     </>
   )
@@ -165,7 +170,7 @@ function Executions({ report }: { report: UsageReport }) {
             bad: b.failed,
             rows: [
               { label: m.usage_p95(), value: duration(b.p95Ms, locale) },
-              { label: m.usage_cost(), value: money(b.costUsd, locale) },
+              { label: m.usage_tokens(), value: count(b.tokens, locale) },
             ],
             /* Straight to the runs that made the column, over exactly this
                bucket's day — not "around then". */
@@ -231,86 +236,80 @@ function SliceTable({ slices }: { slices: UsageSlice[] }) {
         share: s.share,
         value: count(s.runs, locale),
         bad: s.runs > 0 && s.failed / s.runs > 0.05,
-        note: `${count(s.failed, locale)} ${m.usage_failed().toLowerCase()} · p95 ${duration(s.p95Ms, locale)} · ${money(s.costUsd, locale)}`,
+        note: `${count(s.failed, locale)} ${m.usage_failed().toLowerCase()} · p95 ${duration(s.p95Ms, locale)}`,
       }))}
     />
   )
 }
 
-/* ------------------------------------------------------------------ spend */
+/* ----------------------------------------------------------------- tokens */
 
-function Spend({ report }: { report: UsageReport }) {
+/* What was spent, in the only unit this product can account for.
+
+   Money is deliberately absent. Nothing here knows what a model costs: there
+   is no price catalogue, and there will not be one until billing brings one
+   with an effective date, because a price without one silently rewrites last
+   month's figures. Tokens are counted from the events that reported them, so
+   every number on this tab can be taken back to a row. */
+
+function Tokens({ report }: { report: UsageReport }) {
   const space = useSpace()
   const locale = getLocale()
   const labels = bucketLabels(report, locale)
+  const total = report.totals.tokensIn + report.totals.tokensOut
 
   return (
     <div className="grid gap-6">
-      <ChartFrame title={m.usage_chart_spend()} meta={m.usage_chart_spend_meta()}>
+      <ChartFrame title={m.usage_chart_tokens()} meta={m.usage_chart_tokens_meta()}>
         <Line
           data={report.buckets.map((b, i) => ({
             label: labels[i],
-            value: b.costUsd,
-            display: money(b.costUsd, locale),
+            value: b.tokens,
+            display: count(b.tokens, locale),
             rows: [
               { label: m.usage_runs(), value: count(b.runs, locale) },
-              {
-                label: m.usage_tokens(),
-                value: count(b.tokensIn + b.tokensOut, locale),
-              },
+              { label: m.usage_p95(), value: duration(b.p95Ms, locale) },
             ],
             ...dayLink(space, b.start),
           }))}
-          summary={m.usage_chart_spend()}
-          valueLabel={m.usage_cost()}
+          summary={m.usage_chart_tokens()}
+          valueLabel={m.usage_tokens()}
         />
       </ChartFrame>
 
-      <Panel
-        label={m.usage_projection()}
-        meta={m.usage_projection_meta({
-          days: String(report.projection.basisDays),
-        })}
-      >
+      <Panel label={m.usage_tokens()} meta={m.usage_no_pricing_meta()}>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-8">
-          <Metric label={m.usage_mtd()} value={money(report.projection.monthToDateUsd, locale)} />
-          <Metric
-            label={m.usage_month_end()}
-            value={money(report.projection.costUsd, locale)}
-            tone="copper"
-          />
-          <Metric label={m.usage_projected_runs()} value={count(report.projection.runs, locale)} />
+          <Metric label={m.usage_tokens_in()} value={count(report.totals.tokensIn, locale)} />
+          <Metric label={m.usage_tokens_out()} value={count(report.totals.tokensOut, locale)} />
           <Metric
             label={m.usage_per_run()}
-            value={money(
-              report.totals.runs ? report.totals.costUsd / report.totals.runs : 0,
-              locale,
-            )}
+            value={count(report.totals.runs ? Math.round(total / report.totals.runs) : 0, locale)}
           />
+          <Metric label={m.usage_approvals()} value={count(report.totals.approvals, locale)} />
         </div>
-        <p className="app-micro text-bone-faint mt-6 max-w-[70ch]">{m.usage_projection_note()}</p>
+        <p className="app-micro text-bone-faint mt-6 max-w-[70ch]">{m.usage_no_pricing_note()}</p>
       </Panel>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel label={m.usage_cost_by_workflow()}>
+        <Panel label={m.usage_tokens_by_workflow()}>
           <Shares
             rows={report.byWorkflow.map((s) => ({
               key: s.key,
               label: s.label,
-              share: s.share,
-              value: money(s.costUsd, locale),
-              note: `${count(s.runs, locale)} ${m.usage_runs().toLowerCase()} · ${money(s.runs ? s.costUsd / s.runs : 0, locale)}/${m.usage_run_singular()}`,
+              share: total ? s.tokens / total : 0,
+              value: count(s.tokens, locale),
+              note: `${count(s.runs, locale)} ${m.usage_runs().toLowerCase()}`,
             }))}
           />
         </Panel>
-        <Panel label={m.usage_cost_by_trigger()}>
+        <Panel label={m.usage_runs_by_trigger()}>
           <Shares
             rows={report.byTrigger.map((s) => ({
               key: s.key,
               label: s.label,
               share: s.share,
-              value: money(s.costUsd, locale),
-              note: `${count(s.runs, locale)} ${m.usage_runs().toLowerCase()}`,
+              value: count(s.runs, locale),
+              note: `${count(s.failed, locale)} ${m.usage_failed().toLowerCase()}`,
             }))}
           />
         </Panel>
@@ -323,21 +322,17 @@ function Spend({ report }: { report: UsageReport }) {
 
 function Models({ report }: { report: UsageReport }) {
   const locale = getLocale()
-  const totalModelCost = report.models.reduce((a, x) => a + x.costUsd, 0)
-  const saved = report.models.reduce((a, x) => a + (x.uncachedCostUsd - x.costUsd), 0)
-  const tokens = (n: number) => `${count(Math.round(n / 1000), locale)}k`
+  const totalCalls = report.models.reduce((a, x) => a + x.calls, 0)
 
   return (
     <div className="grid gap-6">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-8 border-b border-rule pb-6">
-        <Metric label={m.usage_model_spend()} value={money(totalModelCost, locale)} tone="copper" />
-        <Metric label={m.usage_tokens_in()} value={tokens(report.totals.tokensIn)} />
-        <Metric label={m.usage_tokens_out()} value={tokens(report.totals.tokensOut)} />
-        <Metric label={m.usage_cache_saving()} value={money(saved, locale)} tone="ok" />
+        <Metric label={m.usage_calls()} value={count(totalCalls, locale)} tone="copper" />
+        <Metric label={m.usage_tokens_in()} value={count(report.totals.tokensIn, locale)} />
+        <Metric label={m.usage_tokens_out()} value={count(report.totals.tokensOut, locale)} />
+        <Metric label={m.usage_models_used()} value={count(report.models.length, locale)} />
       </div>
 
-      {/* The rates are shown beside the totals on purpose: an estimate whose
-          arithmetic is hidden is a number you have to trust rather than check. */}
       <Table>
         <thead>
           <tr>
@@ -346,13 +341,12 @@ function Models({ report }: { report: UsageReport }) {
             <Th className="text-right">{m.usage_calls()}</Th>
             <Th className="text-right">{m.usage_tokens_in()}</Th>
             <Th className="text-right">{m.usage_tokens_out()}</Th>
-            <Th className="text-right">{m.usage_rate()}</Th>
-            <Th className="text-right">{m.usage_cost()}</Th>
+            <Th className="text-right">{m.usage_avg_out()}</Th>
           </tr>
         </thead>
         <tbody>
           {report.models.map((mo) => (
-            <tr key={mo.model}>
+            <tr key={`${mo.provider}:${mo.model}`}>
               <Td>
                 <span className="app-data text-bone">{mo.model}</span>
               </Td>
@@ -360,40 +354,26 @@ function Models({ report }: { report: UsageReport }) {
                 <span className="text-bone-faint">{mo.provider}</span>
               </Td>
               <Td className="text-right">{count(mo.calls, locale)}</Td>
-              <Td className="text-right">
-                {tokens(mo.tokensIn)}
-                <span className="text-bone-faint">
-                  {' '}
-                  · {tokens(mo.cachedTokensIn)} {m.usage_cached()}
-                </span>
-              </Td>
-              <Td className="text-right">{tokens(mo.tokensOut)}</Td>
-              <Td className="text-right">
-                <span className="app-data text-bone-faint">
-                  {mo.priceIn} / {mo.priceOut}
-                </span>
-              </Td>
-              <Td className="text-right">
-                <span className="app-data text-copper">{money(mo.costUsd, locale)}</span>
-              </Td>
+              <Td className="text-right">{count(mo.tokensIn, locale)}</Td>
+              <Td className="text-right">{count(mo.tokensOut, locale)}</Td>
+              <Td className="text-right">{count(mo.avgOutPerCall, locale)}</Td>
             </tr>
           ))}
         </tbody>
       </Table>
 
-      <p className="app-micro text-bone-faint max-w-[76ch]">{m.usage_rate_note()}</p>
+      {/* Every figure above is counted from the `llm.called` events, one per
+          call, which is why a model that ran once appears once. */}
+      <p className="app-micro text-bone-faint max-w-[76ch]">{m.usage_models_note()}</p>
 
       <Panel label={m.usage_model_share()}>
         <Shares
           rows={report.models.map((mo) => ({
-            key: mo.model,
+            key: `${mo.provider}:${mo.model}`,
             label: mo.model,
-            share: totalModelCost ? mo.costUsd / totalModelCost : 0,
-            value: money(mo.costUsd, locale),
-            note: m.usage_model_note({
-              avg: count(mo.avgOutPerCall, locale),
-              without: money(mo.uncachedCostUsd, locale),
-            }),
+            share: totalCalls ? mo.calls / totalCalls : 0,
+            value: count(mo.calls, locale),
+            note: m.usage_model_note({ avg: count(mo.avgOutPerCall, locale) }),
           }))}
         />
       </Panel>
@@ -415,12 +395,8 @@ function ExportMenu({ report, tab }: { report: UsageReport; tab: Tab }) {
           { key: 'provider', get: (r) => r.provider },
           { key: 'calls', get: (r) => r.calls },
           { key: 'tokens_in', get: (r) => r.tokensIn },
-          { key: 'cached_tokens_in', get: (r) => r.cachedTokensIn },
           { key: 'tokens_out', get: (r) => r.tokensOut },
-          { key: 'usd_per_mtok_in', get: (r) => r.priceIn },
-          { key: 'usd_per_mtok_out', get: (r) => r.priceOut },
-          { key: 'cost_usd', get: (r) => r.costUsd },
-          { key: 'cost_usd_without_cache', get: (r) => r.uncachedCostUsd },
+          { key: 'avg_out_per_call', get: (r) => r.avgOutPerCall },
         ],
         report.models,
       )
@@ -438,9 +414,7 @@ function ExportMenu({ report, tab }: { report: UsageReport; tab: Tab }) {
         { key: 'approvals', get: (b) => b.approvals },
         { key: 'p50_ms', get: (b) => b.p50Ms },
         { key: 'p95_ms', get: (b) => b.p95Ms },
-        { key: 'cost_usd', get: (b) => b.costUsd },
-        { key: 'tokens_in', get: (b) => b.tokensIn },
-        { key: 'tokens_out', get: (b) => b.tokensOut },
+        { key: 'tokens', get: (b) => b.tokens },
       ],
       report.buckets,
     )

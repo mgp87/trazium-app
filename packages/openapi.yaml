@@ -1,0 +1,861 @@
+openapi: 3.1.0
+
+# The contract, in the form a client generator reads.
+#
+# Written rather than derived, and checked rather than trusted: every path here
+# is compared against the router's own source by `crates/api/tests/docs.rs`,
+# in both directions. A route the API serves and this file omits fails the
+# build, and so does a path documented here that no longer exists. Annotating
+# forty handlers to generate this would have produced the same file with the
+# checking hidden inside a macro.
+#
+# Served at `/v1/openapi.yaml`, so a client generator points at a running
+# deployment and gets the contract that deployment actually implements.
+
+info:
+  title: Trazium
+  version: '1.0'
+  summary: A governance plane for AI workflows.
+  description: |
+    Everything the application does, it does through here. There is no
+    privileged internal route — the browser holds a session and the CLI holds a
+    key, and both arrive at the same endpoints under the same rules.
+
+    **Two planes.** A request presents either an API key (`trz_api_…`) or a
+    WorkOS session token, told apart by shape, with no falling back from one to
+    the other: a request's identity must not depend on which attempt happened
+    to succeed.
+
+    **One tenant per request.** Every table carrying customer data is behind
+    row-level security keyed on the organisation the credential resolves to.
+    Another tenant's resource and one that does not exist give the same answer.
+  contact:
+    name: Trazium
+    url: https://trazium.com
+  license:
+    name: Proprietary
+
+servers:
+  - url: https://api.trazium.com
+    description: Production
+  - url: http://localhost:8080
+    description: A local deployment
+
+security:
+  - bearer: []
+
+tags:
+  - name: Runs
+    description: Starting executions, reading them, and proving what happened.
+  - name: Definitions
+    description: Versions, addressed by the hash of their canonical form.
+  - name: Triggers
+    description: What starts a run when nobody is watching.
+  - name: Approvals
+    description: The decisions a run is waiting on.
+  - name: Secrets
+    description: Values a definition names and never holds.
+  - name: Organisation
+    description: Who is in it, and what they may do.
+  - name: Usage
+    description: What ran, and where the plan stands.
+  - name: Health
+    description: Whether this process and its database are answering.
+
+paths:
+  /v1/health:
+    get:
+      tags: [Health]
+      summary: The process is up
+      description: Public. The container's healthcheck waits on this before any token exists.
+      security: []
+      responses:
+        '200': { description: 'ok', content: { text/plain: { schema: { type: string } } } }
+
+  /v1/ready:
+    get:
+      tags: [Health]
+      summary: The database answers
+      security: []
+      responses:
+        '200': { description: Ready }
+        '503': { description: The database is unreachable }
+
+  /v1/openapi.yaml:
+    get:
+      tags: [Health]
+      summary: This document
+      description: Public, so a client generator can read the contract a deployment implements.
+      security: []
+      responses:
+        '200': { description: This file }
+
+  /v1/schema/workflow-v1.json:
+    get:
+      tags: [Definitions]
+      summary: The workflow JSON Schema
+      description: Public. A YAML language server fetches this to offer completions in an editor.
+      security: []
+      responses:
+        '200': { description: 'A JSON Schema, draft 2020-12' }
+
+  /v1/me:
+    get:
+      tags: [Organisation]
+      summary: Who is asking, and where
+      description: |
+        The smoke test, and the only endpoint both planes answer for. The
+        `principal` says which door the caller came through, because a client
+        that cannot tell a person from a pipeline will eventually show one the
+        other's affordances.
+      responses:
+        '200':
+          description: The organisation and the principal
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  org: { $ref: '#/components/schemas/Org' }
+                  principal:
+                    type: object
+                    properties:
+                      kind: { type: string, enum: [user, key] }
+                      id: { type: string }
+                      role: { type: string, enum: [owner, admin, developer, auditor] }
+                      scopes: { type: array, items: { $ref: '#/components/schemas/Scope' } }
+              example:
+                org: { id: 019402f1-0000-7000-8000-000000000000, name: Acme, slug: acme, plan: Early access }
+                principal: { kind: key, id: 019402f2-0000-7000-8000-000000000000, scopes: [read, write, deploy] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /v1/runs:
+    get:
+      tags: [Runs]
+      summary: What has executed, newest first
+      parameters:
+        - { name: workflow, in: query, schema: { type: string } }
+        - { name: env, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { $ref: '#/components/schemas/RunState' } }
+        - { name: parent, in: query, description: The replays of one run, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 500 } }
+      responses:
+        '200':
+          description: Runs
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Run' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Runs]
+      summary: Start one
+      description: |
+        Returns **202** as soon as the run and its queue entry exist — in one
+        transaction, so there is no state where a run exists and nothing is
+        going to pick it up — not when it finishes.
+
+        The version is pinned at this moment. Promote a minute later and this
+        run still says which definition it ran.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workflow]
+              properties:
+                workflow: { type: string }
+                env: { type: string, default: prod }
+                input: { description: Whatever the trigger hands the run }
+            example: { workflow: screening, env: prod, input: { decision: advance } }
+      responses:
+        '202':
+          description: The run exists and is queued
+          content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } }
+        '400': { description: 'Nothing is promoted to that environment, or the definition cannot be read' }
+        '402': { $ref: '#/components/responses/QuotaExceeded' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/runs/{id}:
+    get:
+      tags: [Runs]
+      parameters: [{ $ref: '#/components/parameters/RunId' }]
+      summary: One run
+      responses:
+        '200': { description: The run, content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/runs/{id}/cancel:
+    post:
+      tags: [Runs]
+      parameters: [{ $ref: '#/components/parameters/RunId' }]
+      summary: Ask a run to stop
+      description: |
+        Asks rather than kills. The engine stops at its next step boundary, so
+        a run never dies halfway through something. The event carries the actor,
+        which is what makes the intervention itself evidence.
+      responses:
+        '200': { description: The run, content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } } }
+        '400': { description: The run has already finished }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/runs/{id}/replay:
+    post:
+      tags: [Runs]
+      parameters: [{ $ref: '#/components/parameters/RunId' }]
+      summary: Run it again from the step that broke
+      description: |
+        A **new** run, not an edit of this one — the failure stays in the log
+        exactly as it happened. Steps the parent completed before `fromSeq` are
+        carried into the child's chain carrying `replayed_from {run, seq}`, so
+        what did not re-execute says where it came from.
+
+        Refused while the parent is still going: "the steps before seq N" is a
+        moving answer while a chain is still growing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromSeq]
+              properties: { fromSeq: { type: integer, minimum: 1 } }
+            example: { fromSeq: 87 }
+      responses:
+        '202': { description: The child run, content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } } }
+        '400': { description: 'The run is still going, or the seq is not a chain position' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/runs/{id}/events:
+    get:
+      tags: [Runs]
+      summary: The run's chain, in seq order
+      description: |
+        Paginated by `seq` rather than by offset: the log only grows at the end,
+        so a cursor cannot skip or repeat a row the way an offset can.
+
+        A payload above 32 KiB is not in its event — the event carries the hash
+        and the bytes are at `/v1/payloads/{hash}`. A client reading only
+        `payload` sees `null` for exactly the payloads worth reading.
+      parameters:
+        - { $ref: '#/components/parameters/RunId' }
+        - { name: after, in: query, description: 'Exclusive: the seq of the last event you saw', schema: { type: integer } }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 1000 } }
+      responses:
+        '200':
+          description: A page of the chain
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events: { type: array, items: { $ref: '#/components/schemas/Event' } }
+                  nextAfter: { type: [integer, 'null'], description: Null at the end of the chain }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/runs/{id}/verify:
+    post:
+      tags: [Runs]
+      parameters: [{ $ref: '#/components/parameters/RunId' }]
+      summary: Recompute the chain
+      description: |
+        Walks the chain and recomputes every hash. `exitCode` is 0 when it adds
+        up and 1 when it does not, naming the exact position — which is what
+        makes this a CI gate rather than a dashboard.
+      responses:
+        '200':
+          description: The report
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifyResult' }
+              example:
+                runId: 019402f1-0000-7000-8000-000000000000
+                chainHead: 7d4a1f6b2c9d
+                exitCode: 1
+                checks:
+                  - { name: chain.walk, verdict: fail, detail: 'seq 47: stored hash does not follow seq 46' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/logs:
+    get:
+      tags: [Runs]
+      summary: Events across every run, newest first
+      description: |
+        Answers the question somebody arrives with before they know which run.
+        The cursor is the whole sort key rather than a timestamp: events written
+        in the same microsecond are ordinary, and a time-only cursor would drop
+        one or repeat it at a page boundary.
+
+        The free-text search covers the event's own metadata and never its
+        payload — a payload is a customer's data, and searching it would be an
+        exfiltration primitive with a text box.
+      parameters:
+        - { name: q, in: query, description: 'Type, actor, node, or a run id prefix', schema: { type: string } }
+        - { name: workflow, in: query, schema: { type: string } }
+        - { name: env, in: query, schema: { type: string } }
+        - { name: type, in: query, schema: { type: string } }
+        - { name: divergedOnly, in: query, schema: { type: boolean } }
+        - { name: before, in: query, description: From the previous page's nextBefore, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 1000 } }
+      responses:
+        '200':
+          description: A page of the log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lines: { type: array, items: { $ref: '#/components/schemas/LogLine' } }
+                  nextBefore: { type: [string, 'null'] }
+
+  /v1/payloads/{hash}:
+    get:
+      tags: [Runs]
+      summary: A payload too big to travel with its event
+      description: Content addressed, so it is immutable and cacheable. May redirect to signed object storage.
+      parameters:
+        - { name: hash, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+      responses:
+        '200': { description: The canonical JSON the event hashed }
+        '307': { description: A signed URL to object storage }
+        '400': { description: Not a 64-character blake3 digest }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/definitions:
+    get:
+      tags: [Definitions]
+      summary: Every version this organisation has pushed
+      responses:
+        '200':
+          description: Versions
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Definition' } } } }
+    post:
+      tags: [Definitions]
+      summary: Push a version
+      description: |
+        Idempotent by content: the same file is the same version, whether it
+        arrives from here or from `trazium push`. YAML or JSON — the file a
+        customer commits is the artefact, and the server hashes the same either
+        way.
+      requestBody:
+        required: true
+        content:
+          application/yaml: { schema: { type: string } }
+          application/json: { schema: { type: object } }
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  defHash: { $ref: '#/components/schemas/Hash' }
+                  createdAt: { type: string, format: date-time }
+        '400': { description: The definition is not valid }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/definitions/{hash}:
+    get:
+      tags: [Definitions]
+      summary: One version, by hash
+      parameters: [{ name: hash, in: path, required: true, schema: { $ref: '#/components/schemas/Hash' } }]
+      responses:
+        '200': { description: The stored definition }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/refs:
+    get:
+      tags: [Definitions]
+      summary: Every pointer in this organisation
+      responses:
+        '200': { description: Refs, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Ref' } } } } }
+
+  /v1/environments:
+    get:
+      tags: [Definitions]
+      summary: The organisation's ordered pipeline
+      responses:
+        '200': { description: Environments }
+
+  /v1/workflows/{slug}/refs:
+    get:
+      tags: [Definitions]
+      summary: Every environment for one workflow, including the empty ones
+      parameters: [{ $ref: '#/components/parameters/Slug' }]
+      responses:
+        '200': { description: Refs, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Ref' } } } } }
+
+  /v1/workflows/{slug}/refs/{env}:
+    put:
+      tags: [Definitions]
+      summary: Move an environment's pointer
+      description: |
+        The pointer moves; the version does not change. Writes `ref.updated`
+        with the actor — a promotion nobody can prove happened is the failure
+        this product exists to prevent.
+
+        Refused when the definition names a secret the target environment does
+        not have, naming the secret.
+      parameters:
+        - { $ref: '#/components/parameters/Slug' }
+        - { name: env, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [defHash]
+              properties: { defHash: { $ref: '#/components/schemas/Hash' } }
+      responses:
+        '200': { description: The ref, content: { application/json: { schema: { $ref: '#/components/schemas/Ref' } } } }
+        '400': { description: 'The version does not exist, or a secret is missing' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/hooks/{token}:
+    post:
+      tags: [Triggers]
+      summary: The door a webhook arrives at
+      description: |
+        Public: the caller is a system somewhere holding a URL, and there is no
+        token of ours for it to present. **The URL is the credential.** When the
+        hook has a secret, an HMAC signature over the body is checked in
+        constant time.
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: {} } } }
+      responses:
+        '202': { description: A run was started }
+        '401': { description: The signature does not match the body }
+        '404': { description: No such hook }
+
+  /v1/workflows/{slug}/hooks:
+    get:
+      tags: [Triggers]
+      summary: The webhooks of one workflow
+      parameters: [{ $ref: '#/components/parameters/Slug' }]
+      responses:
+        '200': { description: 'Hooks, one per environment' }
+
+  /v1/workflows/{slug}/hooks/{env}:
+    put:
+      tags: [Triggers]
+      summary: Create or rotate a webhook
+      description: One token per workflow **and** environment — staging must not be able to fire production.
+      parameters:
+        - { $ref: '#/components/parameters/Slug' }
+        - { name: env, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 'The URL and its secret. The secret is shown once.' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Triggers]
+      summary: Remove a webhook
+      parameters:
+        - { $ref: '#/components/parameters/Slug' }
+        - { name: env, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Removed }
+
+  /v1/workflows/{slug}/schedule:
+    get:
+      tags: [Triggers]
+      summary: When this workflow fires on its own
+      parameters: [{ $ref: '#/components/parameters/Slug' }]
+      responses:
+        '200': { description: 'The schedule, and when it next fires' }
+
+  /v1/approvals:
+    get:
+      tags: [Approvals]
+      summary: What is waiting, oldest first
+      responses:
+        '200': { description: Approvals, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Approval' } } } } }
+
+  /v1/approvals/{run}/{seq}:
+    post:
+      tags: [Approvals]
+      summary: Decide one
+      description: |
+        Takes a session, an API key with `write`, or a one-approval token from
+        an email link — forwarding that email hands over one decision, not an
+        account. Whichever it was is what the event records.
+      parameters:
+        - { name: run, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: seq, in: path, required: true, schema: { type: integer } }
+        - { name: token, in: query, description: From an email link, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [granted, denied] }
+                comment: { type: string }
+      responses:
+        '200': { description: Decided; the run is re-queued }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { description: 'Already decided, never there, or another tenant''s — one answer for all three' }
+
+  /v1/secrets:
+    get:
+      tags: [Secrets]
+      summary: Names and dates, never values
+      responses:
+        '200': { description: Secrets }
+  /v1/secrets/{name}:
+    put:
+      tags: [Secrets]
+      summary: Set or rotate
+      parameters: [{ $ref: '#/components/parameters/SecretName' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [env, value]
+              properties: { env: { type: string }, value: { type: string } }
+      responses:
+        '200': { description: Stored }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Secrets]
+      summary: Remove
+      parameters: [{ $ref: '#/components/parameters/SecretName' }]
+      responses:
+        '200': { description: Removed }
+
+  /v1/credentials:
+    get:
+      tags: [Secrets]
+      summary: Provider keys, by name and last four characters
+      responses:
+        '200': { description: Credentials }
+    post:
+      tags: [Secrets]
+      summary: Store a provider key
+      description: Validated against the provider unless `skipValidation`. A value goes in and never comes out.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, provider, env, value]
+              properties:
+                name: { type: string }
+                provider: { type: string }
+                env: { type: string }
+                value: { type: string }
+                skipValidation: { type: boolean }
+      responses:
+        '201': { description: Stored }
+        '400': { description: The provider refused the key }
+  /v1/credentials/{name}:
+    delete:
+      tags: [Secrets]
+      summary: Remove a provider key
+      parameters: [{ $ref: '#/components/parameters/SecretName' }]
+      responses:
+        '200': { description: Removed }
+
+  /v1/org:
+    patch:
+      tags: [Organisation]
+      summary: Rename the organisation
+      description: The slug does not follow — it is in bookmarked URLs and issued tokens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 120 } } }
+      responses:
+        '200': { description: The new name }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/members:
+    get:
+      tags: [Organisation]
+      summary: Everybody in this organisation
+      description: '`read`, not `admin`: a list only an owner can open is a list nobody checks.'
+      responses:
+        '200': { description: Members, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Member' } } } } }
+
+  /v1/members/{id}:
+    patch:
+      tags: [Organisation]
+      summary: Change what somebody may do
+      description: |
+        An organisation always has an owner — the last one cannot be demoted.
+        Only an owner grants ownership, and an API key holds `admin` without
+        being anybody, so it cannot.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [role], properties: { role: { type: string, enum: [owner, admin, developer, auditor] } } }
+      responses:
+        '200': { description: The member }
+        '400': { description: This is the last owner }
+        '403': { $ref: '#/components/responses/NotOwner' }
+    delete:
+      tags: [Organisation]
+      summary: End a membership
+      description: The person's record stays — every event they wrote names them.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Removed }
+        '403': { $ref: '#/components/responses/NotOwner' }
+
+  /v1/tokens:
+    get:
+      tags: [Organisation]
+      summary: The keys this organisation has issued
+      description: Session only. Issuing credentials is a person's act.
+      responses:
+        '200': { description: Tokens }
+        '403': { description: An API key cannot reach this }
+    post:
+      tags: [Organisation]
+      summary: Issue a key
+      description: The secret comes back from this one call and from nowhere else — the server keeps an argon2 hash and the prefix.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                scopes: { type: array, items: { $ref: '#/components/schemas/Scope' } }
+                kind: { type: string, enum: [api, mcp], default: api }
+                expiresInDays: { type: [integer, 'null'] }
+      responses:
+        '201': { description: 'The token, and its secret, once' }
+  /v1/tokens/{id}:
+    delete:
+      tags: [Organisation]
+      summary: Revoke a key
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Revoked }
+
+  /v1/usage:
+    get:
+      tags: [Usage]
+      summary: What ran, and where the plan stands
+      description: |
+        Counted from rows. Every interval in the window appears, including the
+        empty ones — a chart that omits them lies about the shape of a day.
+
+        **No money in it.** Nothing here knows what a model costs, and a spend
+        column reading `$0.00` for real traffic would be worse than no column.
+      parameters:
+        - { name: range, in: query, schema: { type: string, enum: ['24h', '7d', '30d'], default: '7d' } }
+      responses:
+        '200': { description: The report, content: { application/json: { schema: { $ref: '#/components/schemas/UsageReport' } } } }
+        '400': { description: Not a range }
+
+  /v1/usage/slots:
+    get:
+      tags: [Usage]
+      summary: How busy this organisation is, and how busy it may be
+      responses:
+        '200': { description: 'Running, queued, and the concurrency limit' }
+
+  /v1/metrics:
+    get:
+      tags: [Usage]
+      summary: Prometheus text for whatever scrapes this deployment
+      description: |
+        Aggregate only, and behind a credential like everything else — a scrape
+        endpoint left open is a public read of how busy a company is.
+      responses:
+        '200': { description: 'Prometheus exposition format', content: { text/plain: { schema: { type: string } } } }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        `trz_api_…` for a key, or a WorkOS session token. The prefix decides
+        which plane, and there is no falling back to the other.
+
+  parameters:
+    RunId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Slug: { name: slug, in: path, required: true, schema: { type: string } }
+    SecretName: { name: name, in: path, required: true, schema: { type: string } }
+
+  responses:
+    Unauthenticated:
+      description: No credential, or not one we issued
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Valid, but this scope may not
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotOwner:
+      description: An owner's act, and a key is not a person
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Absent, or another tenant's — the same answer either way
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    QuotaExceeded:
+      description: The plan's monthly allowance is spent. Runs already going are unaffected.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      description: The code is the stable part; the message is written for a person.
+      properties:
+        code: { type: string }
+        message: { type: string }
+      example: { code: quota_exceeded, message: 'this organisation has started 10000 runs this month and its plan allows 10000. The count resets on 1 October. Runs already going are unaffected.' }
+
+    Hash:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: A blake3 digest over the canonical form.
+
+    Scope: { type: string, enum: [read, write, deploy, admin, ingest] }
+    RunState: { type: string, enum: [pending, running, waiting_approval, completed, failed, cancelled] }
+
+    Org:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        plan: { type: string }
+
+    Run:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        workflow: { type: string }
+        workflowName: { type: string }
+        env: { type: string }
+        defHash: { $ref: '#/components/schemas/Hash' }
+        state: { $ref: '#/components/schemas/RunState' }
+        trigger: { type: string, enum: [webhook, cron, manual] }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: [string, 'null'], format: date-time }
+        durationMs: { type: [integer, 'null'] }
+        steps: { type: integer }
+        chainOk: { type: [boolean, 'null'], description: Null until verify has walked this run }
+        divergesAt: { type: [integer, 'null'] }
+        tokens: { type: integer }
+        parentRunId: { type: [string, 'null'], format: uuid, description: Set when this run is a replay }
+        resumedFrom: { type: [integer, 'null'] }
+
+    Event:
+      type: object
+      properties:
+        seq: { type: integer }
+        runId: { type: string, format: uuid }
+        type: { type: string, examples: [run.started, step.completed, llm.called, approval.granted] }
+        actor: { type: string }
+        node: { type: [string, 'null'] }
+        payload: { description: Absent above the inline limit; fetch by payloadHash }
+        payloadHash: { $ref: '#/components/schemas/Hash' }
+        payloadBytes: { type: integer }
+        prevHash: { type: string }
+        eventHash: { $ref: '#/components/schemas/Hash' }
+        createdAt: { type: string, format: date-time }
+
+    LogLine:
+      allOf:
+        - $ref: '#/components/schemas/Event'
+        - type: object
+          properties:
+            workflow: { type: string }
+            workflowName: { type: string }
+            env: { type: string }
+            runState: { $ref: '#/components/schemas/RunState' }
+
+    Definition:
+      type: object
+      properties:
+        defHash: { $ref: '#/components/schemas/Hash' }
+        name: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    Ref:
+      type: object
+      properties:
+        workflow: { type: string }
+        env: { type: string }
+        hash: { oneOf: [{ $ref: '#/components/schemas/Hash' }, { type: 'null' }] }
+        previousHash: { type: [string, 'null'] }
+        updatedBy: { type: [string, 'null'] }
+        updatedAt: { type: [string, 'null'], format: date-time }
+
+    Approval:
+      type: object
+      properties:
+        runId: { type: string, format: uuid }
+        seq: { type: integer }
+        workflow: { type: string }
+        env: { type: string }
+        node: { type: string }
+        question: { type: string }
+        summary: { type: string }
+        requestedAt: { type: string, format: date-time }
+        waitingMs: { type: integer }
+
+    Member:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [owner, admin, developer, auditor] }
+        status: { type: string, enum: [active, invited] }
+        lastActive: { type: [string, 'null'], format: date-time }
+        joinedAt: { type: string, format: date-time }
+
+    VerifyResult:
+      type: object
+      properties:
+        runId: { type: string, format: uuid }
+        chainHead: { type: string }
+        exitCode: { type: integer, enum: [0, 1] }
+        checks:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              verdict: { type: string, enum: [pass, fail] }
+              detail: { type: string }
+
+    UsageReport:
+      type: object
+      properties:
+        range: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        grain: { type: string, enum: [hour, day] }
+        buckets: { type: array, items: { type: object } }
+        totals: { type: object }
+        byWorkflow: { type: array, items: { type: object } }
+        byEnvironment: { type: array, items: { type: object } }
+        byTrigger: { type: array, items: { type: object } }
+        models: { type: array, items: { type: object } }
+        plan:
+          type: object
+          properties:
+            runsUsed: { type: integer }
+            runsAllowed: { type: integer, description: Zero means unmetered }
+            resetsAt: { type: string, format: date-time }
+            retentionDays: { type: integer }
+            concurrency: { type: integer }
+            oldestRun: { type: [string, 'null'], format: date-time }

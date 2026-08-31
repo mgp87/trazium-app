@@ -279,6 +279,7 @@ function PlanBars({ plan }: { plan: PlanStanding }) {
       </div>
 
       {metered && (
+        // biome-ignore lint/a11y/useSemanticElements: <meter> cannot be given a fill this design can style consistently across browsers; the ARIA role carries the same information
         <div
           className="h-1.5 bg-rule mt-3"
           role="meter"

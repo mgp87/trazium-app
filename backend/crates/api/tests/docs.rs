@@ -230,6 +230,60 @@ fn the_node_reference_does_not_promise_more_than_the_engine_runs() {
     );
 }
 
+/// The contract still describes this build.
+///
+/// Written rather than derived, so this is the thing that makes it true: every
+/// path the router serves appears in the spec, and every path the spec
+/// documents is served. A client generated from a spec that has drifted is a
+/// client that fails at runtime against endpoints its author never doubted.
+#[test]
+fn the_openapi_spec_matches_the_router() {
+    let router = source("crates/api/src/lib.rs");
+    let spec = repo("packages/openapi.yaml");
+
+    let served: BTreeSet<String> = router
+        .split(".route(")
+        .skip(1)
+        .filter_map(|rest| {
+            let open = rest.find('"')?;
+            let close = rest[open + 1..].find('"')?;
+            Some(rest[open + 1..open + 1 + close].to_string())
+        })
+        .filter(|p| p.starts_with("/v1"))
+        .collect();
+
+    /* Paths in the spec are the keys under `paths:` — two spaces, a slash, and
+    a colon at the end of the line. */
+    let documented: BTreeSet<String> = spec
+        .lines()
+        .filter_map(|line| {
+            let path = line.strip_prefix("  ")?.strip_suffix(':')?;
+            path.starts_with("/v1").then(|| path.to_string())
+        })
+        .collect();
+
+    let missing: Vec<&String> = served.difference(&documented).collect();
+    assert!(
+        missing.is_empty(),
+        "the api serves these and packages/openapi.yaml does not describe them: \
+         {missing:#?}\nA generated client would not know they exist."
+    );
+
+    let gone: Vec<&String> = documented.difference(&served).collect();
+    assert!(
+        gone.is_empty(),
+        "the spec describes paths this build does not serve: {gone:#?}\nA \
+         generated client would call them and get a 404 with our name on it."
+    );
+
+    /* And the spec is the one the binary serves, not a file beside it that
+    drifted — the route reads it at compile time from this path. */
+    assert!(
+        router.contains("packages/openapi.yaml"),
+        "the served spec is no longer this file"
+    );
+}
+
 #[test]
 fn the_documentation_links_resolve() {
     /* A reference whose links 404 is a reference somebody stops trusting after

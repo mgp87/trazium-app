@@ -75,6 +75,11 @@ fn routes() -> Router<AppState> {
         .route("/v1/hooks/{token}", post(hooks::receive))
         // Public: a YAML language server fetching the schema carries no token.
         .route("/v1/schema/workflow-v1.json", get(definitions::schema))
+        /* Public: a client generator points at a deployment and gets the
+        contract that deployment implements. Compiled in rather than read from
+        disk, so the binary carries its own contract and a container with no
+        working directory still serves it. */
+        .route("/v1/openapi.yaml", get(openapi))
         .route("/v1/ready", get(ready))
         // Authenticated.
         .route("/v1/me", get(tokens::me))
@@ -154,6 +159,17 @@ async fn metrics(
         )],
         metrics.render(),
     ))
+}
+
+/// `GET /v1/openapi.yaml` — the contract, for whatever generates a client.
+async fn openapi() -> impl axum::response::IntoResponse {
+    (
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/yaml; charset=utf-8",
+        )],
+        include_str!("../../../../packages/openapi.yaml"),
+    )
 }
 
 async fn ready(State(pool): State<PgPool>) -> (StatusCode, &'static str) {

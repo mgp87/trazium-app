@@ -492,68 +492,6 @@ pub async fn runs(
         .collect())
 }
 
-/// `trazium runs --watch` — the same list, kept current.
-///
-/// The command a person leaves open on a second monitor while a deploy goes
-/// out. Three decisions make it usable rather than merely alive:
-///
-/// **It only draws when something changed.** A screen that repaints every two
-/// seconds is a screen whose motion means nothing, and the eye stops reading
-/// it. Redrawing on change means motion *is* the signal.
-///
-/// **It clears and reprints rather than appending.** A watch that scrolls is a
-/// log; this is a view of what is true now, and the terminal's own scrollback
-/// keeps the history if somebody wants it.
-///
-/// **It stops on its own** when nothing is running or queued and something was
-/// — the deploy finished, and a command that has answered the question should
-/// give the prompt back rather than wait to be killed.
-pub async fn watch(
-    client: &Client,
-    workflow: Option<&str>,
-    state: Option<&str>,
-) -> Result<Vec<String>> {
-    let mut previous: Vec<String> = Vec::new();
-    let mut saw_activity = false;
-
-    loop {
-        let lines = runs(client, workflow, state).await?;
-
-        if lines != previous {
-            /* Clear and home, which every terminal since the seventies
-            understands and which needs no dependency to say. */
-            print!("\x1b[2J\x1b[H");
-            println!("{}", header());
-            for line in &lines {
-                println!("{line}");
-            }
-            println!("\n  watching — ctrl-c to stop");
-            use std::io::Write;
-            std::io::stdout().flush().ok();
-            previous = lines.clone();
-        }
-
-        let busy = lines
-            .iter()
-            .any(|l| l.contains("running") || l.contains("pending"));
-        if busy {
-            saw_activity = true;
-        } else if saw_activity {
-            // Everything that was going has stopped. That is the answer.
-            return Ok(lines);
-        }
-
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    }
-}
-
-fn header() -> String {
-    format!(
-        "  {:<36}  {:<10} {:<18} {:<8} {:>7}  {}",
-        "RUN", "STATE", "WORKFLOW", "ENV", "TOOK", "VERSION"
-    )
-}
-
 /// `trazium diff` — what changed between two versions.
 ///
 /// Between two definitions, not two files: the arguments are hashes or paths,

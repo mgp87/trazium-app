@@ -18,7 +18,10 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Cell, List, ListItem, ListState, Paragraph, Row, Table},
+    widgets::{
+        Block, BorderType, Borders, Cell, Gauge, List, ListItem, ListState, Paragraph, Row,
+        Sparkline, Table,
+    },
 };
 use serde_json::Value;
 
@@ -601,6 +604,301 @@ fn when(iso: &str) -> String {
     format!("{date} {time}")
 }
 
+/* ------------------------------------------------------------------ watch
+
+`trazium runs --watch` — the screen somebody leaves open while a deploy goes
+out.
+
+The dashboard answers "what is live". This answers "what is happening", and
+the difference is entirely about motion: a run appears, works, and lands,
+and the eye should catch each of those without reading a word.
+
+Three things earn their place on it.
+
+**A gauge per running run**, against that tenant's own step limit rather
+than a guess. A run at step four of a possible five hundred is nearly
+nothing done, and a spinner would have implied otherwise.
+
+**A sparkline that builds as you watch.** Nobody has a history to show at
+the moment this starts, so it draws one — how many runs were going at each
+poll. A deploy that spikes and drains looks different from one that spikes
+and stays, and that shape is the whole reason to leave this open.
+
+**A verdict line** that says the one thing worth knowing: still going, or
+everything landed and how many failed. */
+
+/// What the watch has seen since it started.
+struct Watching {
+    runs: Vec<Value>,
+    /// Runs in flight at each poll, oldest first. Bounded by the width of any
+    /// terminal anybody uses.
+    activity: Vec<u64>,
+    limit: i64,
+    /// Whether anything has been in flight at all — the difference between
+    /// "nothing yet" and "all done".
+    saw_activity: bool,
+}
+
+impl Watching {
+    fn busy(&self) -> usize {
+        self.runs
+            .iter()
+            .filter(|r| matches!(r["state"].as_str(), Some("running" | "pending")))
+            .count()
+    }
+
+    fn counted(&self, state: &str) -> usize {
+        self.runs
+            .iter()
+            .filter(|r| r["state"].as_str() == Some(state))
+            .count()
+    }
+
+    fn settled(&self) -> bool {
+        self.saw_activity && self.busy() == 0
+    }
+}
+
+/// Watch runs until nothing is left going, or until somebody presses q.
+pub async fn watch(client: &Client, workflow: Option<&str>, state: Option<&str>) -> Result<()> {
+    let mut filter = String::new();
+    for (key, value) in [("workflow", workflow), ("state", state)] {
+        if let Some(value) = value {
+            filter.push(if filter.is_empty() { '?' } else { '&' });
+            filter.push_str(&format!("{key}={value}"));
+        }
+    }
+
+    /* The tenant's own ceiling, so a progress bar means something. Asked once:
+    a limit does not move while somebody watches a deploy. */
+    let limit = client
+        .send(reqwest::Method::GET, "/v1/usage/slots", None)
+        .await
+        .ok()
+        .and_then(|v| v["maxSteps"].as_i64())
+        .unwrap_or(500);
+
+    let mut seen = Watching {
+        runs: client.runs(&filter).await.unwrap_or_default(),
+        activity: Vec::new(),
+        limit,
+        saw_activity: false,
+    };
+
+    let mut terminal = ratatui::init();
+    let mut last_poll = std::time::Instant::now();
+    let outcome = loop {
+        if seen.busy() > 0 {
+            seen.saw_activity = true;
+        }
+
+        if let Err(e) = terminal.draw(|frame| draw_watch(frame, &seen, workflow)) {
+            break Err(e.into());
+        }
+
+        /* Leaves when the deploy has landed. A command that has answered the
+        question should give the prompt back rather than wait to be killed —
+        but it draws the final state first, which the order above guarantees. */
+        if seen.settled() {
+            break Ok(());
+        }
+
+        if event::poll(Duration::from_millis(200))?
+            && let Event::Key(key) = event::read()?
+            && key.kind == KeyEventKind::Press
+            && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
+        {
+            break Ok(());
+        }
+
+        /* Two seconds between fetches, however often the loop spins for a key
+        press. A watch that polled on every keystroke would be a watch that
+        rate-limits itself out of its own tenant's budget. */
+        if last_poll.elapsed() >= Duration::from_secs(2) {
+            seen.runs = client.runs(&filter).await.unwrap_or(seen.runs);
+            seen.activity.push(seen.busy() as u64);
+            if seen.activity.len() > 240 {
+                seen.activity.remove(0);
+            }
+            last_poll = std::time::Instant::now();
+        }
+    };
+
+    ratatui::restore();
+    outcome
+}
+
+fn draw_watch(frame: &mut Frame, seen: &Watching, workflow: Option<&str>) {
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // what is being watched
+            Constraint::Length(4), // how busy it has been
+            Constraint::Min(6),    // the runs
+            Constraint::Length(1), // the verdict
+        ])
+        .split(frame.area());
+
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("  watching  ", Style::default().fg(FAINT)),
+            Span::styled(
+                workflow.unwrap_or("every workflow"),
+                Style::default().fg(BONE).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("   {} in flight", seen.busy()),
+                Style::default().fg(if seen.busy() > 0 { COPPER } else { FAINT }),
+            ),
+        ])),
+        rows[0],
+    );
+
+    /* The shape of the deploy. A spike that drains looks different from one
+    that stays, and that difference is the reason to leave this open. */
+    frame.render_widget(
+        Sparkline::default()
+            .block(panel(" in flight "))
+            .data(&seen.activity)
+            .style(Style::default().fg(COPPER)),
+        rows[1],
+    );
+
+    running_runs(frame, rows[2], seen);
+
+    let verdict = if seen.settled() {
+        let failed = seen.counted("failed");
+        if failed > 0 {
+            Span::styled(
+                format!(
+                    "  everything landed — {} completed, {failed} failed",
+                    seen.counted("completed")
+                ),
+                Style::default().fg(BAD),
+            )
+        } else {
+            Span::styled(
+                format!(
+                    "  everything landed — {} completed",
+                    seen.counted("completed")
+                ),
+                Style::default().fg(GOOD),
+            )
+        }
+    } else {
+        Span::styled("  q to stop watching", Style::default().fg(FAINT))
+    };
+    frame.render_widget(Paragraph::new(Line::from(verdict)), rows[3]);
+}
+
+/// The runs themselves, with a gauge on the ones still going.
+fn running_runs(frame: &mut Frame, area: Rect, seen: &Watching) {
+    let inner = panel(" runs ");
+    let body = inner.inner(area);
+    frame.render_widget(inner, area);
+
+    let shown = body.height as usize;
+    let lines = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints(vec![Constraint::Length(1); shown])
+        .split(body);
+
+    for (row, run) in seen.runs.iter().take(shown).enumerate() {
+        let state = run["state"].as_str().unwrap_or("");
+        let tone = match state {
+            "completed" => GOOD,
+            "failed" => BAD,
+            "running" | "pending" => COPPER,
+            _ => FAINT,
+        };
+
+        let columns = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Length(14), // which run
+                Constraint::Length(20), // which workflow
+                Constraint::Length(12), // state
+                Constraint::Min(12),    // progress, or how long it took
+            ])
+            .split(lines[row]);
+
+        let text = |value: &str, colour: Color| {
+            Paragraph::new(Line::from(Span::styled(
+                format!(" {value}"),
+                Style::default().fg(colour),
+            )))
+        };
+
+        frame.render_widget(
+            text(&short(run["id"].as_str().unwrap_or("")), FAINT),
+            columns[0],
+        );
+        frame.render_widget(
+            text(run["workflow"].as_str().unwrap_or(""), BONE),
+            columns[1],
+        );
+        frame.render_widget(text(state, tone), columns[2]);
+
+        if matches!(state, "running" | "pending") {
+            /* Against the tenant's own ceiling, so the bar means something. A
+            run at step four of a possible five hundred has barely started, and
+            a spinner would have implied otherwise. */
+            let steps = run["steps"].as_i64().unwrap_or(0);
+            let ratio = (steps as f64 / seen.limit.max(1) as f64).clamp(0.0, 1.0);
+            frame.render_widget(
+                Gauge::default()
+                    .gauge_style(Style::default().fg(COPPER))
+                    .ratio(ratio)
+                    .label(format!("{steps} steps")),
+                columns[3],
+            );
+        } else {
+            let took = run["durationMs"]
+                .as_i64()
+                .map(|ms| format!("{ms}ms"))
+                .unwrap_or_else(|| "—".into());
+            frame.render_widget(text(&took, FAINT), columns[3]);
+        }
+    }
+}
+
+/// The watch screen, rendered into a string. Same reason as `preview`: a
+/// layout is only checked by drawing it.
+pub fn watch_preview(width: u16, height: u16, still_going: bool) -> String {
+    let seen = Watching {
+        runs: vec![
+            serde_json::json!({"id":"019402f1-0000-7000-8000-000000000000","workflow":"screening",
+                               "state": if still_going { "running" } else { "completed" },
+                               "steps":140,"durationMs": if still_going { serde_json::Value::Null } else { serde_json::json!(9_400) }}),
+            serde_json::json!({"id":"019402f0-0000-7000-8000-000000000000","workflow":"onboarding",
+                               "state":"completed","steps":9,"durationMs":412}),
+            serde_json::json!({"id":"019402ef-0000-7000-8000-000000000000","workflow":"screening",
+                               "state":"failed","steps":4,"durationMs":1200}),
+        ],
+        activity: vec![0, 1, 3, 5, 4, 2, 1, 1],
+        limit: 500,
+        saw_activity: true,
+    };
+
+    let backend = ratatui::backend::TestBackend::new(width, height);
+    let mut terminal = ratatui::Terminal::new(backend).expect("a terminal");
+    terminal
+        .draw(|frame| draw_watch(frame, &seen, Some("screening")))
+        .expect("a frame");
+
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,6 +985,59 @@ mod tests {
 
     /// A terminal nobody resized to fit us still has to render, and the panels
     /// still have to say what they are.
+    /// What somebody watching a deploy actually sees.
+    #[test]
+    fn the_watch_says_what_is_happening() {
+        let screen = watch_preview(100, 24, true);
+
+        assert!(
+            screen.contains("screening"),
+            "what is being watched: {screen}"
+        );
+        assert!(
+            screen.contains("in flight"),
+            "how busy it has been, as a shape rather than a number: {screen}"
+        );
+
+        /* A run still going shows how far it has got against the tenant's own
+        ceiling. A spinner would have implied that step four of five hundred
+        was progress. */
+        assert!(
+            screen.contains("140 steps"),
+            "a gauge on the running one: {screen}"
+        );
+
+        // And one that has landed shows what it took instead.
+        assert!(screen.contains("412ms"), "{screen}");
+
+        // While anything is still going, the footer offers the way out.
+        assert!(screen.contains("q to stop"), "{screen}");
+
+        /* And once everything has landed, the verdict — which is the line
+        somebody came back to the terminal to read. One failure means the
+        deploy is not fine, so saying "everything landed" without the count
+        would be the wrong answer. */
+        let after = watch_preview(100, 24, false);
+        assert!(after.contains("everything landed"), "{after}");
+        assert!(
+            after.contains("1 failed"),
+            "the verdict counts them: {after}"
+        );
+    }
+
+    #[test]
+    fn the_watch_survives_any_terminal() {
+        /* Same reasoning as the dashboard: a layout that panics on a narrow
+        terminal is a layout that panics on somebody's split pane. */
+        for (width, height) in [(40, 10), (80, 24), (200, 60), (30, 8)] {
+            let screen = watch_preview(width, height, true);
+            assert!(
+                screen.lines().count() <= height as usize,
+                "{width}x{height} drew outside itself"
+            );
+        }
+    }
+
     #[test]
     fn any_terminal_size_renders() {
         for (w, h) in [(20u16, 8u16), (40, 12), (80, 24), (200, 60)] {

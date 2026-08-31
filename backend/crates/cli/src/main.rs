@@ -196,13 +196,10 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
             watch,
         } => {
             let client = Client::new(Config::load()?);
-            let lines = if watch {
-                trazium_cli::watch(&client, workflow.as_deref(), state.as_deref()).await?
+            if watch {
+                tui::watch(&client, workflow.as_deref(), state.as_deref()).await?;
             } else {
-                runs(&client, workflow.as_deref(), state.as_deref()).await?
-            };
-            if !watch {
-                for line in lines {
+                for line in runs(&client, workflow.as_deref(), state.as_deref()).await? {
                     println!("{line}");
                 }
             }

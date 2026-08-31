@@ -78,6 +78,7 @@ at the head, so an offset would walk backwards while you read it.
 | `PUT` | `/v1/workflows/{slug}/refs/{env}` | `deploy` — `{"defHash": "…"}`. Moves the pointer, writes the event. |
 | `GET` | `/v1/environments` | `read` — the organisation's ordered pipeline. |
 | `GET` | `/v1/schema/workflow-v1.json` | public — the JSON Schema, for editors. |
+| `GET` | `/v1/openapi.yaml` | public — the OpenAPI 3.1 contract, for whatever generates a client. |
 
 ```bash
 curl -X POST $API/v1/definitions -H "authorization: Bearer $TOKEN" \
@@ -192,5 +193,23 @@ and a finding all point at.
 
 **`verify` is a gate, not a report.** It exits 1 naming the position where the
 chain stops adding up, which is what makes it useful in CI.
+
+## Generating a client
+
+The contract is [`packages/openapi.yaml`](../packages/openapi.yaml), OpenAPI
+3.1, and a running deployment serves its own copy at `/v1/openapi.yaml` — so a
+generator points at the deployment it will actually talk to.
+
+```bash
+curl -sS $API/v1/openapi.yaml -o trazium.yaml
+npx @openapitools/openapi-generator-cli generate \
+  -i trazium.yaml -g typescript-fetch -o ./trazium-client
+```
+
+The spec is written rather than derived from annotations, and checked rather
+than trusted: `crates/api/tests/docs.rs` fails the build when the router serves
+a path the spec omits **or** the spec documents one that no longer exists. A
+client generated from a drifted spec is a client that fails at runtime against
+endpoints its author never doubted.
 
 See also: **[CLI](cli.md)** — every one of these has a command.

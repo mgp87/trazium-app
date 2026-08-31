@@ -135,10 +135,32 @@ trazium runs --watch                              # and keep it current
 ```
 
 `--watch` is the one you leave open on a second monitor while a deploy goes
-out. It redraws only when something changed — a screen that repaints every two
-seconds is one whose motion means nothing — and it **stops on its own** when
-everything that was running has finished, because a command that has answered
-the question should give the prompt back.
+out:
+
+```
+  watching  screening   1 in flight
+┌  in flight  ────────────────────────────────────────────────────────┐
+│  ▁█▄                                                                │
+│ ▃███▆▃▃                                                             │
+└─────────────────────────────────────────────────────────────────────┘
+┌  runs  ─────────────────────────────────────────────────────────────┐
+│ 019402f1-000  screening    running    ███████████    140 steps      │
+│ 019402f0-000  onboarding   completed  412ms                         │
+│ 019402ef-000  screening    failed     1200ms                        │
+└─────────────────────────────────────────────────────────────────────┘
+  everything landed — 2 completed, 1 failed
+```
+
+Three things earn their place. **A gauge per running run**, against your own
+step limit rather than a guess — a run at step four of a possible five hundred
+has barely started, and a spinner would imply otherwise. **A sparkline that
+builds as you watch**: a deploy that spikes and drains looks different from one
+that spikes and stays, and that shape is the reason to leave this open. And a
+**verdict** when everything lands, with the failures counted — "everything
+landed" without the number would be the wrong answer.
+
+It **stops on its own** once nothing is running, because a command that has
+answered the question should give the prompt back. `q` leaves early.
 
 ## diff
 

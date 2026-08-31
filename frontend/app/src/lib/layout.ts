@@ -71,7 +71,8 @@ export function layout(def: WorkflowDefinition): WorkflowDefinition {
   const layers: string[][] = []
   for (const node of def.nodes) {
     const at = depth.get(node.id) ?? 0
-    ;(layers[at] ??= []).push(node.id)
+    layers[at] ??= []
+    layers[at].push(node.id)
   }
 
   const row = new Map<string, number>()
@@ -79,7 +80,9 @@ export function layout(def: WorkflowDefinition): WorkflowDefinition {
     if (index === 0) {
       /* The first layer keeps the order the file gave it, which is the order
          somebody wrote and therefore the order they expect. */
-      layer.forEach((id, n) => row.set(id, n))
+      layer.forEach((id, n) => {
+        row.set(id, n)
+      })
       return
     }
 
@@ -99,7 +102,9 @@ export function layout(def: WorkflowDefinition): WorkflowDefinition {
 
     ;[...layer]
       .sort((a, b) => (barycentre.get(a) ?? 0) - (barycentre.get(b) ?? 0))
-      .forEach((id, n) => row.set(id, n))
+      .forEach((id, n) => {
+        row.set(id, n)
+      })
   })
 
   /* ---------------------------------------------------- coordinates */

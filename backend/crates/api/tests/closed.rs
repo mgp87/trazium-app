@@ -6,7 +6,7 @@
 //! tomorrow is in this test tomorrow. A hand-written list would pass forever
 //! while the one endpoint somebody forgot to guard sat outside it.
 //!
-//! Four routes are public, each for a reason that is about somebody who
+//! Five routes are public, each for a reason that is about somebody who
 //! genuinely has no token:
 //!
 //!   - `/v1/health` and `/v1/ready`, which the container's healthcheck and
@@ -15,7 +15,9 @@
 //!     system somewhere holding a link, and there is no token of ours for it
 //!     to present;
 //!   - `/v1/schema/workflow-v1.json`, which a YAML language server fetches to
-//!     offer completions in an editor.
+//!     offer completions in an editor;
+//!   - `/v1/openapi.yaml`, which a client generator reads before it has a
+//!     client to authenticate with.
 //!
 //! The approval-decision route is the fifth case and not quite either: it
 //! takes a session, a key, *or* a token signed for exactly one approval. With
@@ -43,11 +45,17 @@ const TEST_DB: &str = "trazium_closed_test";
 
 /// Routes that answer without a credential, and why. Anything not here must
 /// refuse — including anything added after this was written.
-const PUBLIC: [&str; 4] = [
+const PUBLIC: [&str; 5] = [
     "/v1/health",
     "/v1/ready",
     "/v1/hooks/{token}",
     "/v1/schema/workflow-v1.json",
+    /* The contract, for whatever generates a client — which by definition has
+    no token yet. It describes the shape of the API and no instance of
+    anything: the same shape is in the public documentation, and a product
+    that relied on nobody knowing its endpoints would be relying on the wrong
+    thing. */
+    "/v1/openapi.yaml",
 ];
 
 /// Every route pattern the router serves, read from its own source.

@@ -17,6 +17,7 @@ trigger.*  logic.branch  logic.merge  logic.filter  logic.loop
 validate.assert  code.custom
 model.llm  model.agent   approval
 connection.http  connection.slack  connection.email
+connection.rag  connection.graphrag
 ```
 <!-- executable:end -->
 
@@ -255,7 +256,9 @@ with no network; these post the invoice.
 | `connection.email` | ✅ | One message through Resend. |
 | `connection.sheets` | ⬜ | Append to a Google Sheet. Needs service-account OAuth. |
 | `connection.sql` | ⬜ | Query a database. |
-| `connection.s3` · `connection.sftp` · `connection.rag` | ⬜ | Object storage, file transfer, retrieval. |
+| `connection.rag` | ✅ | Retrieval, from the service you already run. |
+| `connection.graphrag` | ✅ | The same, from a knowledge graph: matches plus the entities and relations behind them. |
+| `connection.s3` · `connection.sftp` | ⬜ | Object storage, file transfer. |
 
 ```yaml
 - id: notify_erp
@@ -286,6 +289,75 @@ the second request yourself if you need to.
 link-local, or a name with no domain is refused. A deployment with its services
 on one network sets `TRAZIUM_ALLOW_INTERNAL_BASE_URLS` and takes that decision
 knowingly.
+
+### Bring your own retrieval
+
+Trazium does not host a vector database. One that insisted would be asking you
+to move your corpus into a second place with a second set of access rules,
+which is the opposite of the job — so these point at whatever you already run:
+your pgvector, your Weaviate, your in-house service on an internal address.
+
+```yaml
+- id: context
+  type: connection.rag
+  config:
+    endpoint: https://rag.internal/query
+    credentials: "{{secrets.rag_key}}"     # sent as a bearer token
+    query: "{{ input.question }}"
+    top_k: 5
+    filters: { jurisdiction: EU }
+
+- id: answer
+  type: model.llm
+  config:
+    prompt: |
+      Answer using only this:
+      {{ context.context }}
+```
+
+The obvious question is why this is a node rather than a `connection.http`
+with a body template. The answer is the shape of the answer. Every retrieval
+service returns the same idea — matches, each with text and a score — under a
+different name for it, so a workflow built on raw HTTP needs to know which
+flavour it is talking to in *every* prompt downstream. This normalises once, at
+the edge:
+
+```json
+{ "query": "...", "count": 5, "context": "the texts, joined",
+  "matches": [{ "id": "…", "text": "…", "score": 0.91, "metadata": { … } }] }
+```
+
+Swapping providers becomes a change to one node instead of to every template
+that quotes it. `matches`, `results`, `documents`, `chunks`, `hits`, `data`, and
+a bare list are all recognised; so are `text`, `content`, `chunk`,
+`page_content` and `body` inside a match. If yours uses none of them, say where
+to look with `matches_at: data.hits` and `text_at: passage` — an explicit path
+that finds nothing is an error rather than a quiet fall back to guessing.
+
+Metadata is kept whole. Citations, permissions and filters all live there, and
+a node that dropped what it did not recognise would be the reason a source link
+cannot be rendered.
+
+**GraphRAG** is the same node with a graph's answer. It sends `hops` and an
+optional `entity` to start from, and reads back `entities` and `relations`
+alongside the matches — under `entities`/`nodes`/`vertices` and
+`relations`/`relationships`/`edges`/`triples`, or wherever `entities_at` and
+`relations_at` say.
+
+```yaml
+- id: neighbourhood
+  type: connection.graphrag
+  config:
+    endpoint: https://graph.internal/query
+    credentials: "{{secrets.graph_key}}"
+    query: "Who signed off on this?"
+    entity: "{{ input.contract_id }}"
+    hops: 2
+```
+
+Both go out through the same request path as every other connection, so the
+SSRF guard, the timeouts, the size ceiling, the retry rules and the redactor
+apply without being restated.
 
 ## People
 

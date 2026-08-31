@@ -35,6 +35,7 @@ pub const KINDS: &[&str] = &[
     "code.custom",
     "connection.email",
     "connection.http",
+    "connection.graphrag",
     "connection.rag",
     "connection.s3",
     "connection.sftp",

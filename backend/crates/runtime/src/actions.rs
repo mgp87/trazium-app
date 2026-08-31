@@ -545,3 +545,365 @@ mod tests {
         assert_eq!(plain.parsed(), json!("ok"));
     }
 }
+
+/* -------------------------------------------------------------- retrieval
+
+Bring your own retrieval.
+
+Trazium does not host a vector database, and a governance plane that
+insisted on one would be asking every customer to move their corpus into a
+second place with a second set of access rules — which is the opposite of
+the job. So `connection.rag` and `connection.graphrag` point at whatever
+the customer already runs: their pgvector, their Weaviate, their in-house
+service behind an internal endpoint.
+
+Which raises the obvious question of why these are nodes at all rather than
+a `connection.http` with a body template. The answer is the shape of the
+answer. Every retrieval service returns the same idea — matches, each with
+text and a score — under a different name for it, so a workflow built on
+raw HTTP has to know which flavour it is talking to in every prompt
+downstream. These normalise once, at the edge, and everything after reads
+`{{ context.matches }}` no matter what is behind it. Swapping providers
+becomes a change to one node instead of to every template that quotes it.
+
+The request goes through `request` like any other, so the SSRF guard, the
+timeouts, the byte ceiling, the retry rules and the redactor all apply
+without being restated here. */
+
+/// Where the matches are in a response, and what a match looks like.
+///
+/// Explicit paths win; otherwise these are tried in order. They are the names
+/// the common services actually use, and the reason a customer usually has to
+/// configure nothing.
+const MATCH_KEYS: &[&str] = &["matches", "results", "documents", "chunks", "hits", "data"];
+const TEXT_KEYS: &[&str] = &[
+    "text",
+    "content",
+    "chunk",
+    "page_content",
+    "body",
+    "document",
+];
+const SCORE_KEYS: &[&str] = &["score", "relevance", "similarity", "distance"];
+const ENTITY_KEYS: &[&str] = &["entities", "nodes", "vertices"];
+const RELATION_KEYS: &[&str] = &["relations", "relationships", "edges", "triples"];
+
+/// The first of `keys` this object has, or the value at an explicit path.
+fn pick<'a>(body: &'a Value, explicit: Option<&str>, keys: &[&str]) -> Option<&'a Value> {
+    if let Some(path) = explicit {
+        /* An explicit path that finds nothing is an error rather than a
+        fallback: somebody who wrote `matches_at: results` and got the
+        auto-detected answer instead would have a workflow that works until
+        the day the service adds a `data` field. */
+        return body.pointer(&format!("/{}", path.replace('.', "/")));
+    }
+    keys.iter().find_map(|key| body.get(*key))
+}
+
+/// One match, in the shape everything downstream reads.
+fn as_match(raw: &Value, text_at: Option<&str>) -> Value {
+    // A service that returns bare strings is returning the text itself.
+    if let Value::String(text) = raw {
+        return json!({ "text": text, "score": Value::Null, "id": Value::Null, "metadata": {} });
+    }
+
+    let text = pick(raw, text_at, TEXT_KEYS)
+        .map(|v| match v {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        })
+        .unwrap_or_default();
+
+    json!({
+        "id": raw.get("id").or_else(|| raw.get("_id")).cloned().unwrap_or(Value::Null),
+        "text": text,
+        "score": SCORE_KEYS.iter().find_map(|k| raw.get(*k)).cloned().unwrap_or(Value::Null),
+        /* Kept whole rather than flattened. Filters, citations and permissions
+        all live here, and a node that dropped what it did not recognise would
+        be the reason a citation cannot be rendered. */
+        "metadata": raw
+            .get("metadata")
+            .or_else(|| raw.get("meta"))
+            .cloned()
+            .unwrap_or_else(|| json!({})),
+    })
+}
+
+/// Ask a retrieval service, and normalise what it says.
+///
+/// `graph` adds the fields a GraphRAG service expects and reads back the
+/// entities and relations it returns — the two differ by that and nothing
+/// else, which is why they are one function rather than two that drift.
+pub async fn retrieve(
+    node: &trazium_core::def::Node,
+    input: &Value,
+    graph: bool,
+) -> Result<Step, String> {
+    let config = &node.config;
+    let string = |key: &str| config.get(key).and_then(Value::as_str);
+
+    let endpoint = crate::llm::render(string("endpoint").unwrap_or_default(), input);
+    if endpoint.is_empty() {
+        return Err(format!(
+            "`{}` needs an `endpoint` — this is bring-your-own retrieval, so it \
+             points at the service you already run",
+            node.id
+        ));
+    }
+
+    let query = crate::llm::render(string("query").unwrap_or_default(), input);
+    if query.trim().is_empty() {
+        return Err(format!("`{}` needs a `query` to retrieve for", node.id));
+    }
+
+    let mut body = json!({ "query": query });
+    let object = body.as_object_mut().expect("just built");
+    if let Some(k) = config.get("top_k").and_then(Value::as_u64) {
+        object.insert("top_k".into(), json!(k));
+    }
+    if let Some(filters) = config.get("filters") {
+        object.insert("filters".into(), filters.clone());
+    }
+    if graph {
+        /* How far the service may walk from what it matched. Bounded here as
+        well as there: a depth somebody typed as 50 is a request that will
+        either time out or return a subgraph nothing downstream can read. */
+        object.insert(
+            "hops".into(),
+            json!(
+                config
+                    .get("hops")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(2)
+                    .min(6)
+            ),
+        );
+        if let Some(entity) = string("entity") {
+            object.insert("entity".into(), json!(crate::llm::render(entity, input)));
+        }
+    }
+    // Anything the service needs that this does not know about.
+    if let Some(extra) = config.get("body").and_then(Value::as_object) {
+        for (k, v) in extra {
+            object.insert(k.clone(), v.clone());
+        }
+    }
+
+    let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
+    /* Resolved before this step ran, so a `{{secrets.*}}` here is already the
+    key — and already known to the redactor, which is why it can be put in a
+    header without appearing in the log. */
+    if let Some(key) = string("credentials").filter(|k| !k.is_empty()) {
+        headers.push(("authorization".into(), format!("Bearer {key}")));
+    }
+    if let Some(extra) = config.get("headers").and_then(Value::as_object) {
+        for (k, v) in extra {
+            headers.push((
+                k.clone(),
+                crate::llm::render(v.as_str().unwrap_or_default(), input),
+            ));
+        }
+    }
+
+    let sent = request(
+        "POST",
+        &endpoint,
+        &headers,
+        Some(&body.to_string()),
+        Bounds::of(config),
+    )
+    .await?;
+
+    if !(200..300).contains(&sent.status) {
+        return Err(format!(
+            "`{endpoint}` answered {} — {}",
+            sent.status,
+            sent.body.chars().take(200).collect::<String>()
+        ));
+    }
+
+    let answer = sent.parsed();
+    let text_at = string("text_at");
+
+    /* A response that is already a list is the list. Otherwise the matches are
+    under one of the usual names, or wherever `matches_at` says. */
+    let found = match &answer {
+        Value::Array(_) => Some(&answer),
+        other => pick(other, string("matches_at"), MATCH_KEYS),
+    };
+    let matches: Vec<Value> = found
+        .and_then(Value::as_array)
+        .map(|list| list.iter().map(|m| as_match(m, text_at)).collect())
+        .ok_or_else(|| {
+            format!(
+                "`{}` could not find the matches in what `{endpoint}` returned — \
+                 set `matches_at` to the field they are under",
+                node.id
+            )
+        })?;
+
+    let mut output = json!({
+        "input": input,
+        "query": query,
+        "count": matches.len(),
+        /* One string, joined, alongside the structured matches. Nearly every
+        use of this ends up in a prompt, and making every workflow write the
+        same join is making every workflow get the separator slightly
+        different. */
+        "context": matches
+            .iter()
+            .filter_map(|m| m["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        "matches": matches,
+    });
+
+    if graph {
+        let object = output.as_object_mut().expect("just built");
+        for (field, keys) in [("entities", ENTITY_KEYS), ("relations", RELATION_KEYS)] {
+            object.insert(
+                field.into(),
+                pick(&answer, string(&format!("{field}_at")), keys)
+                    .cloned()
+                    .unwrap_or_else(|| json!([])),
+            );
+        }
+    }
+
+    Ok(Step {
+        output,
+        branch: None,
+        metrics: Some(json!({
+            "url": endpoint,
+            "method": "POST",
+            "status": sent.status,
+            "latency_ms": sent.latency_ms,
+            "attempts": sent.attempts,
+            "matches": matches.len(),
+        })),
+    })
+}
+
+#[cfg(test)]
+mod retrieval_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn node(config: serde_json::Map<String, Value>) -> trazium_core::def::Node {
+        trazium_core::def::Node {
+            id: "context".into(),
+            kind: "connection.rag".into(),
+            position: None,
+            config: config.into_iter().collect(),
+        }
+    }
+
+    fn cfg(pairs: &[(&str, Value)]) -> trazium_core::def::Node {
+        node(
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_retrieval_node_says_what_it_needs() {
+        let missing = retrieve(&cfg(&[]), &json!({}), false).await.unwrap_err();
+        assert!(
+            missing.contains("bring-your-own"),
+            "and says why there is no default: {missing}"
+        );
+
+        let no_query = retrieve(
+            &cfg(&[("endpoint", json!("https://rag.test/q"))]),
+            &json!({}),
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(no_query.contains("query"), "{no_query}");
+    }
+
+    #[test]
+    fn every_flavour_of_answer_becomes_the_same_shape() {
+        /* The reason this is a node rather than a `connection.http`. Each of
+        these is a real service's idea of the same answer; a workflow built on
+        raw HTTP would need a different template for each. */
+        for (what, body) in [
+            (
+                "matches/text/score",
+                json!({ "matches": [{ "id": "a", "text": "hello", "score": 0.9 }] }),
+            ),
+            (
+                "results/content",
+                json!({ "results": [{ "id": "a", "content": "hello", "relevance": 0.9 }] }),
+            ),
+            (
+                "documents/page_content",
+                json!({ "documents": [{ "_id": "a", "page_content": "hello" }] }),
+            ),
+            ("a bare list", json!([{ "id": "a", "chunk": "hello" }])),
+            ("bare strings", json!({ "chunks": ["hello"] })),
+        ] {
+            let found = match &body {
+                Value::Array(_) => Some(&body),
+                other => pick(other, None, MATCH_KEYS),
+            }
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("{what}: the matches are found"));
+
+            let first = as_match(&found[0], None);
+            assert_eq!(first["text"], "hello", "{what}");
+        }
+    }
+
+    #[test]
+    fn metadata_is_kept_whole() {
+        /* Citations, permissions and filters all live here. A node that
+        dropped what it did not recognise would be the reason a source link
+        cannot be rendered. */
+        let m = as_match(
+            &json!({ "text": "x", "metadata": { "url": "https://s/1", "page": 4 } }),
+            None,
+        );
+        assert_eq!(m["metadata"]["url"], "https://s/1");
+        assert_eq!(m["metadata"]["page"], 4);
+    }
+
+    #[test]
+    fn an_explicit_path_is_not_a_hint() {
+        /* Somebody who wrote `matches_at: hits.docs` and silently got the
+        auto-detected `data` instead would have a workflow that works until the
+        day their service adds a field. */
+        let body =
+            json!({ "data": [{ "text": "wrong" }], "hits": { "docs": [{ "text": "right" }] } });
+        let chosen = pick(&body, Some("hits.docs"), MATCH_KEYS).expect("the path resolves");
+        assert_eq!(chosen[0]["text"], "right");
+        assert!(
+            pick(&body, Some("nowhere"), MATCH_KEYS).is_none(),
+            "a path that finds nothing does not fall back"
+        );
+    }
+
+    #[test]
+    fn a_graph_answer_carries_its_entities_and_relations() {
+        let body = json!({
+            "matches": [{ "text": "Ada worked at Acme" }],
+            "nodes": [{ "id": "ada" }, { "id": "acme" }],
+            "relationships": [{ "from": "ada", "to": "acme", "type": "worked_at" }],
+        });
+        assert_eq!(
+            pick(&body, None, ENTITY_KEYS)
+                .and_then(Value::as_array)
+                .map(Vec::len),
+            Some(2)
+        );
+        assert_eq!(
+            pick(&body, None, RELATION_KEYS)
+                .and_then(Value::as_array)
+                .map(Vec::len),
+            Some(1)
+        );
+    }
+}

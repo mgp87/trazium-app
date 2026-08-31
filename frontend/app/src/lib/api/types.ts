@@ -285,6 +285,7 @@ export type NodeKind =
   | 'connection.http'
   | 'connection.sql'
   | 'connection.rag'
+  | 'connection.graphrag'
   | 'connection.slack'
   | 'connection.email'
   | 'connection.sheets'

@@ -677,6 +677,13 @@ async fn run_node(
         "connection.slack" => crate::actions::slack(node, input).await,
         "connection.email" => crate::actions::email(node, input).await,
 
+        /* Bring your own retrieval: these point at whatever the customer
+        already runs. Two kinds rather than one because a graph answer carries
+        entities and relations a plain one does not, and a workflow that has to
+        check whether they are there is a workflow that gets it wrong. */
+        "connection.rag" => crate::actions::retrieve(node, input, false).await,
+        "connection.graphrag" => crate::actions::retrieve(node, input, true).await,
+
         /* The only node that stops rather than doing something. It is not an
         error and not a failure: the run waits for a person, and waiting is
         what it was asked to do. */

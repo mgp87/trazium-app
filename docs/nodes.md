@@ -173,6 +173,76 @@ A loop that only counted could spend a fortune in ten turns on a long context;
 one that only budgeted could spin cheaply forever. Both bounds are checked, and
 hitting either stops the run cleanly with the turns so far kept.
 
+An agent's edges are **what it may reach for, not what happens next**. The run's
+path ends at the agent; whether a tool ran at all is the model's decision, and
+what it decided is in the transcript. A tool is never executed a second time as
+an ordinary step.
+
+### The harness
+
+A model is not an agent. An agent is a model plus the thing that decides which
+of its requests become actions — so that thing is a block in the definition,
+hashed with everything else. A different harness is a different version, and
+which rules were in force during a run is in the run's own log.
+
+```yaml
+- id: refunds
+  type: model.agent
+  config:
+    provider: anthropic
+    model: claude-sonnet-4-5
+    credentials: "{{secrets.anthropic_key}}"
+    prompt: "Resolve this refund request."
+    harness:
+      on_violation: block          # block (default) or fail
+      tools:
+        refund:
+          credentials: "{{secrets.stripe_write}}"   # scoped to this tool
+          args_schema:                              # checked BEFORE the call
+            type: object
+            required: [amount, order]
+            properties:
+              amount: { type: integer, minimum: 1, maximum: 5000 }
+          output_schema:                            # checked before the model sees it
+            type: object
+            required: [status]
+            properties:
+              status: { type: string, pattern: "^(refunded|declined)$" }
+          retry: { attempts: 3, backoff_ms: 200 }
+        lookup:
+          credentials: "{{secrets.stripe_read}}"
+      stop:
+        consecutive_errors: 3
+        output_matches: ["(?i)i cannot"]
+```
+
+| Rule | |
+|---|---|
+| **allowlist** | Naming any tool makes `tools` an allowlist. A tool drawn on the canvas but left out is refused — and is not even described to the model, so you do not pay for the tokens to tempt it. |
+| **`args_schema`** | JSON Schema, checked **before the tool runs**. A model that asks to refund `-1` is refused at the door rather than after the money moved. |
+| **`output_schema`** | The guard on the way back. Also JSON Schema — which is where `pattern` lives, so a regex guard and a shape guard are one language rather than two. |
+| **`retry`** | Per tool, opt-in. The default is one attempt: the engine cannot know whether a call charged a card, so repeating one has to be your decision. Capped at 10. |
+| **`credentials`** | Scoped per tool, not per agent. An agent that reads customers and issues refunds should not hold one key that does both — then a read tool compromised by its own input cannot move money. |
+| **`stop`** | Consecutive failures, or the model saying something that means it is stuck. A loop that only counts iterations will happily burn ten of them repeating one error. |
+
+**`block` refuses the call and tells the model why**; the run continues and it
+gets to try something else. **`fail`** stops the run. Block is the default,
+because most violations are a model being wrong rather than a system being
+compromised, and killing a run over a malformed argument teaches people to
+loosen their rules.
+
+Every violation is a `harness.violation` event carrying the rule that fired,
+the tool, what actually happened, and the hash of the harness that said so.
+
+**A harness fails closed.** One that does not parse — an invalid schema, an
+unknown action, a pattern that does not compile — stops the run at deploy
+rather than being skipped. A control that silently does nothing when it is
+misconfigured is worse than no control, because somebody is relying on it.
+
+`on_violation: approval` is **not available yet** and is refused rather than
+accepted quietly: resuming an approval re-enters the agent from the start,
+which would re-run tools it already called.
+
 ## Connections
 
 The nodes that touch the world. Everything above could be replayed on a laptop

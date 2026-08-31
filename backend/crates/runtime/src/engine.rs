@@ -544,6 +544,19 @@ fn next_node(
     from: &str,
     branch: Option<&str>,
 ) -> Result<Option<String>, EngineError> {
+    /* An agent's outgoing edges are the tools it may reach for, not the steps
+    that follow it — that is what makes its reach reviewable on the canvas.
+    Walking into them afterwards would run a tool a second time, which for a
+    `logic.merge` is invisible and for a `connection.http` is a second POST.
+    The path ends at the agent; what it did is in its transcript. */
+    if def
+        .nodes
+        .iter()
+        .any(|n| n.id == from && n.kind == "model.agent")
+    {
+        return Ok(None);
+    }
+
     let outgoing: Vec<_> = def.edges.iter().filter(|e| e.from == from).collect();
     if outgoing.is_empty() {
         return Ok(None);
@@ -1324,7 +1337,22 @@ async fn run_agent(
     input: &Value,
 ) -> Result<Step, String> {
     let bounds = crate::agent::Bounds::of(node);
-    let tools = crate::agent::tools_of(def, &node.id);
+
+    /* The harness is read first and its problems are fatal. A run that
+    proceeds with a harness it could not understand is a run somebody believes
+    is governed and is not — see `harness`. */
+    let harness = crate::harness::Harness::of(node)?;
+
+    let mut tools = crate::agent::tools_of(def, &node.id);
+    if let Some(harness) = &harness {
+        /* A forbidden tool is not offered in the first place. The check before
+        every call is still there and is the one that matters — a model can
+        name a tool it was never told about — but there is no reason to put a
+        temptation in the prompt and pay for the tokens to describe it. */
+        if !harness.tools.is_empty() {
+            tools.retain(|t| harness.rules(&t.name).is_some());
+        }
+    }
     if tools.is_empty() {
         return Err(format!(
             "`{}` is an agent with no tools — connect the nodes it may use",
@@ -1345,6 +1373,9 @@ async fn run_agent(
     let mut transcript: Vec<Value> = Vec::new();
     let mut spent = 0i64;
     let mut iteration = 0i64;
+    /* Reset by any call that works. What a stop condition counts is a loop
+    going nowhere, not a total — one flaky call in twenty is a flaky call. */
+    let mut consecutive_errors = 0u32;
 
     loop {
         if let Some(why) = bounds.exceeded(iteration, spent) {
@@ -1413,7 +1444,16 @@ async fn run_agent(
                     "transcript": transcript,
                 }),
                 branch: None,
-                metrics: Some(completion.as_event(config("provider"), &prompt)),
+                metrics: Some({
+                    let mut m = completion.as_event(config("provider"), &prompt);
+                    /* Which rules were in force. The definition's hash already
+                    covers the harness, but answering that from a run should
+                    not require fetching a definition and reading it. */
+                    if let (Some(harness), Some(m)) = (&harness, m.as_object_mut()) {
+                        m.insert("harness".into(), Value::String(harness.hash.clone()));
+                    }
+                    m
+                }),
             });
         };
 
@@ -1431,13 +1471,119 @@ async fn run_agent(
                 )
             })?;
 
-        let result =
-            match Box::pin(run_node(pool, store, run, def, tool_node, &use_.arguments)).await {
-                Ok(step) => step.output,
-                // A tool that failed is an answer, not the end: the model is told
-                // and gets to decide what to do about it.
-                Err(why) => json!({ "error": why }),
-            };
+        /* Everything the harness can decide without running anything: is this
+        tool allowed, and are these arguments acceptable. Before the call, so a
+        refund of -1 is a refused message rather than a refunded -1. */
+        let mut refused = harness
+            .as_ref()
+            .and_then(|h| h.before(&use_.name, &use_.arguments));
+
+        /* Credentials are scoped per tool rather than per agent. An agent that
+        may read customers and issue refunds should not hold one key that does
+        both — if the read tool is compromised by its own input, the key it
+        holds cannot move money. */
+        let scoped;
+        let tool_node = match harness
+            .as_ref()
+            .and_then(|h| h.rules(&use_.name))
+            .and_then(|r| r.credentials.as_deref())
+        {
+            Some(secret) if refused.is_none() => {
+                let mut node = tool_node.clone();
+                node.config
+                    .insert("credentials".into(), Value::String(secret.into()));
+                scoped = node;
+                &scoped
+            }
+            _ => tool_node,
+        };
+
+        let result = if let Some(violation) = &refused {
+            violation.as_refusal()
+        } else {
+            let retry = harness
+                .as_ref()
+                .and_then(|h| h.rules(&use_.name))
+                .map(|r| r.retry)
+                .unwrap_or_default();
+
+            let mut attempt = 1;
+            loop {
+                match Box::pin(run_node(pool, store, run, def, tool_node, &use_.arguments)).await {
+                    Ok(step) => {
+                        /* The guard on the way back. A tool that answered
+                        something this workflow does not accept is not an
+                        answer the model gets to reason from. */
+                        match harness
+                            .as_ref()
+                            .and_then(|h| h.after(&use_.name, &step.output))
+                        {
+                            Some(violation) => {
+                                let refusal = violation.as_refusal();
+                                refused = Some(violation);
+                                break refusal;
+                            }
+                            None => break step.output,
+                        }
+                    }
+                    /* A tool that failed is an answer, not the end: the model
+                    is told and gets to decide what to do about it — after the
+                    harness has had the retries it asked for. Retrying is opt
+                    in, because the engine cannot know whether a call charged a
+                    card. */
+                    Err(_) if attempt < retry.attempts => {
+                        attempt += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(
+                            retry.backoff_ms * u64::from(attempt - 1),
+                        ))
+                        .await;
+                    }
+                    Err(why) => break json!({ "error": why }),
+                }
+            }
+        };
+
+        /* One place where a violation becomes a fact in the log, whichever
+        rule produced it. `block` refuses this call and lets the model try
+        something else; `fail` stops the run. */
+        if let (Some(violation), Some(harness)) = (&refused, &harness) {
+            let action = harness.action();
+            emit(
+                pool,
+                store,
+                run,
+                "harness.violation",
+                Some(&node.id),
+                violation.event(iteration, action, &harness.hash),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+            if action == crate::harness::Action::Fail {
+                return Err(violation.detail.clone());
+            }
+        }
+
+        let failed = refused.is_some() || result.get("error").is_some();
+        consecutive_errors = if failed { consecutive_errors + 1 } else { 0 };
+
+        /* The two conditions that mean this is not going to work, checked long
+        before an iteration budget would notice. */
+        if let Some(harness) = &harness
+            && let Some(stop) = harness.should_stop(consecutive_errors, &completion.text)
+        {
+            emit(
+                pool,
+                store,
+                run,
+                "harness.violation",
+                Some(&node.id),
+                stop.event(iteration, crate::harness::Action::Fail, &harness.hash),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            return Err(stop.detail);
+        }
 
         /* The question is asked once, at the top of the conversation. Every
         turn after it appends what the model said and what the tool answered,

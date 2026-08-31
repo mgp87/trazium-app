@@ -13,6 +13,7 @@ pub mod actions;
 pub mod agent;
 pub mod engine;
 pub mod events;
+pub mod harness;
 pub mod llm;
 pub mod net;
 pub mod notify;

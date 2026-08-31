@@ -7,7 +7,10 @@
 //!   3. a budget that runs out stops the run cleanly, with a sentence saying
 //!      which bound was reached;
 //!   4. the tools are the nodes the agent points at, and a model asking for
-//!      anything else is refused.
+//!      anything else is refused;
+//!   5. the harness (F-150): a tool outside the allowlist is refused by name,
+//!      and a bad argument is refused *before* the tool runs — proved by the
+//!      tool leaving no step behind, not by reading a message.
 //!
 //! The model is a real HTTP server that plays a scripted agent: two tool calls,
 //! then an answer. Scripted rather than random, because what is being tested is
@@ -232,7 +235,193 @@ async fn an_agent_reaches_for_its_tools_and_every_turn_is_evidence() {
         "and how far it got before stopping: {why}"
     );
 
+    // ------------------------------------------------------- 4. the harness
+    /* The rules are in the definition, so this is a deploy like any other and
+    the model is the same kind of scripted offender: it reaches for a tool it
+    is not allowed, then calls one it is allowed with an argument the harness
+    refuses, then answers. */
+    let offender = scripted_offender().await;
+    let run = deploy_and_run(&app, &key, &harnessed(&offender)).await;
+    let id = run["id"].as_str().expect("an id").to_string();
+    let events = events_of(&app, &key, &id).await;
+
+    let violations: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["type"] == "harness.violation")
+        .collect();
+    assert_eq!(
+        violations.len(),
+        2,
+        "both refusals are events: {violations:?}"
+    );
+
+    assert_eq!(violations[0]["payload"]["rule"], "tool.not_allowed");
+    assert_eq!(violations[0]["payload"]["tool"], "wire");
+    assert!(
+        violations[0]["payload"]["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("refund"),
+        "the refusal names what it may use instead: {}",
+        violations[0]["payload"]["detail"]
+    );
+
+    assert_eq!(violations[1]["payload"]["rule"], "arguments.invalid");
+    assert_eq!(violations[1]["payload"]["tool"], "refund");
+    assert_eq!(violations[1]["payload"]["action"], "block");
+
+    /* The claim the whole feature rests on, and the only way to prove it is
+    the absence of a step: `refund` was asked for and never ran, so nothing
+    downstream of it happened either. A message saying "refused" would be
+    consistent with a refund that already went out. */
+    assert!(
+        !events
+            .iter()
+            .any(|e| e["type"] == "step.completed" && e["node"] == "refund"),
+        "the tool never ran: {:?}",
+        events
+            .iter()
+            .filter(|e| e["type"] == "step.completed")
+            .map(|e| e["node"].clone())
+            .collect::<Vec<_>>()
+    );
+
+    /* Blocked, not killed: the model was told and got to finish. A harness
+    that ends the run on every malformed argument teaches people to switch it
+    off. */
+    assert_eq!(run["state"], "completed", "{run}");
+
+    /* Which rules were in force, answerable without fetching a definition. It
+    rides on the call's own event, which is where the rest of a model call's
+    metrics already are. */
+    let called = events
+        .iter()
+        .rfind(|e| e["type"] == "llm.called" && e["node"] == "agent")
+        .expect("the agent's model call");
+    let pinned = called["payload"]["harness"]
+        .as_str()
+        .expect("the harness hash rides with the call");
+    assert_eq!(pinned.len(), 64, "a blake3 hash: {pinned}");
+    assert_eq!(
+        violations[0]["payload"]["harness"], pinned,
+        "and it is the same harness that refused"
+    );
+
     owner.close().await;
+}
+
+/// The same workflow with rules: a refund tool bounded to sensible amounts, a
+/// wire tool drawn on the canvas and deliberately left off the allowlist.
+fn harnessed(base: &str) -> String {
+    format!(
+        r#"
+version: 1
+name: screening
+nodes:
+  - id: inbound
+    type: trigger.manual
+  - id: agent
+    type: model.agent
+    config:
+      provider: anthropic
+      model: claude-sonnet-4-5
+      base_url: {base}
+      credentials: "{{{{secrets.model_key}}}}"
+      prompt: "Refund this order"
+      max_iterations: 5
+      harness:
+        on_violation: block
+        tools:
+          refund:
+            args_schema:
+              type: object
+              required: [amount]
+              properties:
+                amount:
+                  type: integer
+                  minimum: 1
+                  maximum: 5000
+  - id: refund
+    type: logic.merge
+    config:
+      description: Refund an order
+  - id: wire
+    type: logic.merge
+    config:
+      description: Send a bank transfer
+edges:
+  - {{ from: inbound, to: agent }}
+  - {{ from: agent, to: refund }}
+  - {{ from: agent, to: wire }}
+"#
+    )
+}
+
+/// A model that does the two things a harness exists to stop, then gives up.
+async fn scripted_offender() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let turns = Arc::new(AtomicUsize::new(0));
+
+    let app = Router::new().route(
+        "/v1/messages",
+        post(move |req: AxumRequest| {
+            let turns = turns.clone();
+            async move {
+                let body = axum::body::to_bytes(req.into_body(), 1 << 20)
+                    .await
+                    .unwrap_or_default();
+                let sent: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+
+                /* Defence in depth, and worth asserting: a tool the harness
+                does not allow is never described to the model in the first
+                place. The check before every call is still what enforces it —
+                a model can name a tool nobody offered, which is exactly what
+                the first turn below does. */
+                let offered: Vec<String> = sent["tools"]
+                    .as_array()
+                    .map(|ts| {
+                        ts.iter()
+                            .filter_map(|t| t["name"].as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                assert_eq!(offered, vec!["refund"], "`wire` is not even offered");
+
+                let content = match turns.fetch_add(1, Ordering::SeqCst) {
+                    0 => json!([
+                        { "type": "text", "text": "A transfer would be quicker." },
+                        { "type": "tool_use", "id": "u1", "name": "wire",
+                          "input": { "iban": "DE00" } },
+                    ]),
+                    1 => json!([
+                        { "type": "text", "text": "Refunding, generously." },
+                        { "type": "tool_use", "id": "u2", "name": "refund",
+                          "input": { "amount": -1 } },
+                    ]),
+                    _ => json!([
+                        { "type": "text", "text": "I could not complete the refund." },
+                    ]),
+                };
+
+                (
+                    StatusCode::OK,
+                    AxumJson(json!({
+                        "content": content,
+                        "model": "claude-sonnet-4-5-20260101",
+                        "usage": { "input_tokens": 30, "output_tokens": 12 },
+                    })),
+                )
+            }
+        }),
+    );
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.ok();
+    });
+    base
 }
 
 /// A model that plays the same agent every time: look the candidate up, fetch

@@ -121,20 +121,26 @@ pub async fn work(pool: PgPool, store: PayloadStore, worker: String) {
                     .await
                     .unwrap_or(Value::Null);
 
+                /* Everything this run reports carries which run and whose it
+                is. An error that says "connection reset" is a shrug; one that
+                names the org and the run is a timeline somebody opens. */
+                let span = tracing::info_span!("run", run = %id, org = %org, worker = %worker);
+                let _entered = span.enter();
+
                 if let Err(e) = engine::execute(&pool, &store, &run, &def, input).await {
                     /* The run keeps whatever state the engine last wrote. A
                     failure here is this worker's problem — the log already
                     says how far the run got, and the next process to start
                     resumes it. */
-                    eprintln!("worker {worker}: run {id}: {e}");
+                    tracing::error!(error = %e, "the engine gave up on this run");
                 }
                 if let Err(e) = release(&pool, org, id).await {
-                    eprintln!("worker {worker}: releasing {id}: {e}");
+                    tracing::error!(error = %e, "could not release the claim");
                 }
             }
             Ok(None) => tokio::time::sleep(IDLE).await,
             Err(e) => {
-                eprintln!("worker {worker}: claiming: {e}");
+                tracing::error!(error = %e, worker = %worker, "could not claim work");
                 tokio::time::sleep(IDLE).await;
             }
         }

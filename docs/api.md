@@ -144,6 +144,7 @@ being anybody, so it cannot.
 |---|---|---|
 | `GET` | `/v1/usage` | `read` — `?range=24h\|7d\|30d`. Runs, failures, latency, approvals, tokens, models, and the plan's standing. |
 | `GET` | `/v1/usage/slots` | `read` — how busy this organisation is and how busy it may be. |
+| `GET` | `/v1/metrics` | `read` — Prometheus text for whatever scrapes this deployment. Aggregate only, and behind a credential like everything else: a scrape endpoint left open is a public read of how busy a company is. |
 
 No money in it. Nothing here knows what a model costs, and a spend column
 reading `$0.00` for real traffic would be worse than no column.

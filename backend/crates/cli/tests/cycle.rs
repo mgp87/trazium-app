@@ -89,6 +89,7 @@ async fn the_whole_cycle_without_touching_the_ui() {
     .expect("token");
 
     let state = AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: api::db::connect(&app_url),
         limits: Arc::new(RateLimiter::per_minute(10_000)),
         // No throttle in tests: one caller by definition.

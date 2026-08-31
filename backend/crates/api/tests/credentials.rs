@@ -324,6 +324,7 @@ async fn a_key_is_checked_stored_sealed_and_never_returned() {
 
 fn router(pool: &PgPool) -> Router {
     api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: pool.clone(),
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
         // No throttle in tests: they are one caller by definition.

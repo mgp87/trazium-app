@@ -132,6 +132,7 @@ async fn every_route_refuses_a_stranger() {
     )));
     let pool = api::db::connect(&app_url);
     let app = api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool,
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
         // No throttle in tests: they are one caller by definition.
@@ -297,6 +298,7 @@ async fn a_stranger_gets_a_budget() {
         std::env::temp_dir().join(format!("trazium-throttle-{}", Uuid::new_v4())),
     )));
     let app = api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: api::db::connect(&format!(
             "postgres://trazium_app:trazium_app@{host}/{THROTTLE_DB}"
         )),

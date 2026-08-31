@@ -326,6 +326,7 @@ async fn promote(app: &Router, token: &str, env: &str, hash: &str) -> (StatusCod
 
 fn router(app_url: &str) -> Router {
     api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: api::db::connect(app_url),
         limits: Arc::new(RateLimiter::per_minute(10_000)),
         // No throttle in tests: they are one caller by definition.

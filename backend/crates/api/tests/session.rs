@@ -112,6 +112,7 @@ async fn a_person_signs_in_and_a_key_never_becomes_one() {
     api::db::migrate(&owner_url).await.expect("migrations");
 
     let app = api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: api::db::connect(&app_url),
         limits: Arc::new(RateLimiter::per_minute(10_000)),
         // No throttle in tests: they are one caller by definition.

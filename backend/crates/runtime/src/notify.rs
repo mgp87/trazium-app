@@ -69,7 +69,9 @@ pub async fn approval_email(
     let Ok(api_key) = std::env::var("RESEND_API_KEY") else {
         /* No mail configured is a normal state — a self-hosted install may have
         no outbound mail at all — so it is a line in the log, not an error. */
-        println!("approval {run_id}/{seq} is waiting; no RESEND_API_KEY, so nobody was emailed");
+        tracing::info!(
+            "approval {run_id}/{seq} is waiting; no RESEND_API_KEY, so nobody was emailed"
+        );
         return;
     };
 
@@ -99,10 +101,10 @@ pub async fn approval_email(
 
     match sent {
         Ok(res) if res.status().is_success() => {}
-        Ok(res) => eprintln!(
+        Ok(res) => tracing::warn!(
             "approval {run_id}/{seq}: mail refused with {}",
             res.status()
         ),
-        Err(e) => eprintln!("approval {run_id}/{seq}: mail not sent: {e}"),
+        Err(e) => tracing::warn!("approval {run_id}/{seq}: mail not sent: {e}"),
     }
 }

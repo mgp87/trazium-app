@@ -17,12 +17,17 @@ const DEFAULT_RATE_LIMIT: u32 = 600;
 
 #[tokio::main]
 async fn main() {
+    /* Before anything else, so a failure during startup is reported rather
+    than printed into a container log nobody is watching. The guard lives for
+    the whole of `main`: dropping it stops Sentry's sender mid-flush. */
+    let _sentry = api::observe::init();
+
     let listen = std::env::var("TRAZIUM_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let addr: SocketAddr = listen.parse().expect("TRAZIUM_LISTEN must be host:port");
 
     if let Ok(owner_url) = std::env::var("MIGRATE_DATABASE_URL") {
         db::migrate(&owner_url).await.expect("migrations");
-        println!("migrations applied");
+        tracing::info!("migrations applied");
     }
 
     let per_minute = std::env::var("TRAZIUM_RATE_LIMIT_PER_MINUTE")
@@ -38,6 +43,7 @@ async fn main() {
         see `guard::PER_SOURCE_PER_MINUTE`. */
         sources: Arc::new(RateLimiter::per_minute(api::guard::PER_SOURCE_PER_MINUTE)),
         payloads: Arc::new(api::payloads::from_env()),
+        metrics: Arc::new(api::observe::Metrics::default()),
         workos: api::workos::Workos::from_env(),
     };
 
@@ -49,8 +55,8 @@ async fn main() {
         .await
     {
         Ok(0) => {}
-        Ok(n) => println!("released {n} stale claim(s)"),
-        Err(e) => eprintln!("could not release stale claims: {e}"),
+        Ok(n) => tracing::info!(claims = n, "released stale claims"),
+        Err(e) => tracing::error!(error = %e, "could not release stale claims"),
     }
 
     /* Runs that were executing when this process (or its predecessor) stopped.
@@ -58,8 +64,8 @@ async fn main() {
     between "we lost your run" and a pause nobody noticed. */
     match trazium_runtime::engine::resume_orphans(&state.pool, &state.payloads).await {
         Ok(0) => {}
-        Ok(n) => println!("resumed {n} interrupted run(s)"),
-        Err(e) => eprintln!("could not resume interrupted runs: {e}"),
+        Ok(n) => tracing::info!(runs = n, "resumed interrupted runs"),
+        Err(e) => tracing::error!(error = %e, "could not resume interrupted runs"),
     }
 
     /* The workers. How many is a deployment's business — the per-tenant limit
@@ -70,23 +76,23 @@ async fn main() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(4);
     trazium_runtime::queue::start(&state.pool, &state.payloads, workers);
-    println!("{workers} worker(s) draining the queue");
+    tracing::info!("{workers} worker(s) draining the queue");
 
     /* Schedules. One ticker per process, and several processes ticking is fine:
     a claim moves the next firing before it hands a schedule over, so a
     firing belongs to exactly one of them. */
     api::runs::start_scheduler(state.pool.clone(), state.payloads.clone());
-    println!("scheduler ticking");
+    tracing::info!("scheduler ticking");
 
     /* Runs past their organisation's retention window. Whole runs only — a
     chain with its first fifty events removed is a chain that no longer
     verifies, and a retention policy that manufactures divergences teaches
     customers to ignore them. */
     trazium_runtime::retention::start(state.pool.clone(), (*state.payloads).clone());
-    println!("retention sweeping");
+    tracing::info!("retention sweeping");
 
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
-    println!("trazium-api listening on {addr}");
+    tracing::info!("trazium-api listening on {addr}");
     /* With connect info, so the pre-auth limiter has an address to count
     against. Without it every caller in the world shares one bucket, which is
     a limiter that protects nobody and inconveniences everybody at once.

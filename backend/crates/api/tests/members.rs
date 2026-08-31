@@ -339,6 +339,7 @@ async fn member(db: &PgPool, org: Uuid, email: &str, name: &str, role: &str) -> 
 
 fn router(pool: &PgPool, payloads: Arc<PayloadStore>) -> Router {
     api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: pool.clone(),
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
         // No throttle in tests: they are one caller by definition.

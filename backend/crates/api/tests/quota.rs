@@ -435,6 +435,7 @@ async fn settle(app: &Router, key: &str, id: &str) -> Value {
 
 fn router(pool: &PgPool, payloads: Arc<PayloadStore>) -> Router {
     api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: pool.clone(),
         limits: Arc::new(RateLimiter::per_minute(1_000_000)),
         sources: Arc::new(RateLimiter::per_minute(1_000_000)),

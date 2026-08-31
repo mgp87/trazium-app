@@ -140,11 +140,12 @@ pub fn start(pool: PgPool, store: trazium_core::payload::PayloadStore) {
         loop {
             match sweep(&pool, &store).await {
                 Ok(Swept { runs: 0, .. }) => {}
-                Ok(swept) => println!(
-                    "retention: {} run(s) and {} event(s) past their window",
-                    swept.runs, swept.events
+                Ok(swept) => tracing::info!(
+                    runs = swept.runs,
+                    events = swept.events,
+                    "expired what was past its window"
                 ),
-                Err(e) => eprintln!("retention: {e}"),
+                Err(e) => tracing::error!(error = %e, "the retention sweep failed"),
             }
             tokio::time::sleep(EVERY).await;
         }

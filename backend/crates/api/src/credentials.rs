@@ -36,13 +36,13 @@ impl From<CryptoError> for ApiError {
             // A deployment problem, not the caller's: say so in the logs and
             // give the caller the shrug it can act on.
             CryptoError::NoMasterKey | CryptoError::BadMasterKey => {
-                eprintln!("credentials: {e}");
+                tracing::warn!("credentials: {e}");
                 ApiError::BadRequest(
                     "this deployment cannot store secrets — its master key is missing".into(),
                 )
             }
             CryptoError::Undecryptable => {
-                eprintln!("credentials: {e}");
+                tracing::warn!("credentials: {e}");
                 ApiError::BadRequest("a stored value cannot be read with the current key".into())
             }
         }

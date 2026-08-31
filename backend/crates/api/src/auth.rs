@@ -148,6 +148,8 @@ impl Session {
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
+    /// What this process has done since it started. Aggregate only.
+    pub metrics: crate::observe::Shared,
     /// Per credential, once one is known.
     pub limits: Arc<RateLimiter>,
     /// Per address, before one is. See `guard::throttle`.
@@ -159,6 +161,12 @@ pub struct AppState {
 impl FromRef<AppState> for PgPool {
     fn from_ref(state: &AppState) -> Self {
         state.pool.clone()
+    }
+}
+
+impl FromRef<AppState> for crate::observe::Shared {
+    fn from_ref(state: &AppState) -> Self {
+        state.metrics.clone()
     }
 }
 
@@ -197,12 +205,16 @@ impl FromRequestParts<AppState> for Principal {
                 unreachable!("authenticate returns a key")
             };
             state.limits.check(*token_id)?;
+            /* The first moment anybody knows whose request this is. Everything
+            reported from here on carries it. */
+            crate::observe::name_tenant(key.org_id(), &key.actor());
             return Ok(key);
         }
 
         let session = authenticate_session(state, presented).await?;
         // Sessions are rate limited per user, on the same coarse window.
         state.limits.check(session.user_id)?;
+        crate::observe::name_tenant(session.org_id, &format!("user:{}", session.user_id));
         Ok(Principal::User {
             user_id: session.user_id,
             org_id: session.org_id,
@@ -301,7 +313,7 @@ pub async fn authenticate(pool: &PgPool, presented: &str) -> ApiResult<Principal
 
     for (token_id, org_id, hash, scopes) in candidates {
         let Ok(parsed) = PasswordHash::new(&hash) else {
-            eprintln!("token {token_id} has an unreadable hash — ignoring it");
+            tracing::warn!("token {token_id} has an unreadable hash — ignoring it");
             continue;
         };
         if Argon2::default()

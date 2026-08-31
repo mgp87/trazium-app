@@ -93,7 +93,7 @@ impl ApiError {
                 format!("no payload stored for {hash}"),
             ),
             Self::Payload(e) => {
-                eprintln!("payload store: {e}");
+                tracing::warn!("payload store: {e}");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
@@ -102,7 +102,7 @@ impl ApiError {
             }
             Self::Internal(e) => {
                 // The caller gets a shrug; the operator gets the cause.
-                eprintln!("internal error: {e}");
+                tracing::warn!("internal error: {e}");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",

@@ -107,7 +107,9 @@ impl Workos {
         );
 
         if jwks_url.is_none() {
-            eprintln!("WORKOS_CLIENT_ID unset — the session plane is off; API keys still work");
+            tracing::warn!(
+                "WORKOS_CLIENT_ID unset — the session plane is off; API keys still work"
+            );
         }
         Self {
             jwks_url,
@@ -135,13 +137,13 @@ impl Workos {
             .send()
             .await
             .map_err(|e| {
-                eprintln!("fetching {url}: {e}");
+                tracing::warn!("fetching {url}: {e}");
                 ApiError::Unauthenticated
             })?
             .json()
             .await
             .map_err(|e| {
-                eprintln!("reading the key set from {url}: {e}");
+                tracing::warn!("reading the key set from {url}: {e}");
                 ApiError::Unauthenticated
             })?;
 
@@ -189,7 +191,7 @@ impl Workos {
         jsonwebtoken::decode::<Claims>(token, &key, &validation)
             .map(|data| data.claims)
             .map_err(|e| {
-                eprintln!("session token refused: {e}");
+                tracing::warn!("session token refused: {e}");
                 ApiError::Unauthenticated
             })
     }

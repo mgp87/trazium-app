@@ -7,6 +7,9 @@ edition = "2024"
 trazium-core = { path = "../core" }
 trazium-runtime = { path = "../runtime" }
 axum.workspace = true
+sentry.workspace = true
+tracing-subscriber.workspace = true
+tracing.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 serde.workspace = true

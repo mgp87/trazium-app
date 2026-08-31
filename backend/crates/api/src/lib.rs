@@ -20,6 +20,7 @@ pub mod guard;
 pub mod hooks;
 pub mod logs;
 pub mod members;
+pub mod observe;
 pub mod payloads;
 pub mod refs;
 pub mod runs;
@@ -45,6 +46,13 @@ pub fn router(state: AppState) -> Router {
         body extractor would let a stranger spend this process's memory before
         being turned away. */
         .layer(axum::middleware::from_fn(guard::headers))
+        /* A span and a Sentry scope per request, so anything reported while it
+        is in flight carries the tenant — outside the throttle, because a
+        request refused for being too many is still a request worth counting. */
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            observe::context,
+        ))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             guard::throttle,
@@ -109,6 +117,7 @@ fn routes() -> Router<AppState> {
         )
         .route("/v1/workflows/{slug}/refs/{env}", put(refs::promote))
         .route("/v1/runs", get(runs::list).post(runs::create))
+        .route("/v1/metrics", get(metrics))
         .route("/v1/usage", get(usage::report))
         .route("/v1/usage/slots", get(runs::slots))
         .route("/v1/runs/{id}", get(runs::get))
@@ -117,6 +126,34 @@ fn routes() -> Router<AppState> {
         .route("/v1/runs/{id}/events", get(events::list))
         .route("/v1/payloads/{hash}", get(payloads::get))
         .route("/v1/runs/{id}/verify", post(verify::run))
+}
+
+/// `GET /v1/metrics` — Prometheus text, for whatever scrapes this deployment.
+///
+/// Behind a credential like everything else. A scrape endpoint left open is a
+/// public read of how busy a company is, and "it is only counters" is the
+/// argument that ends with somebody's traffic in a competitor's spreadsheet.
+/// Prometheus carries a bearer token perfectly well.
+async fn metrics(
+    State(metrics): State<observe::Shared>,
+    auth: auth::Principal,
+) -> Result<
+    (
+        StatusCode,
+        [(axum::http::HeaderName, &'static str); 1],
+        String,
+    ),
+    error::ApiError,
+> {
+    auth.require(auth::Scope::Read)?;
+    Ok((
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4",
+        )],
+        metrics.render(),
+    ))
 }
 
 async fn ready(State(pool): State<PgPool>) -> (StatusCode, &'static str) {

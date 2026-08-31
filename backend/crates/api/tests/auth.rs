@@ -185,6 +185,7 @@ async fn keys_authenticate_carry_scopes_and_stop_when_revoked() {
 
 fn router(app_url: &str, per_minute: u32) -> Router {
     api::router(AppState {
+        metrics: Arc::new(api::observe::Metrics::default()),
         pool: api::db::connect(app_url),
         limits: Arc::new(RateLimiter::per_minute(per_minute)),
         // No throttle in tests: they are one caller by definition.

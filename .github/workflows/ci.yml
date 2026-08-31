@@ -97,6 +97,61 @@ jobs:
       - name: the published recipe still works
         run: cargo run --quiet -p cli -- validate ../examples/gitops/workflows/*.yaml
 
+  # ------------------------------------------------------------- restore
+  # A backup that has been restored is a backup; everything else is a file.
+  # This runs the rehearsal on every change because restores do not fail on the
+  # upload or the decryption — they fail on a schema that moved, a role that
+  # does not exist, or an extension nobody remembered. All three break here, on
+  # a Tuesday, rather than at three in the morning.
+  restore:
+    name: a restore still works
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      # The client has to be at least the server's major version, which the
+      # runner's default is not.
+      - name: postgres 16 client
+        run: |
+          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/pgdg.gpg
+          sudo apt-get update && sudo apt-get install -y postgresql-client-16
+
+      # A database with something in it: the migrations, and one run's worth of
+      # chain from the test suite. Restoring an empty database proves nothing.
+      - name: something worth restoring
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: cargo test -p api --test actions
+
+      - name: dump, restore, and check what came back
+        env:
+          SOURCE_URL: postgres://postgres:postgres@localhost:5432/trazium_actions_test
+          TARGET_URL: postgres://postgres:postgres@localhost:5432/trazium_rehearsal
+          PGPASSWORD: postgres
+        run: ops/rehearse.sh
+
   # ---------------------------------------------------------------- audit
   # A dependency with a published advisory is a vulnerability we are shipping
   # whether or not anybody wrote it. Its own job because it must fail loudly

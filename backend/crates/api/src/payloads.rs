@@ -87,12 +87,12 @@ pub fn from_env() -> PayloadStore {
         let region = std::env::var("PAYLOAD_STORE_REGION").unwrap_or_else(|_| "auto".into());
         let store = trazium_core::payload::S3Store::new(&endpoint, &region, &bucket, &key, &secret)
             .expect("PAYLOAD_STORE_URL must be a URL");
-        println!("payloads: s3 {endpoint}/{bucket}");
+        tracing::info!("payloads: s3 {endpoint}/{bucket}");
         return PayloadStore::S3(store);
     }
 
     let dir =
         std::env::var("PAYLOAD_STORE_DIR").unwrap_or_else(|_| "/var/lib/trazium/payloads".into());
-    println!("payloads: filesystem {dir}");
+    tracing::info!("payloads: filesystem {dir}");
     PayloadStore::Fs(trazium_core::payload::FsStore::new(dir))
 }

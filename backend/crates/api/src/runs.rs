@@ -651,15 +651,15 @@ pub fn start_scheduler(pool: PgPool, store: Arc<PayloadStore>) {
         loop {
             if last_reconcile.elapsed() >= schedule::RECONCILE {
                 if let Err(e) = schedule::reconcile(&pool).await {
-                    eprintln!("scheduler: reconciling: {e}");
+                    tracing::warn!("scheduler: reconciling: {e}");
                 }
                 /* Approvals nobody decided in time. On the same tick because it
                 is the same kind of job — something the clock owes a run —
                 and because a second loop would be a second thing to operate. */
                 match crate::approvals::sweep_overdue(&pool).await {
                     Ok(0) => {}
-                    Ok(n) => println!("scheduler: {n} approval(s) timed out"),
-                    Err(e) => eprintln!("scheduler: sweeping approvals: {e}"),
+                    Ok(n) => tracing::info!("scheduler: {n} approval(s) timed out"),
+                    Err(e) => tracing::warn!("scheduler: sweeping approvals: {e}"),
                 }
                 last_reconcile = std::time::Instant::now();
             }
@@ -669,12 +669,16 @@ pub fn start_scheduler(pool: PgPool, store: Arc<PayloadStore>) {
                     if let Err(e) = fire(&pool, &store, &due).await {
                         // The schedule has already moved on; this firing is
                         // lost and the next one is not affected.
-                        eprintln!("scheduler: {}@{} did not start: {e}", due.workflow, due.env);
+                        tracing::warn!(
+                            "scheduler: {}@{} did not start: {e}",
+                            due.workflow,
+                            due.env
+                        );
                     }
                 }
                 Ok(None) => tokio::time::sleep(schedule::TICK).await,
                 Err(e) => {
-                    eprintln!("scheduler: claiming: {e}");
+                    tracing::warn!("scheduler: claiming: {e}");
                     tokio::time::sleep(schedule::TICK).await;
                 }
             }

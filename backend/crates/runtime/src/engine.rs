@@ -226,6 +226,9 @@ pub async fn execute(
     /* Faults injected into this run, by node. Read once with the cassette:
     both are set at creation and neither changes under the run. */
     let faults = load_faults(pool, run).await?;
+    /* The policy this run is governed by, pinned at creation. Read once and
+    threaded to the agent loop, which is where a budget cut has to happen. */
+    let policy = load_policy(pool, run).await?;
     let started_at = started_at(pool, run).await?;
 
     let done = completed_steps(pool, run).await?;
@@ -616,7 +619,7 @@ pub async fn execute(
                 }
             }
 
-            match run_node(pool, store, run, def, node, &incoming).await {
+            match run_node(pool, store, run, def, node, &incoming, policy.as_ref()).await {
                 Ok(step) => {
                     /* Sized before it is written: an oversized payload that
                     reached the log would already have cost the storage the
@@ -873,6 +876,45 @@ impl Step {
 /// cannot double an effect — there are no effects yet. When there are (F-024),
 /// each node kind documents its own idempotency and this signature grows the
 /// context it needs.
+/// The policy this run is governed by, loaded from the hash pinned on it.
+///
+/// `None` for a run under no policy, which is almost all of them today. A run
+/// that names a policy it cannot load is a run somebody believes is governed
+/// and is not, so — like the harness — an unreadable policy is a failure, not a
+/// silent fall-through; here it surfaces as an unrunnable run.
+async fn load_policy(
+    pool: &PgPool,
+    run: &Run,
+) -> Result<Option<trazium_core::policy::Policy>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let row: (Option<String>, Option<Value>) = sqlx::query_as(
+        "SELECT r.policy_hash, d.content
+           FROM runs r
+           LEFT JOIN definitions d
+             ON d.org_id = r.org_id AND d.def_hash = r.policy_hash
+          WHERE r.id = $1",
+    )
+    .bind(run.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let (Some(hash), content) = row else {
+        return Ok(None);
+    };
+
+    /* The content stored with the definition is the policy's canonical JSON.
+    Parse it from there rather than fetching text — it is already the exact
+    bytes the hash was taken over. */
+    let content = content
+        .ok_or_else(|| EngineError::Unrunnable(format!("this run's policy {hash} is gone")))?;
+    let source = serde_json::to_string(&content)
+        .map_err(|e| EngineError::Unrunnable(format!("this run's policy is unreadable: {e}")))?;
+    trazium_core::policy::Policy::parse(&source)
+        .map(Some)
+        .map_err(|e| EngineError::Unrunnable(format!("this run's policy will not parse: {e}")))
+}
+
 /// The faults injected into this run, by node. Empty for an ordinary run.
 ///
 /// A map of node id to fault kind (`timeout`, `500`, `malformed`), stored on
@@ -947,6 +989,7 @@ async fn run_node(
     def: &Definition,
     node: &trazium_core::def::Node,
     input: &Value,
+    policy: Option<&trazium_core::policy::Policy>,
 ) -> Result<Step, String> {
     if let Some(done) = run_pure(node, input) {
         return done;
@@ -961,7 +1004,7 @@ async fn run_node(
         /* An agent is the model node in a loop, with the workflow's own nodes
         as its tools. It needs the definition, because what it may reach for
         is drawn there. */
-        "model.agent" => run_agent(pool, store, run, def, node, input).await,
+        "model.agent" => run_agent(pool, store, run, def, node, input, policy).await,
 
         /* JavaScript, which is the one place a customer's text becomes
         instructions. It runs with nothing to reach for and a clock the engine
@@ -1715,6 +1758,7 @@ async fn run_agent(
     def: &Definition,
     node: &trazium_core::def::Node,
     input: &Value,
+    governing: Option<&trazium_core::policy::Policy>,
 ) -> Result<Step, String> {
     let bounds = crate::agent::Bounds::of(node);
 
@@ -1816,6 +1860,33 @@ async fn run_agent(
                 .map_err(|e| e.to_string())?;
                 return Err(PAUSING.to_string());
             }
+        }
+
+        /* The policy's budget, checked before the node's own bounds. A policy
+        is the organisation's ceiling and a workflow cannot raise it, so it cuts
+        first — and it cuts with an event, because "an agent ran away and the
+        policy stopped it" is exactly what a policy is for and exactly what an
+        audit will ask about. */
+        if let Some(policy) = governing
+            && let Some(violation) = policy.over_budget(spent, iteration)
+        {
+            emit(
+                pool,
+                store,
+                run,
+                "policy.violation",
+                Some(&node.id),
+                json!({
+                    "rule": violation.rule,
+                    "detail": violation.detail,
+                    "action": "block",
+                    "iteration": iteration,
+                    "tokens": spent,
+                }),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            return Err(format!("policy stopped this run: {}", violation.detail));
         }
 
         if let Some(why) = bounds.exceeded(iteration, spent) {
@@ -2046,7 +2117,17 @@ async fn run_agent(
 
             let mut attempt = 1;
             loop {
-                match Box::pin(run_node(pool, store, run, def, tool_node, &use_.arguments)).await {
+                match Box::pin(run_node(
+                    pool,
+                    store,
+                    run,
+                    def,
+                    tool_node,
+                    &use_.arguments,
+                    None,
+                ))
+                .await
+                {
                     Ok(step) => {
                         /* The guard on the way back. A tool that answered
                         something this workflow does not accept is not an

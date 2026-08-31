@@ -238,6 +238,51 @@ supposed to check the shape. A workflow that guards its inputs catches it at the
 guard; one that does not carries the garbage until something falls over, and the
 run tells you exactly where.
 
+## A policy is what a workflow runs under
+
+A workflow says what to do; a policy says what may not happen while it does it —
+a token budget, a list of tools an agent may reach for, nodes that always need a
+person, patterns that must not appear in what flows through a step. They are
+separate documents on purpose. The person who writes a refund workflow is not
+always the one who decides the ceiling on what a refund agent may spend, and a
+policy bound by its own ref can change without anyone touching the workflow.
+
+Same machinery as a definition: written in YAML with , hashed by
+its canonical form, pushed and promoted like everything else. What is separate
+is the binding — a ref of its own that says which policy a workflow runs under
+in an environment. Tighten a budget and you have moved that ref, not deployed a
+new workflow; the next run picks up the new policy, and every run records the
+policy hash it ran under, so which rules governed a run is answerable from the
+run.
+
+The evaluator is pure and auditable: every check is a function of the policy and
+one value — a token count, a tool name, a payload — with no model and no
+opinion. That is what lets a regulator read a deny pattern and know exactly what
+it forbids, and what lets the budget cut a runaway agent the same way every
+time, with a  event that says the policy did it.
+
+## A policy is what a workflow runs under
+
+A workflow says what to do; a policy says what may not happen while it does it —
+a token budget, a list of tools an agent may reach for, nodes that always need a
+person, patterns that must not appear in what flows through a step. They are
+separate documents on purpose. The person who writes a refund workflow is not
+always the one who decides the ceiling on what a refund agent may spend, and a
+policy bound by its own ref can change without anyone touching the workflow.
+
+Same machinery as a definition: written in YAML with kind: policy, hashed by its
+canonical form, pushed and promoted like everything else. What is separate is
+the binding — a ref of its own that says which policy a workflow runs under in
+an environment. Tighten a budget and you have moved that ref, not deployed a new
+workflow; the next run picks up the new policy, and every run records the policy
+hash it ran under, so which rules governed a run is answerable from the run.
+
+The evaluator is pure and auditable: every check is a function of the policy and
+one value — a token count, a tool name, a payload — with no model and no
+opinion. That is what lets a regulator read a deny pattern and know exactly what
+it forbids, and what lets the budget cut a runaway agent the same way every
+time, with an event that says the policy did it.
+
 ## The two doors
 
 Everything the application does, it does through `/v1`. There is no privileged

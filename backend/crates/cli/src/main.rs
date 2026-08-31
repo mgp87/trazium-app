@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use trazium_cli::{
-    Client, Config, cassettes, export, login, logs, promote, push, release, replay, runs,
-    set_secret, stop, stopped, test, tui, validate, verify,
+    Client, Config, bind_policy, cassettes, export, login, logs, promote, push, release, replay,
+    runs, set_secret, stop, stopped, test, tui, validate, verify,
 };
 
 #[derive(Parser)]
@@ -58,6 +58,20 @@ enum Command {
         /// A definition hash, or a path to the file that produces it.
         #[arg(long, value_name = "HASH|PATH")]
         def: String,
+    },
+    /// Bind a policy to a workflow in an environment.
+    ///
+    /// A policy is pushed like any definition (`trazium push policy.yaml`). This
+    /// points a workflow at it — the workflow's own version is untouched, so
+    /// tightening a budget is a change to the binding, not a new deploy.
+    Policy {
+        /// The workflow the policy governs.
+        workflow: String,
+        #[arg(long)]
+        env: String,
+        /// A policy hash, or a path to the policy file that produces it.
+        #[arg(long, value_name = "HASH|PATH")]
+        policy: String,
     },
     /// Store a secret. The value is read from stdin.
     Secrets {
@@ -282,6 +296,14 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Promote { workflow, env, def } => {
             let client = Client::new(Config::load()?);
             println!("{}", promote(&client, &workflow, &env, &def).await?);
+        }
+        Command::Policy {
+            workflow,
+            env,
+            policy,
+        } => {
+            let client = Client::new(Config::load()?);
+            println!("{}", bind_policy(&client, &workflow, &env, &policy).await?);
         }
         Command::Secrets { action } => match action {
             SecretAction::Set { name, env } => {

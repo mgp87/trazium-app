@@ -21,6 +21,7 @@ here can be done from a pipeline with `curl` and anything in the
 | `runs` | What has executed, newest first. `--watch` keeps it current. |
 | `logs` | One run, step by step. |
 | `diff` | What changed between two versions. |
+| `policy` | Bind a policy to a workflow, or change it. |
 | `export` | A run's evidence: JSONL to stdout, or a bundle to a file. |
 | `pause` · `resume` · `kill` | Stop a run without ending it, let it carry on, or stop it for good. |
 | `test` · `cassettes` | Replay a recording and check it still matches; list recordings. |
@@ -413,6 +414,41 @@ somebody still wanted, and silently resuming them is the second incident.
 
 Both `stop` and `release` need `admin`. `write` runs workflows; this ends them,
 and a deploy key should not be able to stop a company.
+
+## policy
+
+```bash
+trazium push policy.yaml                              # a policy is a definition
+trazium policy screening --env prod --policy policy.yaml
+```
+
+A **policy** is the rules a workflow runs under — a token budget, an allowed-
+tools list, nodes that always need approval, patterns that must not appear in
+what flows through a step. It is a document of its own, pushed like any
+definition (its `kind: policy` tells the platform what it is), and **bound to a
+workflow by its own ref**.
+
+```yaml
+version: 1
+kind: policy
+name: refund-guardrails
+budget: { max_tokens: 50000, max_iterations: 20 }
+allowed_tools: [lookup, refund]
+require_approval_on: [refund]
+deny_patterns: ["(?i)ignore (all|previous) instructions"]
+on_violation: block          # block, approval or warn
+```
+
+`trazium policy <workflow> --env prod --policy policy.yaml` points the workflow
+at it. The **workflow's own version is untouched** — tightening a budget is a
+change to the binding, not a new deploy, and the next run picks it up. Every run
+records the policy hash it ran under, so which rules governed a run is
+answerable from the run.
+
+The budget is the one that cuts a runaway agent: the loop checks it before each
+turn and stops, with a `policy.violation` event, before the bill it would
+otherwise run up. Patterns compile at push, so a deny rule that could never
+match is refused where somebody can still fix it.
 
 ## completions
 

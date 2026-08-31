@@ -18,6 +18,7 @@ reqwest.workspace = true
 rusty-s3.workspace = true
 url.workspace = true
 tokio = { workspace = true }
+regex.workspace = true
 serde_norway.workspace = true
 schemars.workspace = true
 

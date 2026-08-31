@@ -39,6 +39,18 @@ pub struct StoredDefinition {
     pub content: serde_json::Value,
 }
 
+/// Whether this document is a policy rather than a workflow.
+///
+/// Read from the `kind` field without a full parse — the parsers disagree on
+/// everything else, so which one to use has to be decided first. A cheap peek
+/// at the one line that says so.
+fn is_policy(body: &str) -> bool {
+    body.lines().any(|line| {
+        let line = line.trim();
+        line == "kind: policy" || line == "kind: 'policy'" || line == "kind: \"policy\""
+    })
+}
+
 impl From<DefError> for ApiError {
     fn from(e: DefError) -> Self {
         // Every one of these is something the caller can fix in their file.
@@ -67,19 +79,41 @@ pub async fn create(
     get their definition stored rather than a lecture. */
     let _ = headers.get(header::CONTENT_TYPE);
 
-    let def = Definition::parse(&body)?;
-    let def_hash = def.hash()?;
-    let content: serde_json::Value =
-        serde_json::from_str(&def.canonical()?).expect("canonical JSON parses");
+    /* A document declares its own kind. A policy has `kind: policy` at the top
+    and a shape of its own — budgets and patterns, not nodes and edges — so it
+    goes down a different parser and is stored as a policy. Everything else is
+    a workflow, which is the overwhelming default and needs no `kind`. */
+    let (kind, def_hash, content): (&str, String, serde_json::Value) = if is_policy(&body) {
+        let policy = trazium_core::policy::Policy::parse(&body)
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        let content = serde_json::from_str(
+            &policy
+                .canonical()
+                .map_err(|e| ApiError::BadRequest(e.to_string()))?,
+        )
+        .expect("canonical JSON parses");
+        (
+            "policy",
+            policy
+                .hash()
+                .map_err(|e| ApiError::BadRequest(e.to_string()))?,
+            content,
+        )
+    } else {
+        let def = Definition::parse(&body)?;
+        let content = serde_json::from_str(&def.canonical()?).expect("canonical JSON parses");
+        ("workflow", def.hash()?, content)
+    };
 
     let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
     let inserted = sqlx::query(
         "INSERT INTO definitions (org_id, def_hash, kind, content, created_by)
-         VALUES ($1, $2, 'workflow', $3, $4)
+         VALUES ($1, $2, $3::def_kind, $4, $5)
          ON CONFLICT (org_id, def_hash) DO NOTHING",
     )
     .bind(auth.org_id())
     .bind(&def_hash)
+    .bind(kind)
     .bind(&content)
     .bind(auth.actor())
     .execute(&mut *tx)

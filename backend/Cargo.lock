@@ -4846,6 +4846,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "chrono",
+ "regex",
  "reqwest 0.12.28",
  "rusty-s3",
  "schemars",

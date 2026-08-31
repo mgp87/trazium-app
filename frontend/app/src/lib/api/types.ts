@@ -155,6 +155,7 @@ export interface Run {
   /** The parent seq it resumed from: steps the parent completed before this
       were carried over, and this step onward ran again. */
   resumedFrom: number | null
+  policyHash?: string | null
 }
 
 /* Exactly what the engine writes, under the engine's names. A type the backend
@@ -770,4 +771,22 @@ export interface Cassette {
   entries: number
   createdBy: string
   createdAt: Iso
+}
+
+export interface PolicyRef {
+  workflowSlug: string
+  envSlug: string
+  policyHash: string
+  name: string | null
+  previousHash: string | null
+  updatedBy: string
+  updatedAt: Iso
+}
+
+export interface PolicyViolation {
+  runId: string
+  node: string | null
+  rule: string
+  detail: string
+  at: Iso
 }

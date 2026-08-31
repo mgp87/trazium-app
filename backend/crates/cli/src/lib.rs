@@ -173,6 +173,23 @@ impl Client {
         .await
     }
 
+    pub async fn bind_policy(
+        &self,
+        workflow: &str,
+        env: &str,
+        policy_hash: &str,
+    ) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::PUT,
+            &format!("/v1/workflows/{workflow}/policies/{env}"),
+            Some((
+                "application/json",
+                serde_json::json!({ "policyHash": policy_hash }).to_string(),
+            )),
+        )
+        .await
+    }
+
     pub async fn environments(&self) -> Result<Vec<serde_json::Value>> {
         Ok(self
             .send(reqwest::Method::GET, "/v1/environments", None)
@@ -586,6 +603,30 @@ pub async fn promote(client: &Client, workflow: &str, env: &str, what: &str) -> 
     Ok(format!(
         "{workflow} @ {env}: {from} -> {}",
         short(moved["hash"].as_str().unwrap_or(&def_hash))
+    ))
+}
+
+/// Point a workflow at a policy. A hash, or a path to the policy file.
+pub async fn bind_policy(client: &Client, workflow: &str, env: &str, what: &str) -> Result<String> {
+    let policy_hash = if is_hash(what) {
+        what.to_string()
+    } else {
+        let source =
+            std::fs::read_to_string(Path::new(what)).with_context(|| format!("reading {what}"))?;
+        trazium_core::policy::Policy::parse(&source)
+            .map_err(|e| anyhow!("{e}"))?
+            .hash()
+            .map_err(|e| anyhow!("{e}"))?
+    };
+
+    let bound = client.bind_policy(workflow, env, &policy_hash).await?;
+    let from = bound["previousHash"]
+        .as_str()
+        .map(short)
+        .unwrap_or_else(|| "nothing".into());
+    Ok(format!(
+        "{workflow} @ {env} policy: {from} -> {}",
+        short(bound["policyHash"].as_str().unwrap_or(&policy_hash))
     ))
 }
 

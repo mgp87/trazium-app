@@ -56,6 +56,9 @@ a person to read.
 | `GET` | `/v1/runs/{id}/export` | `read` — the chain as JSONL, or `?format=bundle` for the archive with payloads and a manifest. |
 | `POST` | `/v1/runs/{id}/pause` | `write` — the same signal, resumable. Needs a `reason`. |
 | `POST` | `/v1/runs/{id}/resume` | `write` — continues from exactly where it stopped. |
+| `GET` | `/v1/workflows/{slug}/policies` | `read` — which policy is active per environment. |
+| `PUT` | `/v1/workflows/{slug}/policies/{env}` | `deploy` — bind a policy, or change it, without touching the workflow. |
+| `GET` | `/v1/workflows/{slug}/policies/violations` | `read` — the workflow's recent policy violations. |
 | `GET` | `/v1/killswitch` | `read` — what is stopped, and everything that ever was. |
 | `POST` | `/v1/killswitch` | `admin` — stop an org, an environment or a workflow. Needs a `reason`. |
 | `POST` | `/v1/killswitch/{id}/disarm` | `admin` — release it, in two steps. |

@@ -893,6 +893,46 @@ paths:
       responses:
         '200': { description: 'Prometheus exposition format', content: { text/plain: { schema: { type: string } } } }
 
+  /v1/workflows/{slug}/policies:
+    get:
+      tags: [Policies]
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      summary: Which policy is active per environment
+      responses:
+        '200': { description: The bindings, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PolicyRef' } } } } }
+
+  /v1/workflows/{slug}/policies/violations:
+    get:
+      tags: [Policies]
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      summary: The workflow's recent policy violations
+      responses:
+        '200': { description: "Violations, newest first", content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/PolicyViolation' } } } } }
+
+  /v1/workflows/{slug}/policies/{env}:
+    put:
+      tags: [Policies]
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+        - { name: env, in: path, required: true, schema: { type: string } }
+      summary: Bind a policy to a workflow, or change it
+      description: |
+        A policy is pushed like any definition (POST /v1/definitions sees its
+        `kind: policy`). This points a workflow at it — the workflow's own
+        version is untouched, so tightening a budget is a change to the binding,
+        not a new deploy. Future runs pin the bound policy's hash.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { policyHash: { type: string } }, required: [policyHash] }
+      responses:
+        '200': { description: The binding, content: { application/json: { schema: { $ref: '#/components/schemas/PolicyRef' } } } }
+        '400': { description: 'The hash is not a policy, or the environment does not exist' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearer:
@@ -998,6 +1038,26 @@ components:
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
 
+    PolicyRef:
+      type: object
+      properties:
+        workflowSlug: { type: string }
+        envSlug: { type: string }
+        policyHash: { type: string }
+        name: { type: string }
+        previousHash: { type: [string, 'null'] }
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
+
+    PolicyViolation:
+      type: object
+      properties:
+        runId: { type: string, format: uuid }
+        node: { type: [string, 'null'] }
+        rule: { type: string }
+        detail: { type: string }
+        at: { type: string, format: date-time }
+
     Run:
       type: object
       properties:
@@ -1017,6 +1077,7 @@ components:
         tokens: { type: integer }
         parentRunId: { type: [string, 'null'], format: uuid, description: Set when this run is a replay }
         resumedFrom: { type: [integer, 'null'] }
+        policyHash: { type: [string, 'null'], description: 'The policy this run ran under, pinned at creation.' }
 
     Event:
       type: object

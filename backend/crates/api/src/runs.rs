@@ -74,12 +74,15 @@ pub struct Run {
     /// The parent seq it resumed from. Steps the parent completed before this
     /// were carried over; this step and everything after it ran again.
     pub resumed_from: Option<i64>,
+    /// The policy this run ran under, pinned at creation. `None` when none was
+    /// bound — the run shows exactly which rules governed it.
+    pub policy_hash: Option<String>,
 }
 
 const COLUMNS: &str = "r.id, r.workflow_slug, w.name AS workflow_name, r.env_slug, r.def_hash,
      r.state::text AS state, r.trigger::text AS trigger, r.started_at, r.ended_at,
      r.duration_ms, r.steps, r.chain_ok, r.diverges_at, r.cost_usd::text AS cost_usd, r.tokens,
-     r.parent_run_id, r.resumed_from";
+     r.parent_run_id, r.resumed_from, r.policy_hash";
 
 fn row_to_run(r: &sqlx::postgres::PgRow) -> Run {
     Run {
@@ -102,6 +105,7 @@ fn row_to_run(r: &sqlx::postgres::PgRow) -> Run {
         tokens: r.get("tokens"),
         parent_run_id: r.get("parent_run_id"),
         resumed_from: r.get("resumed_from"),
+        policy_hash: r.get("policy_hash"),
     }
 }
 
@@ -255,6 +259,17 @@ pub async fn start_run(
         sqlx::query("UPDATE runs SET faults = $2 WHERE id = $1")
             .bind(id)
             .bind(faults)
+            .execute(&mut *tx)
+            .await?;
+    }
+    /* The policy bound to this workflow in this environment, pinned to the run
+    like its definition. Resolved here so every origin — a person, a schedule, a
+    webhook — is governed the same way, and a policy promoted a minute later
+    does not change what this run ran under. */
+    if let Some(policy_hash) = crate::policies::active_for(&mut *tx, workflow, env).await? {
+        sqlx::query("UPDATE runs SET policy_hash = $2 WHERE id = $1")
+            .bind(id)
+            .bind(&policy_hash)
             .execute(&mut *tx)
             .await?;
     }

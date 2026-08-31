@@ -21,6 +21,8 @@ import {
   logLineSchema,
   memberSchema,
   parseResponse,
+  policyRefSchema,
+  policyViolationSchema,
   runEventSchema,
   runSchema,
   verifyResultSchema,
@@ -50,6 +52,8 @@ import type {
   Org,
   OverviewStats,
   PermissionMatrix,
+  PolicyRef,
+  PolicyViolation,
   Project,
   Role,
   Run,
@@ -405,6 +409,23 @@ export async function saveCassette(runId: string, name: string): Promise<Cassett
     `POST /v1/runs/${runId}/cassette`,
     cassetteSchema,
     api.post(`/v1/runs/${runId}/cassette`, { name }),
+  )
+}
+
+/** GET /v1/workflows/:slug/policies — which policy is active per environment. */
+export async function listPolicies(workflow: string): Promise<PolicyRef[]> {
+  return checked(
+    `GET /v1/workflows/${workflow}/policies`,
+    z.array(policyRefSchema),
+    api.get(`/v1/workflows/${workflow}/policies`),
+  )
+}
+
+export async function listPolicyViolations(workflow: string): Promise<PolicyViolation[]> {
+  return checked(
+    `GET /v1/workflows/${workflow}/policies/violations`,
+    z.array(policyViolationSchema),
+    api.get(`/v1/workflows/${workflow}/policies/violations`),
   )
 }
 

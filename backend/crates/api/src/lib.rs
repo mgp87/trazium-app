@@ -25,6 +25,7 @@ pub mod logs;
 pub mod members;
 pub mod observe;
 pub mod payloads;
+pub mod policies;
 pub mod refs;
 pub mod runs;
 pub mod tokens;
@@ -127,6 +128,12 @@ fn routes() -> Router<AppState> {
         .route("/v1/runs", get(runs::list).post(runs::create))
         .route("/v1/runs/{id}/cassette", post(cassettes::create))
         .route("/v1/cassettes", get(cassettes::list))
+        .route("/v1/workflows/{slug}/policies", get(policies::for_workflow))
+        .route(
+            "/v1/workflows/{slug}/policies/violations",
+            get(policies::violations),
+        )
+        .route("/v1/workflows/{slug}/policies/{env}", put(policies::bind))
         .route("/v1/metrics", get(metrics))
         .route("/v1/usage", get(usage::report))
         .route("/v1/usage/slots", get(runs::slots))

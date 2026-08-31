@@ -34,6 +34,7 @@ import { Inspector } from '#/components/flow/inspector'
 import { defaultConfig, SPEC } from '#/components/flow/node-kinds'
 import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
 import { type DefNodeData, nodeTypes } from '#/components/flow/nodes'
+import { PoliciesPane } from '#/components/flow/policies'
 import { RunConsole, useSimulation } from '#/components/flow/run-console'
 import { SourcePane } from '#/components/flow/source'
 import { VersionsPane } from '#/components/flow/versions'
@@ -103,7 +104,7 @@ const PROBLEM_TEXT = {
   editor_err_missing_secret: m.editor_err_missing_secret,
 }
 
-type Pane = 'inspector' | 'yaml' | 'versions' | 'pipeline' | 'triggers' | 'run'
+type Pane = 'inspector' | 'yaml' | 'versions' | 'pipeline' | 'triggers' | 'policies' | 'run'
 
 function Editor({ workflow, draft, secrets, environments, refs, runs, versions }: EditorData) {
   const space = useSpace()
@@ -286,7 +287,8 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
       { hotkey: 'Mod+3', callback: () => setPane('versions') },
       { hotkey: 'Mod+4', callback: () => setPane('pipeline') },
       { hotkey: 'Mod+5', callback: () => setPane('triggers') },
-      { hotkey: 'Mod+6', callback: () => setPane('run') },
+      { hotkey: 'Mod+6', callback: () => setPane('policies') },
+      { hotkey: 'Mod+7', callback: () => setPane('run') },
       { hotkey: 'Mod+S', callback: () => void save() },
       /* The two everybody tries within a minute of arriving. Both restore a
          whole document, so an undo after a drag puts the node back where it
@@ -885,6 +887,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
                 ['versions', m.editor_history()],
                 ['pipeline', m.env_pipeline()],
                 ['triggers', m.editor_triggers()],
+                ['policies', m.policies_tab()],
                 ['run', m.editor_run()],
               ] as const
             ).map(([key, label]) => (
@@ -954,6 +957,8 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
                 dirty={dirty}
                 onOpen={openVersion}
               />
+            ) : pane === 'policies' ? (
+              <PoliciesPane slug={workflow.slug} />
             ) : pane === 'triggers' ? (
               <TriggersPanel
                 slug={workflow.slug}

@@ -220,6 +220,24 @@ export const boundarySchema = z.object({
   createdBy: z.string(),
 })
 
+export const policyViolationSchema = z.object({
+  runId: z.string(),
+  node: z.string().nullable(),
+  rule: z.string(),
+  detail: z.string(),
+  at: isoSchema,
+})
+
+export const policyRefSchema = z.object({
+  workflowSlug: z.string(),
+  envSlug: z.string(),
+  policyHash: z.string(),
+  name: z.string().nullable(),
+  previousHash: z.string().nullable(),
+  updatedBy: z.string(),
+  updatedAt: isoSchema,
+})
+
 export const cassetteSchema = z.object({
   id: z.string().min(1),
   workflowSlug: z.string(),
@@ -250,6 +268,7 @@ export const runSchema = z.object({
   tokens: z.number().int().nonnegative(),
   parentRunId: z.string().nullable(),
   resumedFrom: z.number().int().positive().nullable(),
+  policyHash: z.string().nullable().optional(),
 })
 
 export const runEventSchema = z.object({

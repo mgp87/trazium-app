@@ -144,4 +144,69 @@ assert.equal(bounded.turns.length, 1)
 assert.ok(bounded.error?.includes('the limit is 3'))
 assert.equal(bounded.answer, null)
 
+/* ------------------------------------------------------ the loop's own events
+
+   Telemetry, compaction and the reason a loop stopped are written around the
+   decision rather than inside it — a run that dies mid-turn still has to
+   report what it spent — so the fold has to join them back. Getting the
+   off-by-one wrong here would put the compaction mark on the wrong bar, which
+   is worse than not drawing it: it would say work was dropped at a turn where
+   it was not. */
+
+seq = 0
+const loop: RunEvent[] = [
+  ev('run.started', null, {}),
+  ev('agent.iteration', 'screen', {
+    iteration: 1,
+    input_tokens: 800,
+    output_tokens: 20,
+    latency_ms: 410,
+  }),
+  ev('agent.decision', 'screen', { iteration: 1, tool: 'lookup', tokens_spent: 820 }),
+  // Compaction happens before the call, so it is recorded against the turn
+  // that had just finished — and belongs to the one after it.
+  ev('agent.context_compacted', 'screen', {
+    iteration: 1,
+    strategy: 'window',
+    messages_dropped: 6,
+    summarised: false,
+  }),
+  ev('agent.reflected', 'screen', { iteration: 1, every: 1 }),
+  ev('agent.iteration', 'screen', {
+    iteration: 2,
+    input_tokens: 300,
+    output_tokens: 15,
+    latency_ms: 220,
+    cost: 0.0012,
+  }),
+  ev('agent.decision', 'screen', { iteration: 2, tool: null, tokens_spent: 1135 }),
+  ev('agent.satisfied', 'screen', { iteration: 2, by: 'answer', output: { decision: 'advance' } }),
+  ev('step.completed', 'screen', { type: 'model.agent', output: { answer: 'done' } }),
+]
+
+const folded = agentTurns(loop, 'screen')
+assert.ok(folded)
+assert.equal(folded.turns.length, 2)
+
+assert.equal(folded.turns[0].inputTokens, 800)
+assert.equal(folded.turns[0].latencyMs, 410)
+assert.equal(folded.turns[0].cost, null, 'no rate given, so no cost invented')
+assert.equal(folded.turns[1].cost, 0.0012)
+
+assert.equal(folded.turns[0].compacted, null, 'the turn before the compaction is untouched')
+assert.deepEqual(
+  folded.turns[1].compacted,
+  { strategy: 'window', dropped: 6, summarised: false },
+  'the mark lands on the first turn that was actually smaller',
+)
+assert.equal(folded.turns[0].reflected, false)
+assert.equal(folded.turns[1].reflected, true)
+
+/* A `summarise` that fell back to a window is a different run from one that
+   summarised, and reading the strategy alone would not say so. */
+assert.equal(folded.turns[1].compacted?.summarised, false)
+
+assert.deepEqual(folded.satisfied, { by: 'answer', output: { decision: 'advance' } })
+assert.equal(agentTurns(events, 'screen')?.satisfied, null, 'and null when nothing claimed it')
+
 console.log('agent: ok')

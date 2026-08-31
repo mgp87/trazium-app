@@ -1,6 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Ban, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AgentSpend } from '#/components/agent-spend'
 import { Code } from '#/components/code'
 import { RunTrace } from '#/components/run-trace'
 import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
@@ -515,72 +516,77 @@ function AgentTurns({
   onSelect: (e: RunEvent) => void
 }) {
   return (
-    <ol>
-      {agent.turns.map((turn) => {
-        const active = turn.decision.seq === selected?.seq
-        return (
-          <li key={turn.decision.seq} className="border-b border-rule py-3">
-            <div className="flex items-baseline gap-3 flex-wrap">
-              <button
-                type="button"
-                onClick={() => onSelect(turn.decision)}
-                className={cn('app-data shrink-0', active ? 'text-copper' : 'text-bone-faint')}
-                aria-current={active ? 'true' : undefined}
-              >
-                {turn.iteration}
-              </button>
-              <p className="text-bone-dim min-w-0 flex-1">
-                {turn.text || <span className="text-bone-faint">{m.agent_said_nothing()}</span>}
-                {turn.truncated && (
-                  <span className="app-micro text-bone-faint"> {m.agent_truncated()}</span>
-                )}
-              </p>
-              {turn.tokensSpent !== null && (
-                <span className="app-micro text-bone-faint shrink-0">{turn.tokensSpent} tok</span>
-              )}
-            </div>
-
-            {turn.tool ? (
-              <div className="flex items-baseline gap-3 flex-wrap mt-2 pl-6">
-                <span className={cn('app-data', turn.toolFailed ? 'text-vermillion' : 'text-bone')}>
-                  → {turn.tool}
-                </span>
-                {turn.toolInput && (
-                  <PayloadLink
-                    event={turn.toolInput}
-                    label={m.trace_input()}
-                    selected={selected}
-                    onSelect={onSelect}
-                  />
-                )}
-                {turn.toolOutput && (
-                  <PayloadLink
-                    event={turn.toolOutput}
-                    label={turn.toolFailed ? m.trace_failed() : m.trace_output()}
-                    selected={selected}
-                    onSelect={onSelect}
-                  />
+    <>
+      <AgentSpend agent={agent} />
+      <ol>
+        {agent.turns.map((turn) => {
+          const active = turn.decision.seq === selected?.seq
+          return (
+            <li key={turn.decision.seq} className="border-b border-rule py-3">
+              <div className="flex items-baseline gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => onSelect(turn.decision)}
+                  className={cn('app-data shrink-0', active ? 'text-copper' : 'text-bone-faint')}
+                  aria-current={active ? 'true' : undefined}
+                >
+                  {turn.iteration}
+                </button>
+                <p className="text-bone-dim min-w-0 flex-1">
+                  {turn.text || <span className="text-bone-faint">{m.agent_said_nothing()}</span>}
+                  {turn.truncated && (
+                    <span className="app-micro text-bone-faint"> {m.agent_truncated()}</span>
+                  )}
+                </p>
+                {turn.tokensSpent !== null && (
+                  <span className="app-micro text-bone-faint shrink-0">{turn.tokensSpent} tok</span>
                 )}
               </div>
-            ) : (
-              <p className="app-micro text-bone-faint mt-2 pl-6">{m.agent_answered()}</p>
-            )}
-          </li>
-        )
-      })}
 
-      {agent.answer !== null && (
-        <li className="py-3">
-          <p className="app-label text-bone-faint mb-1.5">{m.agent_answer()}</p>
-          <p className="text-bone">{agent.answer}</p>
-        </li>
-      )}
-      {agent.error !== null && (
-        <li className="py-3">
-          <p className="app-data text-vermillion">{agent.error}</p>
-        </li>
-      )}
-    </ol>
+              {turn.tool ? (
+                <div className="flex items-baseline gap-3 flex-wrap mt-2 pl-6">
+                  <span
+                    className={cn('app-data', turn.toolFailed ? 'text-vermillion' : 'text-bone')}
+                  >
+                    → {turn.tool}
+                  </span>
+                  {turn.toolInput && (
+                    <PayloadLink
+                      event={turn.toolInput}
+                      label={m.trace_input()}
+                      selected={selected}
+                      onSelect={onSelect}
+                    />
+                  )}
+                  {turn.toolOutput && (
+                    <PayloadLink
+                      event={turn.toolOutput}
+                      label={turn.toolFailed ? m.trace_failed() : m.trace_output()}
+                      selected={selected}
+                      onSelect={onSelect}
+                    />
+                  )}
+                </div>
+              ) : (
+                <p className="app-micro text-bone-faint mt-2 pl-6">{m.agent_answered()}</p>
+              )}
+            </li>
+          )
+        })}
+
+        {agent.answer !== null && (
+          <li className="py-3">
+            <p className="app-label text-bone-faint mb-1.5">{m.agent_answer()}</p>
+            <p className="text-bone">{agent.answer}</p>
+          </li>
+        )}
+        {agent.error !== null && (
+          <li className="py-3">
+            <p className="app-data text-vermillion">{agent.error}</p>
+          </li>
+        )}
+      </ol>
+    </>
   )
 }
 

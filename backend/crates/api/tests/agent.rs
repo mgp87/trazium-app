@@ -10,7 +10,10 @@
 //!      anything else is refused;
 //!   5. the harness (F-150): a tool outside the allowlist is refused by name,
 //!      and a bad argument is refused *before* the tool runs — proved by the
-//!      tool leaving no step behind, not by reading a message.
+//!      tool leaving no step behind, not by reading a message;
+//!   6. the loop (F-151): twenty iterations whose context does not grow
+//!      without bound, and a run that ends because its output satisfied a
+//!      schema rather than because the model went quiet.
 //!
 //! The model is a real HTTP server that plays a scripted agent: two tool calls,
 //! then an answer. Scripted rather than random, because what is being tested is
@@ -307,7 +310,264 @@ async fn an_agent_reaches_for_its_tools_and_every_turn_is_evidence() {
         "and it is the same harness that refused"
     );
 
+    // --------------------------------------------------------- 5. the loop
+    /* Twenty turns against a model that reports a context growing with the
+    conversation. Without compaction this ends in a provider error; with it,
+    the reported context comes back down every time and the run finishes. */
+    let long = growing_model().await;
+    let run = deploy_and_run(&app, &key, &long_running(&long)).await;
+    let id = run["id"].as_str().expect("an id").to_string();
+    let events = events_of(&app, &key, &id).await;
+
+    let iterations: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["type"] == "agent.iteration")
+        .collect();
+    assert!(
+        iterations.len() >= 20,
+        "twenty turns ran: {}",
+        iterations.len()
+    );
+
+    /* The claim the feature makes. Every turn reports what the provider said
+    its input cost, and no turn goes far past the ceiling — which it would,
+    monotonically, if nothing were dropped. */
+    let contexts: Vec<i64> = iterations
+        .iter()
+        .filter_map(|e| e["payload"]["context_tokens"].as_i64())
+        .collect();
+    let peak = contexts.iter().copied().max().unwrap_or_default();
+    assert!(
+        peak < 12_000,
+        "the context stayed bounded; it peaked at {peak} against a ceiling of 6000: {contexts:?}"
+    );
+    assert!(
+        contexts.windows(2).any(|w| w[1] < w[0]),
+        "and it came back down rather than only ever growing: {contexts:?}"
+    );
+
+    let compactions: Vec<&Value> = events
+        .iter()
+        .filter(|e| e["type"] == "agent.context_compacted")
+        .collect();
+    assert!(
+        compactions.len() >= 2,
+        "compaction is in the log, with its reason: {compactions:?}"
+    );
+    assert_eq!(compactions[0]["payload"]["strategy"], "window");
+    assert!(
+        compactions[0]["payload"]["messages_dropped"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    );
+
+    // Telemetry per turn, while the run is still going.
+    assert!(iterations[0]["payload"]["latency_ms"].is_number());
+    assert!(
+        iterations[0]["payload"]["cost"].is_null(),
+        "no price catalogue in this build, so no cost unless the definition gives a rate"
+    );
+
+    // ---------------------------------------------- 6. done is a claim
+    /* The model goes quiet on the second turn with an answer that does not
+    match the schema; it is sent back, and the third turn produces one that
+    does. "The model stopped asking for tools" is a fact about the model, not
+    about the task. */
+    let claiming = claiming_model().await;
+    let run = deploy_and_run(&app, &key, &with_done_when(&claiming)).await;
+    let id = run["id"].as_str().expect("an id").to_string();
+    let events = events_of(&app, &key, &id).await;
+
+    assert_eq!(run["state"], "completed", "{run}");
+    let satisfied = events
+        .iter()
+        .find(|e| e["type"] == "agent.satisfied")
+        .expect("the run recorded why it stopped");
+    assert_eq!(
+        satisfied["payload"]["output"]["decision"], "advance",
+        "and the output that satisfied it, not just that something did"
+    );
+    assert!(
+        events
+            .iter()
+            .filter(|e| e["type"] == "agent.decision")
+            .count()
+            >= 3,
+        "the unsatisfying answer cost a turn rather than ending the run"
+    );
+
     owner.close().await;
+}
+
+/// Twenty tool calls, and a context that grows with the conversation.
+fn long_running(base: &str) -> String {
+    format!(
+        r#"
+version: 1
+name: screening
+nodes:
+  - id: inbound
+    type: trigger.manual
+  - id: agent
+    type: model.agent
+    config:
+      provider: anthropic
+      model: claude-sonnet-4-5
+      base_url: {base}
+      credentials: "{{{{secrets.model_key}}}}"
+      prompt: "Work through this."
+      max_iterations: 30
+      budget_tokens: 0
+      loop:
+        context:
+          strategy: window
+          max_input_tokens: 6000
+          keep_turns: 2
+  - id: step
+    type: logic.merge
+    config:
+      description: Do one unit of work
+edges:
+  - {{ from: inbound, to: agent }}
+  - {{ from: agent, to: step }}
+"#
+    )
+}
+
+/// A model whose reported input grows with the history it is sent.
+///
+/// Which is what really happens, and the only way to test compaction honestly:
+/// a fixed number would pass whether or not anything was dropped.
+async fn growing_model() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let turns = Arc::new(AtomicUsize::new(0));
+
+    let app = Router::new().route(
+        "/v1/messages",
+        post(move |req: AxumRequest| {
+            let turns = turns.clone();
+            async move {
+                let body = axum::body::to_bytes(req.into_body(), 1 << 20)
+                    .await
+                    .unwrap_or_default();
+                let sent: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                let messages = sent["messages"].as_array().map(Vec::len).unwrap_or(0);
+
+                let turn = turns.fetch_add(1, Ordering::SeqCst);
+                let content = if turn < 20 {
+                    json!([
+                        { "type": "text", "text": "Another unit." },
+                        { "type": "tool_use", "id": format!("u{turn}"), "name": "step",
+                          "input": {} },
+                    ])
+                } else {
+                    json!([{ "type": "text", "text": "Finished." }])
+                };
+
+                (
+                    StatusCode::OK,
+                    AxumJson(json!({
+                        "content": content,
+                        "model": "claude-sonnet-4-5-20260101",
+                        // The context is the conversation, which is the point.
+                        "usage": { "input_tokens": 800 * messages.max(1), "output_tokens": 10 },
+                    })),
+                )
+            }
+        }),
+    );
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.ok();
+    });
+    base
+}
+
+/// A workflow that says what finished looks like.
+fn with_done_when(base: &str) -> String {
+    format!(
+        r#"
+version: 1
+name: screening
+nodes:
+  - id: inbound
+    type: trigger.manual
+  - id: agent
+    type: model.agent
+    config:
+      provider: anthropic
+      model: claude-sonnet-4-5
+      base_url: {base}
+      credentials: "{{{{secrets.model_key}}}}"
+      prompt: "Decide."
+      max_iterations: 6
+      loop:
+        done_when:
+          schema:
+            type: object
+            required: [decision]
+            properties:
+              decision:
+                type: string
+                enum: [advance, reject]
+  - id: step
+    type: logic.merge
+    config:
+      description: Do one unit of work
+edges:
+  - {{ from: inbound, to: agent }}
+  - {{ from: agent, to: step }}
+"#
+    )
+}
+
+/// Works, then claims to be done without being done, then actually is.
+async fn claiming_model() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+    let turns = Arc::new(AtomicUsize::new(0));
+
+    let app = Router::new().route(
+        "/v1/messages",
+        post(move |req: AxumRequest| {
+            let turns = turns.clone();
+            async move {
+                let _ = axum::body::to_bytes(req.into_body(), 1 << 20).await;
+                let content = match turns.fetch_add(1, Ordering::SeqCst) {
+                    0 => json!([
+                        { "type": "text", "text": "Let me check." },
+                        { "type": "tool_use", "id": "u1", "name": "step", "input": {} },
+                    ]),
+                    // Quiet, but not finished. Without a schema this would end the run.
+                    1 => json!([{ "type": "text", "text": "All done, I think!" }]),
+                    _ => json!([{
+                        "type": "text",
+                        "text": r#"Final: {"decision": "advance"}"#,
+                    }]),
+                };
+
+                (
+                    StatusCode::OK,
+                    AxumJson(json!({
+                        "content": content,
+                        "model": "claude-sonnet-4-5-20260101",
+                        "usage": { "input_tokens": 30, "output_tokens": 12 },
+                    })),
+                )
+            }
+        }),
+    );
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.ok();
+    });
+    base
 }
 
 /// The same workflow with rules: a refund tool bounded to sensible amounts, a

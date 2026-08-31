@@ -179,6 +179,75 @@ path ends at the agent; whether a tool ran at all is the model's decision, and
 what it decided is in the transcript. A tool is never executed a second time as
 an ordinary step.
 
+### The loop
+
+Bounds stop a loop; this is about the loop being worth running. Three things go
+wrong long before a budget notices.
+
+**The context grows until the provider refuses the call** — and it grows
+fastest in the runs that are *working*, because a tool that answers usefully
+answers at length. So the history is compacted before the call that would have
+overflowed, not after a provider error kills a run that had done all its work.
+
+```yaml
+- id: screen
+  type: model.agent
+  config:
+    # ...
+    loop:
+      context:
+        strategy: window          # window (default) or summarise
+        max_input_tokens: 100000  # compact once a turn's input passes this
+        keep_turns: 6             # kept verbatim
+        model: claude-haiku-4-5   # only for `summarise`
+      reflect_every: 5
+      done_when:
+        schema:
+          type: object
+          required: [decision]
+      price_per_mtok: { input: 3.0, output: 15.0 }
+```
+
+When to compact is **measured, not estimated**: the provider reports exactly
+how many input tokens the last call used, and that number is the size of the
+context that produced it. Counting characters and dividing by four is a guess
+that is wrong differently for every language.
+
+`window` drops the oldest turns and **tells the model it has forgotten
+something** — one that believes it remembers everything behaves differently
+from one that knows it does not. `summarise` folds them into a paragraph
+written by the model instead; it is not the default, because it costs a call
+and a summary is itself lossy, and a run that can afford to forget its early
+turns outright should. Either way what is kept goes into the *first* message —
+appending a second user message where an assistant reply belongs is how a
+compaction turns into a 400 — and the run records `agent.context_compacted`
+with how many messages went and whether a summary was actually written.
+
+Compaction is **on by default**, at 100k input tokens. A protection that only
+helps people who already knew they needed it is not a protection.
+
+**"The model stopped asking for tools" is a fact about the model, not about
+the task.** `done_when.schema` makes finishing a claim the output has to
+satisfy: an answer that does not match is sent back and the loop carries on
+(still bounded by `max_iterations`, so a model that cannot produce one still
+stops), and a *tool result* that does match ends the run there rather than
+paying for another turn in which the model might change its mind. Either way
+the run records `agent.satisfied` with the output that satisfied it.
+
+**Nobody can see what a loop cost until it is over**, by which time the
+decision to stop it has passed. Every turn now writes `agent.iteration` with
+its input tokens, output tokens and latency as it happens, and the run page
+draws them per turn with the compaction marked — a context that drops is the
+protection working, and an unmarked drop reads as lost work.
+
+A cost appears **only if the definition supplies `price_per_mtok`**. There is
+no price catalogue in this build; a price without an effective date is a number
+that quietly becomes wrong, and a wrong one here would be quoted.
+
+`reflect_every: N` asks the model to take stock every N turns. A loop that has
+gone wrong usually went wrong several turns ago, and the model is the only
+thing in the room that can notice.
+
 ### The harness
 
 A model is not an agent. An agent is a model plus the thing that decides which

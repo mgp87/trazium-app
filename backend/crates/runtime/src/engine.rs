@@ -1383,12 +1383,60 @@ async fn run_agent(
     /* Reset by any call that works. What a stop condition counts is a loop
     going nowhere, not a total — one flaky call in twenty is a flaky call. */
     let mut consecutive_errors = 0u32;
+    /* What the last call reported its input cost. Measured rather than
+    estimated: the provider knows exactly how big the context was, and
+    counting characters and dividing by four is a guess that is wrong
+    differently for every language. */
+    let mut last_input_tokens = 0i64;
+
+    let policy = crate::agent::Policy::of(node)?;
 
     loop {
         if let Some(why) = bounds.exceeded(iteration, spent) {
             /* A clean stop, with the transcript so far kept: an agent that hit
             its budget has still done work somebody needs to see. */
             return Err(format!("{why} — {} turns recorded", transcript.len()));
+        }
+
+        /* Compacted before the call that would have overflowed, not after
+        the provider refuses it. A run that dies on a context error has done
+        all its work and produced nothing. */
+        if policy.should_compact(last_input_tokens) {
+            let summary = if policy.compaction == crate::agent::Compaction::Summarise {
+                summarise(node, &history, config("provider"), api_key).await
+            } else {
+                None
+            };
+
+            if let Some((smaller, dropped)) =
+                crate::agent::compact(&history, policy.keep_turns, summary.as_deref())
+            {
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "agent.context_compacted",
+                    Some(&node.id),
+                    json!({
+                        "iteration": iteration,
+                        "strategy": match policy.compaction {
+                            crate::agent::Compaction::Window => "window",
+                            crate::agent::Compaction::Summarise => "summarise",
+                        },
+                        "input_tokens_before": last_input_tokens,
+                        "messages_dropped": dropped,
+                        "messages_kept": smaller.len(),
+                        /* Whether the summary was actually written. A
+                        summarise that fell back to a window is a different
+                        run from one that summarised, and reading "summarise"
+                        in the log should not imply a summary exists. */
+                        "summarised": summary.is_some(),
+                    }),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                history = smaller;
+            }
         }
 
         let completion = crate::llm::complete(crate::llm::Call {
@@ -1412,6 +1460,31 @@ async fn run_agent(
 
         spent += completion.input_tokens + completion.output_tokens;
         iteration += 1;
+        last_input_tokens = completion.input_tokens;
+
+        /* Per iteration, while the run is still going. A cost that only
+        appears once the run is over is a cost nobody could have acted on. */
+        emit(
+            pool,
+            store,
+            run,
+            "agent.iteration",
+            Some(&node.id),
+            json!({
+                "iteration": iteration,
+                "input_tokens": completion.input_tokens,
+                "output_tokens": completion.output_tokens,
+                "tokens_spent": spent,
+                "latency_ms": completion.latency_ms,
+                "context_tokens": completion.input_tokens,
+                /* Only when the definition supplied a rate. There is no price
+                catalogue in this build, and a price without an effective date
+                is a number that quietly becomes wrong. */
+                "cost": policy.cost(completion.input_tokens, completion.output_tokens),
+            }),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
 
         let asked = completion.tool_uses.first();
         emit(
@@ -1442,6 +1515,40 @@ async fn run_agent(
         ends. Not a turn limit, not a magic token — the model deciding it is
         done, bounded by the two things above in case it does not. */
         let Some(use_) = asked else {
+            /* Unless the definition said what finished looks like. "The model
+            stopped asking for tools" is a fact about the model, not about the
+            task, and a workflow that has declared a success schema means an
+            answer that does not satisfy it is not an answer. It is sent back
+            instead of accepted — bounded by the iteration limit, so a model
+            that cannot produce one still stops. */
+            if policy.done_when.is_some() {
+                match policy.satisfied_by(&Value::String(completion.text.clone())) {
+                    Some(output) => {
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "agent.satisfied",
+                            Some(&node.id),
+                            json!({ "iteration": iteration, "by": "answer", "output": output }),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    }
+                    None => {
+                        if history.is_empty() {
+                            history.push(json!({ "role": "user", "content": prompt }));
+                        }
+                        history.push(completion.assistant_message.clone());
+                        history.push(json!({
+                            "role": "user",
+                            "content": "That is not a finished answer for this task: it does                                         not match the shape this workflow requires. Keep                                         working, or answer in that shape.",
+                        }));
+                        continue;
+                    }
+                }
+            }
+
             return Ok(Step {
                 output: json!({
                     "input": input,
@@ -1451,16 +1558,13 @@ async fn run_agent(
                     "transcript": transcript,
                 }),
                 branch: None,
-                metrics: Some({
-                    let mut m = completion.as_event(config("provider"), &prompt);
-                    /* Which rules were in force. The definition's hash already
-                    covers the harness, but answering that from a run should
-                    not require fetching a definition and reading it. */
-                    if let (Some(harness), Some(m)) = (&harness, m.as_object_mut()) {
-                        m.insert("harness".into(), Value::String(harness.hash.clone()));
-                    }
-                    m
-                }),
+                metrics: Some(agent_metrics(
+                    &completion,
+                    &policy,
+                    config("provider"),
+                    &prompt,
+                    &harness,
+                )),
             });
         };
 
@@ -1605,7 +1709,141 @@ async fn run_agent(
             &use_.name,
             &result,
         ));
+
+        /* A tool can finish the task. If the definition said what done looks
+        like and this result is it, there is nothing to gain from another turn
+        asking the model to agree — and the turn would cost money and could
+        change its mind. */
+        if let Some(output) = policy.satisfied_by(&result) {
+            emit(
+                pool,
+                store,
+                run,
+                "agent.satisfied",
+                Some(&node.id),
+                json!({
+                    "iteration": iteration,
+                    "by": use_.name.clone(),
+                    "output": output.clone(),
+                }),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+            return Ok(Step {
+                output: json!({
+                    "input": input,
+                    "answer": output,
+                    "satisfied_by": use_.name,
+                    "iterations": iteration,
+                    "tokens": spent,
+                    "transcript": transcript,
+                }),
+                branch: None,
+                metrics: Some(agent_metrics(
+                    &completion,
+                    &policy,
+                    config("provider"),
+                    &prompt,
+                    &harness,
+                )),
+            });
+        }
+
+        /* A pause to take stock, every N turns. A loop that has gone wrong
+        usually went wrong several turns ago, and the model is the only thing
+        in the room that can notice. */
+        if policy.should_reflect(iteration) {
+            history.push(json!({
+                "role": "user",
+                "content": "Before continuing: is this working? Say briefly what you have                             established, what is still unknown, and whether your approach                             should change. Then carry on.",
+            }));
+            emit(
+                pool,
+                store,
+                run,
+                "agent.reflected",
+                Some(&node.id),
+                json!({ "iteration": iteration, "every": policy.reflect_every }),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        }
     }
+}
+
+/// What the agent's step reports about the call that ended it.
+fn agent_metrics(
+    completion: &crate::llm::Completion,
+    policy: &crate::agent::Policy,
+    provider: &str,
+    prompt: &str,
+    harness: &Option<crate::harness::Harness>,
+) -> Value {
+    let mut metrics = completion.as_event(provider, prompt);
+    if let Some(object) = metrics.as_object_mut() {
+        /* Which rules were in force. The definition's hash already covers the
+        harness, but answering that from a run should not require fetching a
+        definition and reading it. */
+        if let Some(harness) = harness {
+            object.insert("harness".into(), Value::String(harness.hash.clone()));
+        }
+        if let Some(cost) = policy.cost(completion.input_tokens, completion.output_tokens) {
+            object.insert("cost".into(), json!(cost));
+        }
+    }
+    metrics
+}
+
+/// The turns that are about to be dropped, in a paragraph.
+///
+/// Best effort on purpose. A summary that fails is a worse run, not a failed
+/// one — the alternative is killing a run that was working because the
+/// optional compression of its history did not come back, and the window
+/// strategy is right there as a fallback that costs nothing.
+///
+/// It gets no tools. A summariser that could call things would be a second
+/// agent nobody reviewed.
+async fn summarise(
+    node: &trazium_core::def::Node,
+    history: &[Value],
+    provider: &str,
+    api_key: &str,
+) -> Option<String> {
+    let config = |key: &str| node.config.get(key).and_then(|v| v.as_str()).unwrap_or("");
+
+    let transcript = serde_json::to_string(history).ok()?;
+    let completion = crate::llm::complete(crate::llm::Call {
+        provider,
+        /* The agent's own model unless the definition names a cheaper one.
+        Summarising is the kind of work a small model does well, and paying
+        frontier prices to compress a transcript is how a cost control becomes
+        a cost. */
+        model: node
+            .config
+            .get("loop")
+            .and_then(|l| l.get("context"))
+            .and_then(|c| c.get("model"))
+            .and_then(|v| v.as_str())
+            .unwrap_or_else(|| config("model")),
+        base_url: Some(config("base_url")),
+        api_key,
+        system: Some(
+            "You compress an agent's working transcript. Keep what a later turn \
+             would need: decisions made, facts established, what has already been \
+             tried and what it returned. Drop pleasantries and repetition. Write \
+             prose, not JSON.",
+        ),
+        prompt: &format!("Summarise this transcript in under 400 words:\n{transcript}"),
+        max_tokens: 800,
+        temperature: Some(0.0),
+        tools: &[],
+        history: &[],
+    })
+    .await
+    .ok()?;
+
+    Some(completion.text).filter(|t| !t.trim().is_empty())
 }
 
 /// Park a run at an approval: record the question, and stop.

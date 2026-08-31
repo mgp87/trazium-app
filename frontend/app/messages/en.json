@@ -197,6 +197,7 @@
   "editor_source_lines": "{lines} lines",
   "editor_source_live": "Parsing as you pause. The canvas follows this file.",
   "editor_stale_tools": "{ids} is named here but no longer connected. Reconnect it, or untick it.",
+  "editor_tidy": "Tidy the layout",
   "editor_triggers": "Triggers",
   "editor_undo": "Undo",
   "editor_unsaved": "Unsaved changes",

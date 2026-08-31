@@ -197,6 +197,7 @@
   "editor_source_lines": "{lines} líneas",
   "editor_source_live": "Se interpreta al hacer una pausa. El lienzo sigue a este fichero.",
   "editor_stale_tools": "{ids} aparece aquí pero ya no está conectado. Vuelve a conectarlo o desmárcalo.",
+  "editor_tidy": "Ordenar el lienzo",
   "editor_triggers": "Disparadores",
   "editor_undo": "Deshacer",
   "editor_unsaved": "Cambios sin guardar",

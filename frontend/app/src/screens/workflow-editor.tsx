@@ -21,6 +21,7 @@ import {
   Check,
   Download,
   FileUp,
+  LayoutGrid,
   Play,
   Plus,
   Redo2,
@@ -57,6 +58,7 @@ import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
 import { fromYaml, hashDefinition, shortHash, toYaml, validate } from '#/lib/canon'
 import { downloadYaml, readTextFile } from '#/lib/export'
 import { useHistory } from '#/lib/history'
+import { layout, unplaced } from '#/lib/layout'
 import { useSpace } from '#/lib/space'
 import { useNarrow } from '#/lib/use-narrow'
 import { cn } from '#/lib/utils'
@@ -282,6 +284,9 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
          was rather than a pixel of the way. */
       { hotkey: 'Mod+Z', callback: undoEdit },
       { hotkey: 'Mod+Shift+Z', callback: redoEdit },
+      /* One step, and undoable — which is what makes it safe to press on a
+         graph somebody spent time arranging. */
+      { hotkey: 'Mod+Shift+L', callback: () => edit(layout(def)) },
     ],
     { preventDefault: true },
   )
@@ -551,7 +556,12 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
       const file = await readTextFile('.yaml,.yml,text/yaml')
       if (!file) return
       try {
-        const incoming = fromYaml(file.text)
+        const parsed = fromYaml(file.text)
+        /* A file written by hand, or by a tool, usually has no positions —
+           every node would land on top of every other, which reads as an
+           import that failed. Laid out only when nothing was placed: doing it
+           to a graph somebody arranged is vandalism rather than help. */
+        const incoming = unplaced(parsed) ? layout(parsed) : parsed
         if (mode === 'replace') {
           /* The file names the graph; the workflow names itself. Taking the
              file's name too would let an import silently rename the workflow
@@ -722,6 +732,17 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
             title={`${m.editor_redo()}  ⇧⌘Z`}
           >
             <Redo2 className="size-3.5" />
+          </Btn>
+
+          <Btn
+            variant="ghost"
+            size="sm"
+            onClick={() => edit(layout(def))}
+            disabled={def.nodes.length < 2}
+            aria-label={m.editor_tidy()}
+            title={`${m.editor_tidy()}  ⇧⌘L`}
+          >
+            <LayoutGrid className="size-3.5" />
           </Btn>
 
           <Btn variant="ghost" size="sm" onClick={() => setImportOpen(true)}>

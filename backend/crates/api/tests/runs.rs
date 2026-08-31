@@ -931,6 +931,8 @@ edges:
     assert!(names.contains(&"events.jsonl"), "{names:?}");
     assert!(names.contains(&"manifest.json"), "{names:?}");
     assert!(names.contains(&"SHA256SUMS"), "{names:?}");
+    assert!(names.contains(&"VERIFY.md"), "the custody cover: {names:?}");
+
     assert!(
         names.iter().filter(|n| n.starts_with("payloads/")).count() > 10,
         "the payloads the events point at, fetched from the store: {names:?}"
@@ -956,10 +958,37 @@ edges:
         "it names its own algorithms rather than leaving somebody to guess"
     );
 
+    /* The cover carries the seal and tells an auditor how to check it without
+    us — the whole point of an evidence bundle. It names the chain head the
+    manifest names, so the human page and the machine manifest cannot disagree
+    about what was sealed. */
+    let cover = entries
+        .iter()
+        .find(|(n, _)| n == "VERIFY.md")
+        .map(|(_, b)| String::from_utf8_lossy(b).to_string())
+        .expect("a cover page");
+    let head = manifest["chainHead"].as_str().unwrap_or_default();
+    assert!(
+        cover.contains(head),
+        "the seal on the cover is the chain head"
+    );
+    assert!(
+        cover.contains("shasum -a 256 -c SHA256SUMS"),
+        "the check anyone can run"
+    );
+    assert!(cover.contains("trazium-verify"), "and the independent one");
+    assert!(cover.contains(&big.to_string()), "and which run this is");
+
     /* Every digest in the manifest is the digest of the bytes in the archive.
     A manifest that describes a different file than the one it travels with is
     worse than no manifest: it is a checksum that passes on the wrong data. */
     let files = manifest["files"].as_array().expect("a file list");
+    assert!(
+        files.iter().any(|f| {
+            f["path"] == "VERIFY.md" && !f["sha256"].as_str().unwrap_or_default().is_empty()
+        }),
+        "the cover is itself integrity-covered, so a tampered cover is caught too"
+    );
     assert!(files.len() > 10);
     for file in files {
         let path = file["path"].as_str().expect("a path");

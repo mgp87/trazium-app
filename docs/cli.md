@@ -254,11 +254,21 @@ silently truncates.
 `--bundle` writes a tar instead:
 
 ```
+VERIFY.md                 the cover page: the seal, and how to check it
 events.jsonl              the same lines
 payloads/<hash>.json      the payloads those events point at
 manifest.json             what the bytes are, and how to check them
 SHA256SUMS                the same digests, for `shasum -a 256 -c`
 ```
+
+`VERIFY.md` is the chain-of-custody cover. It carries the **seal** — the run's
+chain head, the single hash that fingerprints the whole history — and walks a
+compliance officer through verifying the bundle with no account and no help
+from you: `shasum -a 256 -c SHA256SUMS` for the files, and the independent
+[`trazium-verify`](https://github.com/Trazium/verify) for the chain. It states
+plainly what verification proves (integrity) and what it does not (provenance).
+It is deterministic, so two exports of one run carry the same cover byte for
+byte, and it is sealed like every other file — a tampered cover is caught too.
 
 **Two checksums, answering different questions.** The chain is blake3 over
 canonical JSON and proves the *log* was not edited — `trazium verify` checks

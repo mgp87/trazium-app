@@ -528,7 +528,7 @@ pub async fn diff(from: &str, to: &str) -> Result<Vec<String>> {
             Some(was) if was.kind != node.kind => {
                 lines.push(format!("~ node  {id}  {} -> {}", was.kind, node.kind));
             }
-            Some(was) if was.config != node.config => {
+            Some(was) if was.config != node.config || was.position != node.position => {
                 /* Which settings moved, rather than the whole config twice. A
                 diff that reprints an unchanged prompt is a diff nobody reads
                 to the end. */
@@ -546,6 +546,16 @@ pub async fn diff(from: &str, to: &str) -> Result<Vec<String>> {
                             summarise(new)
                         ));
                     }
+                }
+
+                /* Position is part of the definition, so moving a node is a
+                new version. Named without its coordinates and after the
+                settings: autolayout moves every node at once, and a real
+                change buried under a wall of numbers is a real change nobody
+                read. Before this, dragging one node produced a new hash and a
+                diff that said it could not name the change. */
+                if was.position != node.position {
+                    lines.push(format!("~ node  {id}  moved"));
                 }
             }
             Some(_) => {}
@@ -845,6 +855,21 @@ edges:
 
     /// The same definition, typed differently: keys reordered, a type quoted,
     /// the edge written long-hand.
+    /// The same graph with one node dragged. Position is part of the
+    /// definition, so this is a different version and the diff has to say so.
+    const MOVED: &str = r#"
+version: 1
+name: w
+nodes:
+  - id: t
+    type: trigger.manual
+  - id: n
+    type: logic.merge
+    position: { x: 240, y: 80 }
+edges:
+  - { from: t, to: n }
+"#;
+
     const TYPED_DIFFERENTLY: &str = r#"
 name: w
 version: 1
@@ -914,6 +939,22 @@ edges:
             shrunk.iter().any(|l| l.contains("- edge  n -> extra")),
             "{shrunk:?}"
         );
+
+        /* Moving a node is a new version, and before this was named it landed
+        in the "differs in something this diff does not name yet" bucket — the
+        most common edit in the product, reported as a thing we do not
+        understand. */
+        let d = write("d.yaml", MOVED);
+        let moved = diff(&a, &d).await.expect("diffed");
+        assert!(
+            moved.iter().any(|l| l == "~ node  n  moved"),
+            "a dragged node is named: {moved:?}"
+        );
+        assert!(
+            !moved.iter().any(|l| l.contains("does not name yet")),
+            "and is not the unnamed case: {moved:?}"
+        );
+        assert_eq!(moved.len(), 1, "only the node that moved: {moved:?}");
 
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -173,9 +173,17 @@ trazium diff 6d269374b8e8… screening.yaml          # one of each
 ```
 + node  approve  (approval)
 ~ node  score  model.llm -> model.agent
+~ score.prompt  summarise -> summarise, then score against the rubric
+~ node  score  moved
 + edge  score -> approve
 - edge  score -> done
 ```
+
+A node's position is part of the definition — a diagram that drifts from the
+one an auditor was shown is not evidence of anything — so dragging a node
+across the canvas really is a new version, and `moved` says so. It comes last
+and without coordinates: autolayout moves everything at once, and a rewritten
+prompt buried under eleven lines of numbers is a change nobody read.
 
 **About meaning, not about typing.** What is compared is the canonical form, so
 two files that differ only in whitespace, key order or quoting are the same
@@ -188,6 +196,12 @@ trazium diff a.yaml b.yaml
 
 Two files need no account, exactly like `validate`. A stored version is the
 only reason this reaches for a token.
+
+The editor makes the same comparison, from the same rules: the **Versions**
+pane has a *Compare* button on every version, which shows what changed between
+it and the canvas. Same two hashes, same answer — a reviewer reading the pull
+request and the author looking at the screen being told different stories is
+how a deploy goes out that nobody meant.
 
 ## completions
 

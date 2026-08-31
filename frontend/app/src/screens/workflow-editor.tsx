@@ -930,6 +930,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
                 refs={refs}
                 current={hash}
                 def={def}
+                dirty={dirty}
                 onOpen={openVersion}
               />
             ) : pane === 'triggers' ? (

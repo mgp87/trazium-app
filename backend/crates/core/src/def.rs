@@ -124,7 +124,7 @@ pub struct Node {
 /// Where the node sits on the canvas. Part of the definition, so moving a node
 /// is a new version — a diagram that drifts from the diagram an auditor was
 /// shown is not evidence of anything.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Position {
     #[serde(default)]

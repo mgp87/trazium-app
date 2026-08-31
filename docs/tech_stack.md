@@ -117,7 +117,7 @@ The UI is not privileged: it holds no write path the API does not expose. Ink-an
 | Service | Role |
 |---|---|
 | **Resend** | Transactional email: invitations, approval requests, quota warnings. |
-| **Stripe** | Checkout, Portal and webhooks into `entitlements` → `tenant_limits`. At launch, early-access billing is Payment Links handled by hand; automation comes later. |
+| **Lemon Squeezy** | Online payment: hosted checkout, customer portal, and webhooks into `entitlements` → `tenant_limits`. Chosen because it is a **merchant of record** — it sells, we do not, so EU VAT, OSS filing, intra-community reverse charge and correct invoices are its problem rather than ours. For a Spanish company selling to businesses in a dozen countries that is not convenience, it is the whole compliance job we do not have to build or audit. Enterprise does not go through it at all: a signed contract and a SEPA transfer, with the plan set by hand. |
 | **Anthropic / OpenAI / Azure OpenAI** | Model providers, always with the customer's own keys (BYOK) behind an `LlmProvider` trait. We never resell inference. |
 | **Slack, Google Sheets** | Action node targets. Sheets uses the customer's service account. |
 | **Cloudflare Turnstile** | Signup abuse protection. |

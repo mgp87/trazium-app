@@ -24,7 +24,7 @@
 Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de miel = cero código (innegociable) · Sprint 2 ≈ 17d ideales (vuelta ~6-oct → 4-nov). Total ≈ 48d contra un backlog completo de fase 1 de ~75d → **el lanzamiento es CLI+YAML-first y el resto es fast-follow declarado**. Cada feature lleva label de sprint:
 
 - 🟦 **`sprint-1`** (esqueleto andante, se firma con design partners en alpha antes de la boda): F-001…F-004 · F-010…F-016 · F-020 (incluye cancelación de runs) · F-021 · F-022 · F-025 — spine completo, versionado usable (push/promote/verify), motor+cola, webhook, vista raw.
-- 🟨 **`sprint-2`** (de alpha a lanzable): F-024 · F-030 · F-031 · F-032 · F-040 · F-050 · F-072 · F-073 — acciones, BYOK, LLM+agente, timeline, auth/orgs, seguridad y docs. **Billing del EA = Stripe Payment Links manuales** (20 clientes se cobran a mano con dignidad; F-051 automatiza después).
+- 🟨 **`sprint-2`** (de alpha a lanzable): F-024 · F-030 · F-031 · F-032 · F-040 · F-050 · F-072 · F-073 — acciones, BYOK, LLM+agente, timeline, auth/orgs, seguridad y docs. **Billing del EA = enlaces de pago de Lemon Squeezy, a mano** (20 clientes se cobran a mano con dignidad; F-051 lo automatiza después, y el camino enterprise —SEPA y contrato— se queda a mano a propósito).
 - 🟧 **`fast-follow`** (nov-dic, semanas 1-6 post-launch, en este orden): F-033 (HITL) · F-041 (replay-from-step) · F-023 (sandbox JS) · F-051 (billing self-serve) · F-052 (cuotas) · F-053 (editor visual) · F-054 (wizard) · M6 packages en concierge con los primeros clientes · M8 y M9 (harness & oversight).
 - El resto de fase 2/3: por señal de demanda, como estaba.
 
@@ -218,12 +218,22 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 **API/CLI:** `trazium login` (device flow o token pegado).
 **DoD:** signup→org→invitar→segundo usuario ve los mismos workflows; smoke test de rutas sin sesión → 401/redirect.
 
-### F-051 · Billing Stripe (2d) `SHELL`
-**Funcional:** trial 14 días con tarjeta, Early Access 149€ congelado, portal de cliente.
-**Técnico:** Checkout + Portal + webhooks → `entitlements` → `tenant_limits`. Estados trialing/active/past_due/read_only.
-**Frontal:** página plan y uso (días de trial, límites, botón portal); banner de trial.
-**API/CLI:** n/a (deliberado: billing solo por UI).
-**DoD:** alta→trial→cobro día 15 (test clock); impago → read_only sin borrar datos.
+### F-051 · Billing: Lemon Squeezy + enterprise (2.5d) `SHELL`
+**Funcional:** dos caminos, y sólo dos. **Online** — trial de 14 días con tarjeta, Early Access 149€ congelado, portal de cliente. **Enterprise** — SEPA y contrato firmado, aprovisionado a mano.
+
+**Por qué Lemon Squeezy y no una pasarela:** es *merchant of record*. Vende ellos, no nosotros — así que el IVA europeo, el OSS, la inversión del sujeto pasivo en B2B intracomunitario y las facturas con los datos correctos son suyos. Para una empresa española vendiendo a empresas de doce países eso no es comodidad, es el trabajo entero de cumplimiento fiscal que no hay que construir ni auditar. Una pasarela deja ese trabajo de nuestro lado y lo cobra igual.
+
+**Técnico (online):** checkout hospedado + portal de cliente + webhooks (`subscription_created`, `subscription_updated`, `subscription_payment_failed`, `subscription_expired`) → `entitlements` → `tenant_limits`. Firma del webhook verificada en tiempo constante, como los hooks entrantes (F-022). Estados `trialing` / `active` / `past_due` / `read_only`.
+
+**Técnico (enterprise):** ningún proveedor de pago de por medio. Un contrato firmado y una transferencia SEPA, y alguien pone el plan a mano: `tenant_limits` ya es una tabla y ésa es toda la maquinaria que hace falta. El plan lleva `billing: contract`, la fecha de renovación y la referencia del contrato, para que la pantalla no ofrezca un portal que no existe y nadie intente cancelar por ahí una suscripción que no está. Un cambio de límites por contrato es un evento con actor, como cualquier otro acto gobernado.
+
+**Frontal:** página de plan y uso — días de trial, límites, botón de portal **sólo si hay portal**; banner de trial. En enterprise, la referencia del contrato y a quién escribir.
+
+**API/CLI:** n/a por decisión. El billing sólo por UI: un endpoint que cambie el plan es un endpoint que alguien automatiza mal.
+
+**DoD:** alta→trial→cobro el día 15 (contra el sandbox de Lemon Squeezy); impago → `read_only` **sin borrar datos** y sin cortar runs en vuelo (F-052); un webhook con firma inválida no cambia nada; una organización enterprise nunca ve un botón de portal ni un aviso de tarjeta.
+
+**Nota:** Lemon Squeezy pertenece a Stripe desde 2024 y sigue operando como MoR independiente. Si eso cambiara, el trabajo a rehacer es el adaptador de webhooks y el checkout — no los `entitlements` ni los límites, que es donde está el diseño.
 
 ### F-052 · Enforcement de cuotas (2d) `CORE`
 **Funcional:** límites del plan aplicados solos y con avisos; nunca cortar un workflow en producción por sorpresa.
@@ -395,7 +405,7 @@ Capacidad real: Sprint 1 ≈ 31d ideales (14-jul → boda ~12-sept) · Luna de m
 # FASE 3 · GA Y ENTERPRISE (M13-M16) — activar por señal de demanda
 
 ## M13 · GA multi-tier (5d)
-### F-120 · Tiers Pro/Business (2d) — matriz GA en Stripe, EA congelado respetado, pricing público. **DoD:** upgrade/downgrade self-serve con límites aplicados.
+### F-120 · Tiers Pro/Business (2d) — matriz GA en Lemon Squeezy, EA congelado respetado, pricing público; el tier enterprise se sigue firmando, no se compra. **DoD:** upgrade/downgrade self-serve con límites aplicados.
 ### F-121 · Packages self-serve (2d) — instalar Recruiting desde UI, suscripción package, updates con changelog. **DoD:** instalación sin ti en <5 min.
 ### F-122 · Packages Sales/Support (1d esqueleto c/u) — solo con ≥5 peticiones reales.
 

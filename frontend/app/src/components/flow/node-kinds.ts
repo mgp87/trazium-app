@@ -479,12 +479,33 @@ export const KINDS: KindSpec[] = [
       'elastic',
     ],
     summaryKey: 'endpoint',
-    /* Bring your own retrieval: an endpoint, not a provider. Trazium does not
-       host a vector database, and one that insisted would be asking every
-       customer to move their corpus somewhere with a second set of access
-       rules. What this node adds over a raw HTTP call is the shape of the
-       answer — everything downstream reads `matches` whatever is behind it. */
+    /* Bring your own retrieval: Trazium does not host a vector database, and
+       one that insisted would be asking every customer to move their corpus
+       somewhere with a second set of access rules. What this node adds over a
+       raw HTTP call is the shape of the answer — everything downstream reads
+       `matches` whatever is behind it. */
     fields: [
+      {
+        key: 'provider',
+        type: 'select',
+        label: 'provider',
+        /* Presets, not integrations. They fill in the path, the header a key
+           goes in and what each product calls `top_k` — the endpoint is still
+           yours, because on-prem is the case that matters most and a preset
+           that assumed a hostname would be useless for it. `custom` is an
+           endpoint and a JSON body, which is what anything not listed needs. */
+        options: [
+          'custom',
+          'qdrant',
+          'pinecone',
+          'elasticsearch',
+          'opensearch',
+          'azure_ai_search',
+          'milvus',
+          'chroma',
+          'weaviate',
+        ],
+      },
       {
         key: 'endpoint',
         type: 'text',
@@ -492,12 +513,15 @@ export const KINDS: KindSpec[] = [
         placeholder: 'https://rag.internal/query',
       },
       { key: 'credentials', type: 'secret', label: 'credentials' },
+      { key: 'index', type: 'text', label: 'index', placeholder: 'policy-clauses' },
       {
         key: 'query',
         type: 'text',
         label: 'query',
         placeholder: '{{input.question}}',
       },
+      // Only for the products that search on a vector rather than on text.
+      { key: 'vector', type: 'text', label: 'vector', placeholder: '{{embed.vector}}' },
       { key: 'top_k', type: 'number', label: 'top_k' },
       {
         key: 'filters',
@@ -505,14 +529,16 @@ export const KINDS: KindSpec[] = [
         label: 'filters',
         placeholder: 'jurisdiction: EU',
       },
-      // Only when the service does not use one of the usual names.
+      // Yours, for the products whose query language only you can write.
+      { key: 'body', type: 'textarea', label: 'body' },
+      // Only when your documents are not under the usual field names.
       {
         key: 'matches_at',
         type: 'text',
         label: 'matches_at',
         placeholder: 'data.hits',
       },
-      { key: 'text_at', type: 'text', label: 'text_at', placeholder: 'content' },
+      { key: 'text_at', type: 'text', label: 'text_at', placeholder: 'payload.passage' },
       { key: 'timeout_ms', type: 'number', label: 'timeout_ms' },
       { key: 'retries', type: 'number', label: 'retries' },
     ],
@@ -538,11 +564,20 @@ export const KINDS: KindSpec[] = [
     summaryKey: 'endpoint',
     fields: [
       {
+        key: 'provider',
+        type: 'select',
+        label: 'provider',
+        // Neptune with IAM signs its requests, which is not a header — put a
+        // gateway that signs in front of it and use `custom`.
+        options: ['custom', 'neo4j', 'neptune'],
+      },
+      {
         key: 'endpoint',
         type: 'text',
         label: 'endpoint',
         placeholder: 'https://graphrag.internal/query',
       },
+      { key: 'database', type: 'text', label: 'database', placeholder: 'neo4j' },
       { key: 'credentials', type: 'secret', label: 'credentials' },
       {
         key: 'query',
@@ -558,6 +593,8 @@ export const KINDS: KindSpec[] = [
       },
       { key: 'hops', type: 'number', label: 'hops' },
       { key: 'top_k', type: 'number', label: 'top_k' },
+      // The Cypher or openCypher statement; `{{query}}` renders inside it.
+      { key: 'body', type: 'textarea', label: 'body' },
       {
         key: 'filters',
         type: 'textarea',

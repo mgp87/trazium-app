@@ -20,6 +20,7 @@ pub mod notify;
 pub mod queue;
 pub mod quota;
 pub mod retention;
+pub mod retrieval;
 pub mod sandbox;
 pub mod schedule;
 pub mod secrets;

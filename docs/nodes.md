@@ -301,11 +301,13 @@ your pgvector, your Weaviate, your in-house service on an internal address.
 - id: context
   type: connection.rag
   config:
-    endpoint: https://rag.internal/query
-    credentials: "{{secrets.rag_key}}"     # sent as a bearer token
-    query: "{{ input.question }}"
+    provider: qdrant                       # or your own service; see below
+    endpoint: https://qdrant.internal:6333
+    credentials: "{{secrets.qdrant_key}}"
+    index: policy-clauses
+    vector: "{{ embed.vector }}"           # Qdrant searches on a vector
     top_k: 5
-    filters: { jurisdiction: EU }
+    filters: { must: [{ key: jurisdiction, match: { value: EU } }] }
 
 - id: answer
   type: model.llm
@@ -328,11 +330,53 @@ the edge:
 ```
 
 Swapping providers becomes a change to one node instead of to every template
-that quotes it. `matches`, `results`, `documents`, `chunks`, `hits`, `data`, and
-a bare list are all recognised; so are `text`, `content`, `chunk`,
-`page_content` and `body` inside a match. If yours uses none of them, say where
-to look with `matches_at: data.hits` and `text_at: passage` — an explicit path
-that finds nothing is an error rather than a quiet fall back to guessing.
+that quotes it.
+
+### Providers
+
+A `provider` fills in what is fixed about talking to one product: the path, the
+header its key goes in, what it calls `top_k`, and where its answer lives. It is
+**not an integration and it does not hide the endpoint** — you still say where
+your cluster is, because on-prem is the case that matters most and a preset that
+assumed a hostname would be useless for it. On-prem and managed are the same
+entry; the difference is the hostname.
+
+| `provider` | Searches on | Notes |
+|---|---|---|
+| `qdrant` | a vector | Self-hosted or Qdrant Cloud. Text comes from the payload you stored. |
+| `pinecone` | text | Integrated inference — Pinecone embeds the question. The endpoint is the index host. |
+| `elasticsearch` · `opensearch` | your query | The body is yours: what a semantic query looks like depends on your mapping. |
+| `azure_ai_search` | text | |
+| `milvus` | a vector | |
+| `chroma` | text | Answers sideways, as parallel arrays; zipped back into matches for you. |
+| `weaviate` | your GraphQL | The body is yours; the path, header and answer location are not. |
+| `neo4j` | your Cypher | GraphRAG. Returns a header of field names and rows of values. |
+| `neptune` | your openCypher | GraphRAG. |
+| `custom` | whatever you built | The default. An endpoint, a JSON body, the same normalisation. |
+
+**Text or vectors is the product's choice, not ours.** Some embed the question
+themselves; others expect a vector and will read a missing one as an empty
+search. A provider that needs one refuses without it rather than sending a query
+that quietly returns your whole corpus in arbitrary order.
+
+**Not preset on purpose:** anything authenticated with AWS SigV4 — Bedrock
+Knowledge Bases, Neptune with IAM. Signing a request is not a header, and a
+half-signed request that 403s is worse than an honest gap. Put a gateway that
+signs in front and use `custom`. `pgvector` is not here either, because it is
+Postgres: reach it with `connection.sql`.
+
+### When your fields are not the usual ones
+
+A preset's idea of where your text lives is a default, not a law — your
+documents are under your field names. `matches`, `results`, `documents`,
+`chunks`, `hits`, `data` and a bare list are all recognised; so are `text`,
+`content`, `chunk`, `page_content` and `body` inside a match. If yours uses none
+of them, say where to look with `matches_at: data.hits` and
+`text_at: payload.passage`.
+
+An explicit path that finds nothing is **an error rather than a quiet fall back
+to guessing** — a workflow that ignores the path you wrote works right up until
+the day your service adds a field.
 
 Metadata is kept whole. Citations, permissions and filters all live there, and
 a node that dropped what it did not recognise would be the reason a source link
@@ -348,12 +392,21 @@ alongside the matches — under `entities`/`nodes`/`vertices` and
 - id: neighbourhood
   type: connection.graphrag
   config:
-    endpoint: https://graph.internal/query
-    credentials: "{{secrets.graph_key}}"
-    query: "Who signed off on this?"
+    provider: neo4j
+    endpoint: https://neo4j.internal:7473
+    database: contracts
+    credentials: "{{secrets.neo4j_basic}}"
     entity: "{{ input.contract_id }}"
     hops: 2
+    body:
+      statement: >
+        MATCH (c:Contract {id: $entity})-[*1..2]-(p:Person)
+        RETURN p.id AS id, p.name AS text
 ```
+
+Neo4j returns a header of field names and then rows of values, so a
+`RETURN … AS text` lands where everything downstream looks for text. That shape
+is why auto-detection alone was never enough: there is no object to detect.
 
 Both go out through the same request path as every other connection, so the
 SSRF guard, the timeouts, the size ceiling, the retry rules and the redactor

@@ -113,8 +113,10 @@ pub struct Node {
     /// One of [`KINDS`].
     #[serde(rename = "type")]
     pub kind: String,
-    #[serde(default)]
-    pub position: Position,
+    /// Where the node sits on the canvas, when anybody has said. Absent is a
+    /// real answer — see [`Position`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<Position>,
     /// Node-specific settings. Not schema-checked here — each node kind owns
     /// the meaning of its own config.
     #[serde(default)]
@@ -124,6 +126,18 @@ pub struct Node {
 /// Where the node sits on the canvas. Part of the definition, so moving a node
 /// is a new version — a diagram that drifts from the diagram an auditor was
 /// shown is not evidence of anything.
+///
+/// Optional, and absent is not `(0, 0)`. Somebody writing YAML by hand is
+/// describing a workflow, not a drawing, and asking them for pixel
+/// coordinates before their file will run is asking them to do the canvas's
+/// job. A file with no positions is laid out when it is drawn and stored
+/// exactly as it was written — inferring coordinates and *keeping* them would
+/// mean the definition on the server differs from the file in the repository,
+/// which is the one thing this product cannot afford to be true.
+///
+/// Which also makes "unplaced" a fact rather than a guess. While this was
+/// `Position::default()`, a node somebody deliberately dragged to the origin
+/// was indistinguishable from one nobody had placed at all.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Position {
@@ -374,8 +388,30 @@ nodes:
         let base = Definition::parse(DEMO).unwrap().hash().unwrap();
 
         let mut moved = Definition::parse(DEMO).unwrap();
-        moved.nodes[1].position.x += 1;
+        moved.nodes[1].position = Some(Position {
+            x: moved.nodes[1].position.unwrap_or_default().x + 1,
+            ..moved.nodes[1].position.unwrap_or_default()
+        });
         assert_ne!(moved.hash().unwrap(), base, "position is part of it");
+
+        /* And absent is not (0, 0). A file that says nothing about where a
+        node goes is a different file from one that pins it to the origin, so
+        it is a different version — otherwise a hand-written definition would
+        silently become the drawing somebody else's canvas made of it. */
+        let mut unplaced = Definition::parse(DEMO).unwrap();
+        unplaced.nodes[1].position = None;
+        assert_ne!(
+            unplaced.hash().unwrap(),
+            base,
+            "dropping a position is a change"
+        );
+        let mut origin = Definition::parse(DEMO).unwrap();
+        origin.nodes[1].position = Some(Position::default());
+        assert_ne!(
+            unplaced.hash().unwrap(),
+            origin.hash().unwrap(),
+            "and unplaced is not the origin"
+        );
 
         let mut renamed = Definition::parse(DEMO).unwrap();
         renamed.name = "demo 2".into();

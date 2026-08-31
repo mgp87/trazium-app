@@ -172,7 +172,13 @@ function Line({ change }: { change: Change }) {
         <span className="app-micro flex items-baseline gap-2 text-bone-faint">
           <Move className="size-3 shrink-0 self-center" aria-hidden="true" />
           <code>{change.id}</code>
-          <span>{m.editor_diff_node_moved()}</span>
+          <span>
+            {change.how === 'placed'
+              ? m.editor_diff_node_placed()
+              : change.how === 'unplaced'
+                ? m.editor_diff_node_unplaced()
+                : m.editor_diff_node_moved()}
+          </span>
         </span>
       )
   }

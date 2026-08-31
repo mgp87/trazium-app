@@ -1,5 +1,5 @@
 {
-  "note": "One definition, two doors. `editor` is the object the canvas holds and hashes (frontend/app/src/lib/canon.ts); `yaml` is the file a customer commits and pushes, which crates/core parses and hashes. Both must produce `hash` — that is what makes a push from the UI and a push by curl the same version rather than two.",
+  "note": "One definition, two doors. `editor` is the object the canvas holds and hashes (frontend/app/src/lib/canon.ts); `yaml` is the file a customer commits and pushes, which crates/core parses and hashes. Both must produce `hash` — that is what makes a push from the UI and a push by curl the same version rather than two. Position is optional: a node with none is stored with none, so a file somebody wrote by hand hashes as what they wrote and not as the layout a browser computed for it.",
   "vectors": [
     {
       "name": "minimal",
@@ -156,6 +156,51 @@
       },
       "yaml": "version: 1\nname: recruiting-screen\nnodes:\n  - id: advance\n    type: connection.email\n    position: { x: 1040, y: 232 }\n    config:\n      template: interview-invite\n      to: \"{{application.email}}\"\n  - id: approve\n    type: approval\n    position: { x: 1040, y: 24 }\n    config:\n      assignee: \"recruiting@northwind.example\"\n      question: \"Reject this candidate?\"\n  - id: fetch_application\n    type: connection.http\n    position: { x: 260, y: 120 }\n    config:\n      method: GET\n      retries: 2\n      timeout_ms: 8000\n      url: \"https://api.example/applications/{{trigger.id}}\"\n  - id: gate\n    type: logic.branch\n    position: { x: 780, y: 120 }\n    config:\n      expression: \"score < 50\"\n  - id: inbound\n    type: trigger.webhook\n    position: { x: 0, y: 120 }\n    config:\n      hmac: true\n      path: \"/hooks/applications\"\n  - id: notify_recruiter\n    type: connection.slack\n    position: { x: 1300, y: 24 }\n    config:\n      channel: \"#hiring-ops\"\n      token: \"{{secrets.slack_bot_token}}\"\n  - id: screen\n    type: model.agent\n    position: { x: 520, y: 120 }\n    config:\n      budget_usd: 0.5\n      max_iterations: 6\n      model: claude-sonnet-4-5\n      tools:\n        - score_candidate\n        - clause_lookup\nedges:\n  - { from: inbound, to: fetch_application }\n  - { from: fetch_application, to: screen }\n  - { from: screen, to: gate }\n  - { from: gate, to: approve, when: \"true\" }\n  - { from: gate, to: advance, when: \"false\" }\n  - { from: approve, to: notify_recruiter }",
       "hash": "a61a5cf358b28b58c5f316b435de2f70c8be3f39386c042904b5bd10fbb5156c"
+    },
+    {
+      "name": "written by hand, mostly without positions",
+      "editor": {
+        "version": 1,
+        "name": "written-by-hand",
+        "nodes": [
+          {
+            "id": "inbound",
+            "kind": "trigger.webhook",
+            "config": {}
+          },
+          {
+            "id": "decide",
+            "kind": "logic.branch",
+            "config": {
+              "on": "{{ input.amount }}"
+            }
+          },
+          {
+            "id": "notify",
+            "kind": "connection.slack",
+            "x": 480,
+            "y": 0,
+            "config": {
+              "channel": "#ops"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "inbound",
+            "target": "decide"
+          },
+          {
+            "id": "e2",
+            "source": "decide",
+            "target": "notify",
+            "label": "high"
+          }
+        ]
+      },
+      "yaml": "version: 1\nname: written-by-hand\nnodes:\n  - id: decide\n    type: logic.branch\n    config:\n      on: \"{{ input.amount }}\"\n  - id: inbound\n    type: trigger.webhook\n  - id: notify\n    type: connection.slack\n    position: { x: 480, y: 0 }\n    config:\n      channel: \"#ops\"\nedges:\n  - { from: inbound, to: decide }\n  - { from: decide, to: notify, when: high }",
+      "hash": "3f44e78d0a891b3f13c3288889f22fa781062c5b28dc5ccb1bdb1e3e7a5c7f76"
     }
   ]
 }

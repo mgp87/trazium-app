@@ -39,11 +39,15 @@
           "type": "string"
         },
         "position": {
-          "$ref": "#/$defs/Position",
-          "default": {
-            "x": 0,
-            "y": 0
-          }
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Position"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the node sits on the canvas, when anybody has said. Absent is a\nreal answer — see [`Position`]."
         },
         "type": {
           "description": "One of [`KINDS`].",
@@ -115,7 +119,7 @@
     },
     "Position": {
       "additionalProperties": false,
-      "description": "Where the node sits on the canvas. Part of the definition, so moving a node\nis a new version — a diagram that drifts from the diagram an auditor was\nshown is not evidence of anything.",
+      "description": "Where the node sits on the canvas. Part of the definition, so moving a node\nis a new version — a diagram that drifts from the diagram an auditor was\nshown is not evidence of anything.\n\nOptional, and absent is not `(0, 0)`. Somebody writing YAML by hand is\ndescribing a workflow, not a drawing, and asking them for pixel\ncoordinates before their file will run is asking them to do the canvas's\njob. A file with no positions is laid out when it is drawn and stored\nexactly as it was written — inferring coordinates and *keeping* them would\nmean the definition on the server differs from the file in the repository,\nwhich is the one thing this product cannot afford to be true.\n\nWhich also makes \"unplaced\" a fact rather than a guess. While this was\n`Position::default()`, a node somebody deliberately dragged to the origin\nwas indistinguishable from one nobody had placed at all.",
       "properties": {
         "x": {
           "default": 0,

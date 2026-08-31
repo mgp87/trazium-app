@@ -1,11 +1,17 @@
-import type { WorkflowDefinition } from './api/types'
+import type { DefNode, WorkflowDefinition } from './api/types'
 
 /* Putting a graph where somebody can read it.
 
    A workflow arrives without positions more often than you would think: an
    import, a paste, a definition somebody wrote by hand, and — soon — one a
-   model wrote. Every node lands at the origin and the canvas shows one node on
-   top of eight others, which reads as "the import failed".
+   model wrote. Position is optional in the definition for exactly that reason:
+   somebody writing YAML is describing a workflow, not a drawing, and making
+   them supply pixel coordinates before their file will run is making them do
+   the canvas's job.
+
+   So the canvas does it. `place()` fills the gaps for drawing and nothing
+   writes the result back — a definition on the server that differs from the
+   file in the repository would break the only promise the hash makes.
 
    The layout is layered, because these graphs are: a trigger, then what
    follows it, then what follows that. Three passes.
@@ -29,8 +35,14 @@ import type { WorkflowDefinition } from './api/types'
 const COLUMN = 260
 const ROW = 120
 
-export function layout(def: WorkflowDefinition): WorkflowDefinition {
-  if (def.nodes.length === 0) return def
+/** A node that is definitely somewhere. */
+export type PlacedNode = DefNode & { x: number; y: number }
+
+/** A definition with every node somewhere. What a canvas can draw. */
+export type PlacedDefinition = Omit<WorkflowDefinition, 'nodes'> & { nodes: PlacedNode[] }
+
+export function layout(def: WorkflowDefinition): PlacedDefinition {
+  if (def.nodes.length === 0) return def as PlacedDefinition
 
   const byId = new Map(def.nodes.map((n) => [n.id, n]))
   /* Only the parents. Depth is measured from what reaches a node, and the
@@ -128,13 +140,28 @@ export function layout(def: WorkflowDefinition): WorkflowDefinition {
 }
 
 /**
- * Whether a definition arrived with nowhere to put anything.
+ * Whether anything in this definition has nowhere to go.
  *
- * Every node at the origin means positions were never written — an import, a
- * hand-written file, something a model produced. Laying that out is help; doing
- * it to a graph somebody arranged deliberately is vandalism, so this is the
- * question the editor asks before it touches anything.
+ * A fact, not a heuristic. This used to ask whether every node sat at the
+ * origin, which could not tell a file nobody had placed from a graph somebody
+ * had deliberately stacked there; now an absent position says so itself.
  */
 export function unplaced(def: WorkflowDefinition): boolean {
-  return def.nodes.length > 1 && def.nodes.every((n) => n.x === 0 && n.y === 0)
+  return def.nodes.some((n) => n.x === undefined || n.y === undefined)
+}
+
+/**
+ * The definition a canvas can draw.
+ *
+ * Laying out a graph somebody arranged by hand would be vandalism, so this
+ * only computes when something is genuinely unplaced — and then it lays out
+ * the whole graph rather than slotting the strays around the rest. A layout is
+ * an arrangement, not a per-node opinion: dropping one unplaced node into a
+ * hand-drawn diagram puts it on top of something.
+ *
+ * The result is for drawing. Persisting it would replace the author's file
+ * with a picture of it.
+ */
+export function place(def: WorkflowDefinition): PlacedDefinition {
+  return unplaced(def) ? layout(def) : (def as PlacedDefinition)
 }

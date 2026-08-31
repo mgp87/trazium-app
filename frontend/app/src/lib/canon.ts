@@ -115,7 +115,14 @@ function asFile(def: WorkflowDefinition): unknown {
       .map((n) => ({
         id: n.id,
         type: n.kind,
-        position: { x: Math.round(n.x), y: Math.round(n.y) },
+        /* Omitted when nobody has said, rather than written as the origin. A
+           file that leaves the drawing to the canvas is a different file from
+           one that pins every node to (0, 0) — and if this filled the gap in,
+           a hand-written definition would hash as the layout somebody else's
+           browser happened to compute for it. */
+        ...(n.x === undefined && n.y === undefined
+          ? {}
+          : { position: { x: Math.round(n.x ?? 0), y: Math.round(n.y ?? 0) } }),
         config: n.config ?? {},
       })),
     edges: [...def.edges]
@@ -156,8 +163,8 @@ export function fromFile(file: unknown): WorkflowDefinition {
     nodes: (raw.nodes ?? []).map((n) => ({
       id: n.id,
       kind: n.type as DefNode['kind'],
-      x: n.position?.x ?? 0,
-      y: n.position?.y ?? 0,
+      x: n.position?.x,
+      y: n.position?.y,
       config: n.config ?? {},
     })),
     edges: (raw.edges ?? []).map((e) => ({
@@ -235,7 +242,9 @@ export function toYaml(def: WorkflowDefinition): string {
   for (const n of [...def.nodes].sort((a, b) => a.id.localeCompare(b.id))) {
     lines.push(`  - id: ${scalar(n.id)}`)
     lines.push(`    type: ${scalar(n.kind)}`)
-    lines.push(`    position: { x: ${Math.round(n.x)}, y: ${Math.round(n.y)} }`)
+    if (n.x !== undefined || n.y !== undefined) {
+      lines.push(`    position: { x: ${Math.round(n.x ?? 0)}, y: ${Math.round(n.y ?? 0)} }`)
+    }
     const keys = Object.keys(n.config).sort()
     if (keys.length) {
       lines.push('    config:')
@@ -463,8 +472,12 @@ export function fromYaml(text: string): WorkflowDefinition {
         def.nodes.push({
           id: raw.id,
           kind: raw.type as DefNode['kind'],
-          x: Number(position.x ?? 0),
-          y: Number(position.y ?? 0),
+          /* `position:` absent stays absent. `position: { x: 3 }` with no y
+             is a written position with a missing half, which is the origin on
+             that axis — the author said something, just not everything. */
+          ...(raw.position === undefined
+            ? {}
+            : { x: Number(position.x ?? 0), y: Number(position.y ?? 0) }),
           config: (raw.config ?? {}) as Record<string, unknown>,
         })
       }

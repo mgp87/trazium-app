@@ -181,6 +181,23 @@ is no GitHub integration to set up and none to be locked into: the artefact is
 a file with a hash, which is the thing every version control system was built
 to handle.
 
+**Coordinates are optional, and absent is not (0, 0).** Somebody writing YAML
+is describing a workflow, not a drawing, so `position` can be left out and a
+file without it is laid out when something draws it — left to right by depth,
+ordered within each column so the arrows cross as little as they can.
+
+The inferred layout is never written back. If it were, pushing a hand-written
+file would store a definition that differs from the one in your repository, and
+the next `trazium diff` would report every node as moved, forever. So the file
+is stored as it was written, and the drawing is recomputed each time. Drag one
+node in the editor and the arrangement becomes yours — the file gains
+coordinates for every node at once, because a layout is an arrangement rather
+than a per-node opinion.
+
+Which also makes *unplaced* a fact rather than a guess. A node deliberately
+parked at the origin and a node nobody has placed are different things, and
+while positions defaulted to zero there was no way to tell them apart.
+
 ---
 
 ## The two doors

@@ -5,18 +5,20 @@
 # account, using the same parser the server uses. Editors get completion and
 # inline errors from the published schema:
 #   https://api.trazium.com/v1/schema/workflow-v1.json
+#
+# Note what is not here: coordinates. `position` is optional, and a file that
+# does not say where its nodes go is laid out when something draws it. You are
+# describing a workflow, not a diagram.
 version: 1
 name: screening
 nodes:
   - id: inbound
     type: trigger.webhook
-    position: { x: 0, y: 0 }
     config:
       path: /hooks/screening
 
   - id: score
     type: model.llm
-    position: { x: 260, y: 0 }
     config:
       provider: anthropic
       model: claude-sonnet-4-5
@@ -24,7 +26,6 @@ nodes:
 
   - id: notify
     type: connection.slack
-    position: { x: 520, y: 0 }
     config:
       channel: "#hiring-ops"
 

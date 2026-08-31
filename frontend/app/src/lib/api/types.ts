@@ -370,9 +370,17 @@ export interface FieldSpec {
 export interface DefNode {
   id: string
   kind: NodeKind
-  /** Canvas position. Part of the definition, so moving a node changes the hash. */
-  x: number
-  y: number
+  /* Canvas position, when anybody has said. Part of the definition, so moving
+     a node changes the hash — and absent is not (0, 0).
+
+     Somebody writing YAML by hand is describing a workflow, not a drawing;
+     asking them for pixel coordinates before their file will run is asking
+     them to do the canvas's job. An unplaced node is laid out for display by
+     `lib/layout` and stored exactly as it was written, because a definition on
+     the server that differs from the file in the repository is the one thing
+     this product cannot afford. Use `place()` before reading these. */
+  x?: number
+  y?: number
   config: Record<string, unknown>
 }
 

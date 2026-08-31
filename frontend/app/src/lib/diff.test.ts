@@ -98,7 +98,7 @@ assert.deepEqual(diff(base, moved), [{ at: 'node', how: 'moved', id: 'read' }])
    node at once, and a real change buried under three lines of numbers is a
    real change nobody saw. */
 const relaidOut = clone()
-relaidOut.nodes = relaidOut.nodes.map((n) => ({ ...n, y: n.y + 60 }))
+relaidOut.nodes = relaidOut.nodes.map((n) => ({ ...n, y: (n.y ?? 0) + 60 }))
 relaidOut.nodes[1].config.prompt = 'changed'
 const outcome = diff(base, relaidOut)
 assert.equal(outcome.filter((c) => c.at === 'node' && c.how === 'moved').length, 3)
@@ -107,6 +107,21 @@ assert.equal(
   outcome.findIndex((c) => c.at === 'node' && c.how === 'moved' && c.id === 'read') - 1,
   'the settings change for a node comes before its move, not after the whole layout',
 )
+
+/* Placed and unplaced are two different statements, not two coordinates. A
+   file that says where a node goes and one that leaves it to the canvas are
+   different files, and calling that a "move" would describe a change in kind
+   as a change in degree. */
+const given = clone()
+given.nodes[0].x = 40
+given.nodes[0].y = 40
+const bare = clone()
+bare.nodes[0].x = undefined
+bare.nodes[0].y = undefined
+assert.notEqual(hashDefinition(bare), hashDefinition(base), 'absent is not (0, 0)')
+assert.deepEqual(diff(bare, base), [{ at: 'node', how: 'placed', id: 'in' }])
+assert.deepEqual(diff(base, bare), [{ at: 'node', how: 'unplaced', id: 'in' }])
+assert.deepEqual(diff(base, given), [{ at: 'node', how: 'moved', id: 'in' }])
 
 /* A branch label is part of what makes an edge that edge: re-pointing the
    "granted" arm is a removal and an addition, not silence. */
@@ -134,6 +149,13 @@ const mutations: [string, (d: WorkflowDefinition) => void][] = [
   ['a setting is added', (d) => (d.nodes[0].config.path = '/hook')],
   ['a setting is removed', (d) => delete d.nodes[1].config.prompt],
   ['a node moves', (d) => (d.nodes[0].x = 40)],
+  [
+    'a node loses its position',
+    (d) => {
+      d.nodes[0].x = undefined
+      d.nodes[0].y = undefined
+    },
+  ],
   ['an edge appears', (d) => d.edges.push({ id: 'e3', source: 'in', target: 'out' })],
   ['an edge vanishes', (d) => d.edges.splice(0, 1)],
   ['an edge is labelled', (d) => (d.edges[0].label = 'ok')],

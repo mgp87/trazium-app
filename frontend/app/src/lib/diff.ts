@@ -16,7 +16,7 @@ import type { DefEdge, DefNode, WorkflowDefinition } from '#/lib/api/types'
 export type Change =
   | { at: 'node'; how: 'added' | 'removed'; id: string; kind: string }
   | { at: 'node'; how: 'retyped'; id: string; from: string; to: string }
-  | { at: 'node'; how: 'moved'; id: string }
+  | { at: 'node'; how: 'moved' | 'placed' | 'unplaced'; id: string }
   | { at: 'config'; id: string; key: string; from: string | null; to: string | null }
   | { at: 'edge'; how: 'added' | 'removed'; from: string; to: string; label?: string }
   /* Different hashes and nothing above: something changed that this does not
@@ -82,8 +82,17 @@ export function diff(before: WorkflowDefinition, after: WorkflowDefinition): Cha
        an auditor was shown is not evidence of anything — so moving a node is a
        new version and has to be named as one. Last, and without coordinates:
        "moved" is all anyone needs, and running autolayout would otherwise bury
-       a real change under a wall of numbers. */
-    if (had.x !== node.x || had.y !== node.y) {
+       a real change under a wall of numbers.
+
+       Placed and unplaced are not two coordinates, they are two different
+       statements: one file says where this node goes and the other leaves it
+       to whatever draws it. Calling either "moved" would describe a change in
+       kind as a change in degree. */
+    const wasPlaced = had.x !== undefined || had.y !== undefined
+    const isPlaced = node.x !== undefined || node.y !== undefined
+    if (wasPlaced !== isPlaced) {
+      changes.push({ at: 'node', how: isPlaced ? 'placed' : 'unplaced', id })
+    } else if (isPlaced && (had.x !== node.x || had.y !== node.y)) {
       changes.push({ at: 'node', how: 'moved', id })
     }
   }

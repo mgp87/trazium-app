@@ -554,8 +554,16 @@ pub async fn diff(from: &str, to: &str) -> Result<Vec<String>> {
                 change buried under a wall of numbers is a real change nobody
                 read. Before this, dragging one node produced a new hash and a
                 diff that said it could not name the change. */
-                if was.position != node.position {
-                    lines.push(format!("~ node  {id}  moved"));
+                match (was.position, node.position) {
+                    (Some(_), Some(_)) => lines.push(format!("~ node  {id}  moved")),
+                    /* Placed and unplaced are not two coordinates, they are
+                    two different statements — one file says where this node
+                    goes and the other leaves it to the canvas. Calling either
+                    "moved" would describe a change in kind as a change in
+                    degree. */
+                    (None, Some(_)) => lines.push(format!("~ node  {id}  given a position")),
+                    (Some(_), None) => lines.push(format!("~ node  {id}  position dropped")),
+                    (None, None) => {}
                 }
             }
             Some(_) => {}
@@ -855,14 +863,31 @@ edges:
 
     /// The same definition, typed differently: keys reordered, a type quoted,
     /// the edge written long-hand.
-    /// The same graph with one node dragged. Position is part of the
-    /// definition, so this is a different version and the diff has to say so.
+    /// `PLAIN` with positions written down. Nothing about the workflow
+    /// changed, but the file now says where to draw it — which is a different
+    /// file and therefore a different version.
+    const PLACED: &str = r#"
+version: 1
+name: w
+nodes:
+  - id: t
+    type: trigger.manual
+    position: { x: 0, y: 0 }
+  - id: n
+    type: logic.merge
+    position: { x: 240, y: 0 }
+edges:
+  - { from: t, to: n }
+"#;
+
+    /// `PLACED` with one node dragged.
     const MOVED: &str = r#"
 version: 1
 name: w
 nodes:
   - id: t
     type: trigger.manual
+    position: { x: 0, y: 0 }
   - id: n
     type: logic.merge
     position: { x: 240, y: 80 }
@@ -944,8 +969,9 @@ edges:
         in the "differs in something this diff does not name yet" bucket — the
         most common edit in the product, reported as a thing we do not
         understand. */
+        let p = write("p.yaml", PLACED);
         let d = write("d.yaml", MOVED);
-        let moved = diff(&a, &d).await.expect("diffed");
+        let moved = diff(&p, &d).await.expect("diffed");
         assert!(
             moved.iter().any(|l| l == "~ node  n  moved"),
             "a dragged node is named: {moved:?}"
@@ -955,6 +981,24 @@ edges:
             "and is not the unnamed case: {moved:?}"
         );
         assert_eq!(moved.len(), 1, "only the node that moved: {moved:?}");
+
+        /* A file with no positions and the same file with them is not the
+        same version — the second one says where to draw the graph and the
+        first leaves it to whatever draws it. Two different statements, so the
+        diff names the difference in kind rather than calling it a move. */
+        let placed = diff(&a, &p).await.expect("diffed");
+        assert!(
+            placed.iter().any(|l| l == "~ node  n  given a position"),
+            "{placed:?}"
+        );
+        assert!(
+            diff(&p, &a)
+                .await
+                .expect("diffed")
+                .iter()
+                .any(|l| l == "~ node  n  position dropped"),
+            "and the other way round"
+        );
 
         std::fs::remove_dir_all(&dir).ok();
     }

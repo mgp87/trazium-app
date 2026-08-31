@@ -58,7 +58,7 @@ import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
 import { fromYaml, hashDefinition, shortHash, toYaml, validate } from '#/lib/canon'
 import { downloadYaml, readTextFile } from '#/lib/export'
 import { useHistory } from '#/lib/history'
-import { layout, unplaced } from '#/lib/layout'
+import { layout, place } from '#/lib/layout'
 import { useSpace } from '#/lib/space'
 import { useNarrow } from '#/lib/use-narrow'
 import { cn } from '#/lib/utils'
@@ -108,6 +108,15 @@ type Pane = 'inspector' | 'yaml' | 'versions' | 'pipeline' | 'triggers' | 'run'
 function Editor({ workflow, draft, secrets, environments, refs, runs, versions }: EditorData) {
   const space = useSpace()
   const [def, setDefState] = useState<WorkflowDefinition>(draft)
+
+  /* What the canvas draws. Position is optional in a definition — somebody
+     writing YAML is describing a workflow, not a drawing — so a file that
+     never said where anything goes is laid out here, for display only. `def`
+     stays exactly what will be hashed and pushed, because a definition on the
+     server that differs from the file in the repository is the one thing this
+     product cannot afford to be true. */
+  const drawn = useMemo(() => place(def), [def])
+
   const history = useHistory(draft)
 
   /* Every change to the document goes through here, so undo, dirtiness and the
@@ -220,10 +229,10 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
       const box = el.getBoundingClientRect()
       if (box.width === 0) return
 
-      const minX = Math.min(...def.nodes.map((n) => n.x))
-      const minY = Math.min(...def.nodes.map((n) => n.y))
-      const width = Math.max(...def.nodes.map((n) => n.x + NODE_W)) - minX
-      const height = Math.max(...def.nodes.map((n) => n.y + NODE_H)) - minY
+      const minX = Math.min(...drawn.nodes.map((n) => n.x))
+      const minY = Math.min(...drawn.nodes.map((n) => n.y))
+      const width = Math.max(...drawn.nodes.map((n) => n.x + NODE_W)) - minX
+      const height = Math.max(...drawn.nodes.map((n) => n.y + NODE_H)) - minY
 
       /* The fit is computed here rather than read back from fitView, because
          the store has not applied the new viewport by the time the call
@@ -376,7 +385,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
   // biome-ignore lint/correctness/useExhaustiveDependencies: `measureTick` is a deliberate trigger — it is what re-runs this memo after a measurement pass, and dropping it blanks the canvas on drag again
   const nodes: Node[] = useMemo(
     () =>
-      def.nodes.map((n) => ({
+      drawn.nodes.map((n) => ({
         id: n.id,
         type: 'definition',
         position: { x: n.x, y: n.y },
@@ -453,9 +462,14 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
       const moved = applyNodeChanges(changes, nodes)
       const byId = new Map(moved.map((n) => [n.id, n.position]))
 
+      /* Built from `drawn`, so dragging one node on a graph that arrived
+         without positions commits the whole inferred layout rather than
+         pinning that one node and leaving the rest to be re-inferred around
+         it. Somebody who drags a node has decided where things go; from then
+         on the file says so. */
       edit({
         ...def,
-        nodes: def.nodes
+        nodes: drawn.nodes
           .filter((n) => !removed.has(n.id))
           .map((n) => {
             const p = byId.get(n.id)
@@ -465,7 +479,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
       })
       if (selectedId && removed.has(selectedId)) setSelectedId(null)
     },
-    [def, nodes, edit, selectedId],
+    [def, drawn, nodes, edit, selectedId],
   )
 
   const onConnect = useCallback(
@@ -505,11 +519,16 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
         y: at?.y ?? 320,
         config: defaultConfig(kind),
       }
-      edit({ ...def, nodes: [...def.nodes, node] })
+      /* From `drawn`, not `def`. Dropping a placed node into a file that never
+         declared positions would leave the graph half-placed, and the next
+         render would lay the whole thing out — moving the node away from where
+         it was just dropped. Placing something is a decision about the whole
+         diagram. */
+      edit({ ...def, nodes: [...drawn.nodes, node] })
       setSelectedId(id)
       setPane('inspector')
     },
-    [def, edit],
+    [def, drawn, edit],
   )
 
   const selected = def.nodes.find((n) => n.id === selectedId) ?? null
@@ -561,7 +580,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
            every node would land on top of every other, which reads as an
            import that failed. Laid out only when nothing was placed: doing it
            to a graph somebody arranged is vandalism rather than help. */
-        const incoming = unplaced(parsed) ? layout(parsed) : parsed
+        const incoming = place(parsed)
         if (mode === 'replace') {
           /* The file names the graph; the workflow names itself. Taking the
              file's name too would let an import silently rename the workflow
@@ -582,7 +601,9 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
           edit({
             ...def,
             nodes: [
-              ...def.nodes,
+              // Same reason as `addNode`: what arrives is placed, so what is
+              // already here has to be too.
+              ...drawn.nodes,
               ...incoming.nodes.map((n) => ({
                 ...n,
                 id: renamed.get(n.id) ?? n.id,
@@ -612,7 +633,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
         setImportError(error instanceof Error ? error.message : String(error))
       }
     },
-    [def, edit],
+    [def, drawn, edit],
   )
 
   const deleteNode = useCallback(() => {

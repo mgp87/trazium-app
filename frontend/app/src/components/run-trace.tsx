@@ -16,6 +16,7 @@ import '@xyflow/react/dist/style.css'
 import { Check, ChevronRight, Copy, Crosshair, X } from 'lucide-react'
 import type { DefNode, StepDetail, StepPhase, StepState, WorkflowDefinition } from '#/lib/api/types'
 import { absolute, duration } from '#/lib/format'
+import { place } from '#/lib/layout'
 import { useNarrow } from '#/lib/use-narrow'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -167,9 +168,16 @@ function TraceCanvas({ definition, steps, trail, loadStep, live, onReplay }: Run
 
   const byNode = useMemo(() => new Map(steps.map((s) => [s.node, s])), [steps])
 
+  /* The definition a run executed may never have had positions — it could have
+     been pushed from a file somebody wrote by hand. The trace still has to be
+     a diagram, so it is laid out for drawing; nothing here writes back, and a
+     definition that did arrive with positions keeps exactly the ones an
+     auditor was shown. */
+  const drawn = useMemo(() => place(definition), [definition])
+
   const nodes: Node[] = useMemo(
     () =>
-      definition.nodes.map((n) => ({
+      drawn.nodes.map((n) => ({
         id: n.id,
         type: 'trace',
         position: { x: n.x, y: n.y },
@@ -191,7 +199,7 @@ function TraceCanvas({ definition, steps, trail, loadStep, live, onReplay }: Run
             } satisfies StepState),
         } satisfies TraceData,
       })),
-    [definition, byNode, selected, only],
+    [drawn, byNode, selected, only],
   )
 
   const edges: Edge[] = useMemo(
@@ -225,9 +233,9 @@ function TraceCanvas({ definition, steps, trail, loadStep, live, onReplay }: Run
   // biome-ignore lint/correctness/useExhaustiveDependencies: `running?.node` on purpose — depending on `running` itself re-centres on every steps update, which is the moving viewport this feature exists to avoid
   useEffect(() => {
     if (!live || !follow || !running) return
-    const node = definition.nodes.find((n) => n.id === running.node)
+    const node = drawn.nodes.find((n) => n.id === running.node)
     if (node) flow.setCenter(node.x + 110, node.y + 40, { zoom: 1, duration: 400 })
-  }, [live, follow, running?.node, definition, flow])
+  }, [live, follow, running?.node, drawn, flow])
 
   const counts = useMemo(() => {
     const out = new Map<StepPhase, number>()

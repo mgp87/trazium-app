@@ -6,31 +6,33 @@
 
 import assert from 'node:assert/strict'
 import type { WorkflowDefinition } from './api/types'
-import { layout, unplaced } from './layout'
+import { layout, type PlacedDefinition, place, unplaced } from './layout'
 
 const base: Omit<WorkflowDefinition, 'nodes' | 'edges'> = {
   version: 1,
   name: 'test',
 }
 
+/* Nodes arrive without positions by default, which is what a hand-written
+   file looks like. Pass `at` to place them the way a canvas would have. */
 function def(
   nodes: string[],
   edges: [string, string][],
-  place: (id: string) => { x: number; y: number } = () => ({ x: 0, y: 0 }),
+  where: (id: string) => { x?: number; y?: number } = () => ({}),
 ): WorkflowDefinition {
   return {
     ...base,
     nodes: nodes.map((id) => ({
       id,
       kind: id === nodes[0] ? 'trigger.manual' : 'logic.merge',
-      ...place(id),
+      ...where(id),
       config: {},
     })),
     edges: edges.map(([source, target]) => ({ id: `${source}-${target}`, source, target })),
   }
 }
 
-const at = (d: WorkflowDefinition, id: string) => {
+const at = (d: PlacedDefinition, id: string) => {
   const node = d.nodes.find((n) => n.id === id)
   assert.ok(node, `${id} is in the definition`)
   return node
@@ -147,19 +149,46 @@ assert.deepEqual(layout({ ...base, nodes: [], edges: [] }).nodes, [])
 assert.equal(
   unplaced(def(['a', 'b'], [['a', 'b']])),
   true,
-  'every node at the origin means positions were never written',
+  'a file that never said where anything goes',
 )
+
+/* The reason position became optional rather than defaulting to the origin.
+   This used to read as "nobody placed these", so the editor would rearrange a
+   diagram somebody had deliberately stacked — and there was no way to tell the
+   two apart, because both were (0, 0). */
+const stacked = def(['a', 'b'], [['a', 'b']], () => ({ x: 0, y: 0 }))
+assert.equal(unplaced(stacked), false, 'the origin is a place somebody can choose')
+assert.deepEqual(place(stacked), stacked, 'and a chosen arrangement is left alone')
+
 assert.equal(
-  unplaced(
-    def(['a', 'b'], [['a', 'b']], (id) => (id === 'a' ? { x: 0, y: 0 } : { x: 300, y: 40 })),
-  ),
-  false,
-  'one placed node means somebody arranged this',
+  unplaced(def(['a', 'b'], [['a', 'b']], (id) => (id === 'a' ? { x: 0, y: 0 } : {}))),
+  true,
+  'half-placed is placed by nobody: a layout is an arrangement, not a per-node opinion',
 )
-assert.equal(
-  unplaced(def(['only'], [])),
-  false,
-  'a single node at the origin is where a single node goes',
+
+/* `place` is the whole point: what a canvas draws, without touching what gets
+   hashed. */
+const written = def(
+  ['t', 'x', 'y'],
+  [
+    ['t', 'x'],
+    ['t', 'y'],
+  ],
+)
+const drawn = place(written)
+assert.ok(
+  drawn.nodes.every((n) => typeof n.x === 'number' && typeof n.y === 'number'),
+  'everything ends up somewhere',
+)
+assert.ok(
+  written.nodes.every((n) => n.x === undefined),
+  "and the definition it came from is untouched — persisting this would replace \
+the author's file with a picture of it",
+)
+assert.notEqual(
+  new Set(drawn.nodes.map((n) => `${n.x},${n.y}`)).size,
+  1,
+  'three nodes are not one pile',
 )
 
 console.log('layout: ok')

@@ -327,6 +327,37 @@ impl Client {
             .unwrap_or_default())
     }
 
+    /// A run's evidence, as bytes.
+    ///
+    /// Not JSON, so it does not go through `send` — the whole point of this
+    /// endpoint is that what comes back is a file rather than an object.
+    pub async fn export(&self, run: &str, bundle: bool) -> Result<Vec<u8>> {
+        let query = if bundle { "?format=bundle" } else { "" };
+        let url = format!(
+            "{}/v1/runs/{run}/export{query}",
+            self.config.api.trim_end_matches('/')
+        );
+        let response = self
+            .http
+            .get(&url)
+            .bearer_auth(&self.config.token)
+            .send()
+            .await?;
+
+        let status = response.status();
+        let bytes = response.bytes().await?;
+        if !status.is_success() {
+            anyhow::bail!(
+                "{status}: {}",
+                String::from_utf8_lossy(&bytes)
+                    .chars()
+                    .take(200)
+                    .collect::<String>()
+            );
+        }
+        Ok(bytes.to_vec())
+    }
+
     pub async fn runs(&self, filter: &str) -> Result<Vec<serde_json::Value>> {
         Ok(self
             .send(reqwest::Method::GET, &format!("/v1/runs{filter}"), None)
@@ -850,6 +881,28 @@ fn is_hash(s: &str) -> bool {
 
 fn short(hash: &str) -> String {
     hash.chars().take(12).collect()
+}
+
+/// A run's evidence, to stdout or to a file.
+///
+/// The lines go to stdout because that is what makes `trazium export <run> |
+/// jq` work, and a tool that insists on writing a file before you can look at
+/// anything is a tool people write a wrapper around. The bundle goes to a path
+/// because a tar down a terminal is a mistake somebody makes once.
+pub async fn export(client: &Client, run: &str, bundle: Option<&Path>) -> Result<Vec<String>> {
+    let bytes = client.export(run, bundle.is_some()).await?;
+
+    let Some(path) = bundle else {
+        use std::io::Write;
+        std::io::stdout().write_all(&bytes)?;
+        return Ok(Vec::new());
+    };
+
+    std::fs::write(path, &bytes)?;
+    Ok(vec![
+        format!("{} — {} bytes", path.display(), bytes.len()),
+        "  tar xf it; shasum -a 256 -c SHA256SUMS".into(),
+    ])
 }
 
 /* ------------------------------------------------------------- the brake */

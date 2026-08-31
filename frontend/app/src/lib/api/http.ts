@@ -84,7 +84,42 @@ const call = createServerFn({ method: 'POST' })
     return parsed
   })
 
+/* A response that is not JSON.
+
+   The export answers a file — lines for a pipeline, or a tar for an auditor —
+   and the proxy above parses everything as JSON, which for a tar means
+   throwing. This is the same request with the same token and the same path
+   check; only the reading differs.
+
+   Base64 because a server function's result is serialised, and bytes are not.
+   It costs a third in size on a download somebody asked for, which is cheaper
+   than exposing the access token to the browser to avoid it. */
+const fetchFile = createServerFn({ method: 'POST' })
+  .inputValidator(z.object({ path: z.string().startsWith('/v1/') }))
+  .handler(async ({ data }) => {
+    const { accessToken } = (await getAuth()) as { accessToken?: string }
+    if (!accessToken) {
+      throw new ApiError(401, 'unauthenticated', 'not signed in')
+    }
+
+    const base = process.env.TRAZIUM_API ?? 'http://localhost:8080'
+    const res = await fetch(`${base}${data.path}`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    })
+    if (!res.ok) {
+      const text = await res.text()
+      throw new ApiError(res.status, 'error', text.slice(0, 200) || `${res.status}`)
+    }
+
+    const bytes = Buffer.from(await res.arrayBuffer())
+    return {
+      contentType: res.headers.get('content-type') ?? 'application/octet-stream',
+      base64: bytes.toString('base64'),
+    }
+  })
+
 export const api = {
+  file: (path: string) => fetchFile({ data: { path } }),
   get: (path: string) => call({ data: { method: 'GET', path } }),
   post: (path: string, body?: unknown, contentType?: string) =>
     call({

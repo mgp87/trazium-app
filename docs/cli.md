@@ -21,6 +21,7 @@ here can be done from a pipeline with `curl` and anything in the
 | `runs` | What has executed, newest first. `--watch` keeps it current. |
 | `logs` | One run, step by step. |
 | `diff` | What changed between two versions. |
+| `export` | A run's evidence: JSONL to stdout, or a bundle to a file. |
 | `pause` · `resume` · `kill` | Stop a run without ending it, let it carry on, or stop it for good. |
 | `stop` · `release` · `stopped` | The emergency brake, for a workflow, an environment or the whole organisation. |
 | `completions` | A completion script for your shell. |
@@ -232,6 +233,44 @@ asking; a pause is a person interrupting. `resume` continues from exactly where
 it stopped — completed steps are in the log and are not repeated, and an agent
 that was paused mid-loop restores its conversation rather than starting a new
 one and calling every tool a second time.
+
+## export
+
+```bash
+trazium export 019402f1-…                          # one JSON object per line
+trazium export 019402f1-… | jq 'select(.type=="step.failed")'
+trazium export 019402f1-… --bundle evidence.tar    # the archive
+```
+
+**An audit trail nobody can take away with them is a dashboard, not evidence.**
+So a run leaves as files.
+
+The default is the chain, one JSON object per line, on stdout. That is what
+`jq` reads from a pipe and what Splunk, Loki and every log pipeline written in
+the last decade ingests without being asked twice. No pretty printing, because
+a newline inside a record is what turns a log file into something a pipeline
+silently truncates.
+
+`--bundle` writes a tar instead:
+
+```
+events.jsonl              the same lines
+payloads/<hash>.json      the payloads those events point at
+manifest.json             what the bytes are, and how to check them
+SHA256SUMS                the same digests, for `shasum -a 256 -c`
+```
+
+**Two checksums, answering different questions.** The chain is blake3 over
+canonical JSON and proves the *log* was not edited — `trazium verify` checks
+that. The manifest is sha256 over the bytes in the archive and proves the
+*files* are the ones we handed over. The second is deliberately something an
+auditor can check with no tooling of ours installed; a checksum that requires
+our software to verify adds nothing to a conversation about whether to trust
+our software.
+
+The archive has **no timestamp of its own**. Two exports of the same run are
+the same file, because somebody comparing them is asking whether the evidence
+changed, not whether the clock moved.
 
 ## stop · release · stopped
 

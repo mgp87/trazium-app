@@ -743,6 +743,177 @@ edges:
     .expect("executes");
     assert_ne!(outcome, State::WaitingApproval, "nothing else is affected");
 
+    // ------------------------------------------------------- 7. the export
+    /* Evidence somebody can take away. A run of two hundred steps, exported
+    twice: once as the line-per-event stream a log pipeline eats, and once as
+    the archive an auditor keeps. */
+
+    let big = start_run(&owner, org, &def_hash).await;
+    let big_run = engine::Run {
+        id: big,
+        org_id: org,
+        actor: "test".into(),
+        env: "prod".into(),
+    };
+    engine::start(
+        &mut api::db::tenant_tx(&pool, &org.to_string())
+            .await
+            .expect("tx"),
+        &store,
+        &big_run,
+        json!({}),
+    )
+    .await
+    .expect("started");
+
+    /* Three hundred steps rather than the two hundred the DoD asks for, on
+    purpose: the export reads the chain in pages of five hundred, and two
+    hundred steps is four hundred events — one page, and the loop that fetches
+    the next one would never run. A test that cannot reach the code it is about
+    passes for the wrong reason.
+
+    Every third payload is over the inline threshold so it spills to the store,
+    which is the half of the bundle that has to be fetched rather than read
+    from a column. */
+    for step in 0..300 {
+        let mut tx = api::db::tenant_tx(&pool, &org.to_string())
+            .await
+            .expect("tx");
+        for kind in ["step.started", "step.completed"] {
+            let payload = if step % 3 == 0 {
+                json!({ "step": step, "blob": "x".repeat(40 * 1024) })
+            } else {
+                json!({ "step": step })
+            };
+            trazium_runtime::events::append(
+                &mut tx,
+                &store,
+                org,
+                trazium_runtime::events::NewEvent {
+                    run_id: big,
+                    event_type: kind.into(),
+                    actor: "runtime".into(),
+                    node: Some(format!("n{step}")),
+                    payload,
+                },
+            )
+            .await
+            .expect("append");
+        }
+        tx.commit().await.expect("commit");
+    }
+
+    let started = std::time::Instant::now();
+    let (status, jsonl) = raw(&app, &format!("/v1/runs/{big}/export"), &key).await;
+    assert_eq!(status, StatusCode::OK);
+
+    /* The claim that matters for a pipeline: one JSON object per line, every
+    line parsing on its own. A pretty-printed record would put a newline in the
+    middle of an object and Splunk would silently keep the fragment. */
+    let text = String::from_utf8(jsonl).expect("utf-8");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.len() >= 600,
+        "every event, one per line, across more than one page: {}",
+        lines.len()
+    );
+    for line in &lines {
+        let parsed: Value = serde_json::from_str(line)
+            .unwrap_or_else(|e| panic!("a line jq could not read: {e} — {line}"));
+        assert!(parsed["seq"].is_i64(), "and it is an event: {line}");
+    }
+    assert!(
+        text.ends_with('\n'),
+        "the last line is terminated, or the last record is the one that gets lost"
+    );
+
+    let (status, bundle) = raw(&app, &format!("/v1/runs/{big}/export?format=bundle"), &key).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "two hundred steps, both shapes, inside the DoD's thirty seconds: {:?}",
+        started.elapsed()
+    );
+
+    /* Read the archive the way `tar` does, because a bundle only tar can open
+    is the only kind worth shipping. */
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut at = 0usize;
+    while at + 512 <= bundle.len() {
+        let header = &bundle[at..at + 512];
+        if header.iter().all(|b| *b == 0) {
+            break;
+        }
+        let name = String::from_utf8_lossy(&header[0..100])
+            .trim_end_matches('\0')
+            .to_string();
+        let size = usize::from_str_radix(
+            String::from_utf8_lossy(&header[124..135]).trim_end_matches('\0'),
+            8,
+        )
+        .expect("an octal size");
+        at += 512;
+        entries.push((name, bundle[at..at + size].to_vec()));
+        at += size + (512 - size % 512) % 512;
+    }
+
+    let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(names.contains(&"events.jsonl"), "{names:?}");
+    assert!(names.contains(&"manifest.json"), "{names:?}");
+    assert!(names.contains(&"SHA256SUMS"), "{names:?}");
+    assert!(
+        names.iter().filter(|n| n.starts_with("payloads/")).count() > 10,
+        "the payloads the events point at, fetched from the store: {names:?}"
+    );
+
+    let manifest: Value = entries
+        .iter()
+        .find(|(n, _)| n == "manifest.json")
+        .map(|(_, b)| serde_json::from_slice(b).expect("json"))
+        .expect("a manifest");
+    assert_eq!(manifest["run"], big.to_string());
+    assert!(manifest["chainHead"].as_str().unwrap_or_default().len() == 64);
+    assert!(
+        manifest["algorithms"]["files"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("sha256"),
+        "it names its own algorithms rather than leaving somebody to guess"
+    );
+
+    /* Every digest in the manifest is the digest of the bytes in the archive.
+    A manifest that describes a different file than the one it travels with is
+    worse than no manifest: it is a checksum that passes on the wrong data. */
+    let files = manifest["files"].as_array().expect("a file list");
+    assert!(files.len() > 10);
+    for file in files {
+        let path = file["path"].as_str().expect("a path");
+        let stated = file["sha256"].as_str().unwrap_or_default();
+        if stated.is_empty() {
+            continue;
+        }
+        let (_, bytes) = entries
+            .iter()
+            .find(|(n, _)| n == path)
+            .unwrap_or_else(|| panic!("{path} is in the manifest and in the archive"));
+        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+        sha2::Digest::update(&mut hasher, bytes);
+        let actual: String = sha2::Digest::finalize(hasher)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(actual, stated, "{path}");
+    }
+
+    /* And the file `shasum -a 256 -c` reads, so verifying needs no tooling of
+    ours at all. */
+    let sums = entries
+        .iter()
+        .find(|(n, _)| n == "SHA256SUMS")
+        .map(|(_, b)| String::from_utf8_lossy(b).to_string())
+        .expect("SHA256SUMS");
+    assert!(sums.contains("  events.jsonl\n"), "{sums}");
+
     owner.close().await;
 }
 
@@ -849,6 +1020,23 @@ async fn call(
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+/// A response as bytes, for the endpoints that do not answer JSON.
+async fn raw(app: &Router, uri: &str, token: &str) -> (StatusCode, Vec<u8>) {
+    let req = Request::builder()
+        .method("GET")
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+
+    let response = app.clone().oneshot(req).await.expect("response");
+    let status = response.status();
+    let body = axum::body::to_bytes(response.into_body(), 256 * 1024 * 1024)
+        .await
+        .expect("body");
+    (status, body.to_vec())
 }
 
 async fn seed_key(owner: &PgPool, org: Uuid, scopes: &[&str]) -> String {

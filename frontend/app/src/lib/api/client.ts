@@ -384,6 +384,15 @@ export async function removeBoundary(id: string): Promise<void> {
   await api.del(`/v1/boundaries/${id}`)
 }
 
+/** GET /v1/runs/:id/export — the chain as JSONL, or the whole bundle. */
+export async function exportRun(
+  id: string,
+  format: 'jsonl' | 'bundle',
+): Promise<{ contentType: string; base64: string }> {
+  const query = format === 'bundle' ? '?format=bundle' : ''
+  return api.file(`/v1/runs/${id}/export${query}`)
+}
+
 export async function resumeRun(id: string): Promise<Run> {
   return checked(`POST /v1/runs/${id}/resume`, runSchema, api.post(`/v1/runs/${id}/resume`, {}))
 }

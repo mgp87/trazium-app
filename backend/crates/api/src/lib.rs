@@ -17,6 +17,7 @@ pub mod db;
 pub mod definitions;
 pub mod error;
 pub mod events;
+pub mod export;
 pub mod guard;
 pub mod hooks;
 pub mod logs;
@@ -139,6 +140,7 @@ fn routes() -> Router<AppState> {
         .route("/v1/runs/{id}/resume", post(runs::resume))
         .route("/v1/runs/{id}/replay", post(runs::replay))
         .route("/v1/runs/{id}/events", get(events::list))
+        .route("/v1/runs/{id}/export", get(export::run))
         .route("/v1/payloads/{hash}", get(payloads::get))
         .route("/v1/runs/{id}/verify", post(verify::run))
 }

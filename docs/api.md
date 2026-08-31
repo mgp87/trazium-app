@@ -51,6 +51,7 @@ a person to read.
 | `POST` | `/v1/runs` | `write` — start one. Returns **202** as soon as it exists, not when it finishes. |
 | `GET` | `/v1/runs/{id}` | `read` |
 | `POST` | `/v1/runs/{id}/cancel` | `write` — asks rather than kills; the engine stops at its next checkpoint. Needs a `reason`. |
+| `GET` | `/v1/runs/{id}/export` | `read` — the chain as JSONL, or `?format=bundle` for the archive with payloads and a manifest. |
 | `POST` | `/v1/runs/{id}/pause` | `write` — the same signal, resumable. Needs a `reason`. |
 | `POST` | `/v1/runs/{id}/resume` | `write` — continues from exactly where it stopped. |
 | `GET` | `/v1/killswitch` | `read` — what is stopped, and everything that ever was. |

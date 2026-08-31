@@ -204,6 +204,36 @@ paths:
         '400': { description: 'The run has already finished, or no reason was given' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/runs/{id}/export:
+    get:
+      tags: [Runs]
+      parameters:
+        - { $ref: '#/components/parameters/RunId' }
+        - name: format
+          in: query
+          schema: { type: string, enum: [jsonl, bundle] }
+          description: |
+            `jsonl` (the default) streams the chain as one JSON object per
+            line. `bundle` is a tar holding the same lines, the payloads they
+            point at, a manifest and a SHA256SUMS.
+      summary: Take a run's evidence away
+      description: |
+        An audit trail nobody can take away with them is a dashboard, not
+        evidence. The default shape is what a log pipeline ingests without
+        being asked twice; the bundle is what an auditor keeps.
+
+        The manifest's digests are sha256 over the bytes in the archive, so
+        `shasum -a 256 -c SHA256SUMS` verifies them with no tooling of ours.
+        The chain itself is blake3 and is checked by `verify` — the two answer
+        different questions.
+      responses:
+        '200':
+          description: The evidence
+          content:
+            application/x-ndjson: { schema: { type: string } }
+            application/x-tar: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/runs/{id}/pause:
     post:
       tags: [Runs]

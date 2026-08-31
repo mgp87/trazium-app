@@ -6,7 +6,9 @@ edition = "2024"
 [dependencies]
 trazium-core = { path = "../core" }
 trazium-runtime = { path = "../runtime" }
+async-stream.workspace = true
 axum.workspace = true
+futures.workspace = true
 regex.workspace = true
 sentry.workspace = true
 tracing-subscriber.workspace = true

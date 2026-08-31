@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use trazium_cli::{
-    Client, Config, login, logs, promote, push, release, replay, runs, set_secret, stop, stopped,
-    tui, validate, verify,
+    Client, Config, export, login, logs, promote, push, release, replay, runs, set_secret, stop,
+    stopped, tui, validate, verify,
 };
 
 #[derive(Parser)]
@@ -88,6 +88,18 @@ enum Command {
         /// Optional here: letting work continue needs no defence.
         #[arg(long, default_value = "")]
         reason: String,
+    },
+    /// Take a run's evidence away with you.
+    ///
+    /// Without `--bundle` this is the chain as one JSON object per line, on
+    /// stdout, ready for a pipe. With it, an archive holding the same lines,
+    /// the payloads they point at, and a manifest.
+    Export {
+        /// The run.
+        run: String,
+        /// Write the archive here instead of the lines to stdout.
+        #[arg(long)]
+        bundle: Option<PathBuf>,
     },
     /// Stop everything, now. The emergency brake.
     ///
@@ -247,6 +259,12 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
                 println!("{}", set_secret(&client, &name, &env).await?);
             }
         },
+        Command::Export { run, bundle } => {
+            let client = Client::new(Config::load()?);
+            for line in export(&client, &run, bundle.as_deref()).await? {
+                println!("{line}");
+            }
+        }
         Command::Stop {
             org,
             env,

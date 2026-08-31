@@ -101,3 +101,23 @@ export function readImageFile(
     input.click()
   })
 }
+
+/* Evidence, as a file in somebody's downloads folder.
+
+   The bytes come back base64 from the server function that fetched them — a
+   result has to serialise, and bytes do not — so they are decoded here and
+   handed to the browser as a blob. `atob` rather than a library: it is the
+   platform's own decoder and this is the only place that needs it. */
+export function downloadBytes(filename: string, contentType: string, base64: string) {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+
+  const url = URL.createObjectURL(new Blob([bytes], { type: contentType }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  // Revoking immediately cancels the download in Safari, so it waits a tick.
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

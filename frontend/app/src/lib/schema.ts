@@ -220,6 +220,18 @@ export const boundarySchema = z.object({
   createdBy: z.string(),
 })
 
+export const cassetteSchema = z.object({
+  id: z.string().min(1),
+  workflowSlug: z.string(),
+  name: z.string(),
+  sourceRun: z.string(),
+  defHash: hashSchema,
+  bodyHash: z.string(),
+  entries: z.number().int().nonnegative(),
+  createdBy: z.string(),
+  createdAt: isoSchema,
+})
+
 export const runSchema = z.object({
   id: z.string().min(1),
   workflow: z.string().min(1),

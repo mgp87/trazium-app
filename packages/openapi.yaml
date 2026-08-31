@@ -167,6 +167,9 @@ paths:
                 workflow: { type: string }
                 env: { type: string, default: prod }
                 input: { description: Whatever the trigger hands the run }
+                mode: { type: string, enum: [cassette], description: 'Replay a recording instead of executing. Omit for a live run.' }
+                cassetteId: { type: string, format: uuid, description: 'Required when mode is cassette.' }
+                driftPolicy: { type: string, enum: [fail, live], default: fail, description: 'What to do when the recording no longer matches: fail stops, live executes.' }
             example: { workflow: screening, env: prod, input: { decision: advance } }
       responses:
         '202':
@@ -203,6 +206,38 @@ paths:
         '200': { description: The run, content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } } }
         '400': { description: 'The run has already finished, or no reason was given' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/runs/{id}/cassette:
+    post:
+      tags: [Runs]
+      parameters: [{ $ref: '#/components/parameters/RunId' }]
+      summary: Record this run as a cassette
+      description: |
+        Walks the run's chain and captures, for every node, the request it was
+        given and the output it produced. The result is a fixture the engine can
+        replay without executing anything — see `POST /v1/runs` with
+        `mode: cassette`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { name: { type: string } }
+              required: [name]
+      responses:
+        '201': { description: The cassette, content: { application/json: { schema: { $ref: '#/components/schemas/Cassette' } } } }
+        '400': { description: The run recorded no steps to replay }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/cassettes:
+    get:
+      tags: [Runs]
+      parameters:
+        - { name: workflow, in: query, schema: { type: string } }
+      summary: The recordings, newest first
+      responses:
+        '200': { description: Cassettes, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Cassette' } } } } }
 
   /v1/runs/{id}/export:
     get:
@@ -948,6 +983,19 @@ components:
         reason: { type: string }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+
+    Cassette:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        workflowSlug: { type: string }
+        name: { type: string }
+        sourceRun: { type: string, format: uuid }
+        defHash: { type: string }
+        bodyHash: { type: string, description: 'The cassette body, addressed in the payload store.' }
+        entries: { type: integer, description: 'How many node outputs it recorded.' }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
 
     Run:
       type: object

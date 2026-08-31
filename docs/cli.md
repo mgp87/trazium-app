@@ -23,6 +23,7 @@ here can be done from a pipeline with `curl` and anything in the
 | `diff` | What changed between two versions. |
 | `export` | A run's evidence: JSONL to stdout, or a bundle to a file. |
 | `pause` · `resume` · `kill` | Stop a run without ending it, let it carry on, or stop it for good. |
+| `test` · `cassettes` | Replay a recording and check it still matches; list recordings. |
 | `stop` · `release` · `stopped` | The emergency brake, for a workflow, an environment or the whole organisation. |
 | `completions` | A completion script for your shell. |
 | `replay` | Run it again from the step that broke. |
@@ -233,6 +234,35 @@ asking; a pause is a person interrupting. `resume` continues from exactly where
 it stopped — completed steps are in the log and are not repeated, and an agent
 that was paused mid-loop restores its conversation rather than starting a new
 one and calling every tool a second time.
+
+## test · cassettes
+
+```bash
+trazium cassettes --workflow screening
+trazium test screening --cassette 0193f2c1-…          # exits 1 on drift
+```
+
+A **cassette** is a recorded run, replayed without touching the world. In
+cassette mode the engine never calls a model or an endpoint — it looks up what
+the recording produced for each node and returns it. That is what makes a
+workflow testable in CI: the same graph, the same data, no money spent and no
+external service that has to be up.
+
+Record one from any completed run — **Save as cassette** in the UI, or the API.
+Then `trazium test` replays the workflow's *current* definition against it:
+
+```
+screening  ✓ matches the cassette  (0193f2c1-…)
+screening  ✗ cassette drift at `score`: its request changed since the recording (0193f2c2-…)
+```
+
+The match is by node and by **request** — the node's configuration together
+with its input. So an edited prompt is a changed request, and the run says so
+instead of serving the old answer. `--policy fail` (the default) stops and names
+the drift; `--policy live` executes what drifted, which is the one mode that can
+make a real call.
+
+`test` exits **1** on drift, so it drops straight into a CI gate.
 
 ## export
 

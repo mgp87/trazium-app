@@ -358,6 +358,47 @@ impl Client {
         Ok(bytes.to_vec())
     }
 
+    pub async fn cassettes(&self, workflow: Option<&str>) -> Result<Vec<serde_json::Value>> {
+        let path = match workflow {
+            Some(w) => format!("/v1/cassettes?workflow={w}"),
+            None => "/v1/cassettes".into(),
+        };
+        Ok(self
+            .send(reqwest::Method::GET, &path, None)
+            .await?
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    pub async fn start_cassette(
+        &self,
+        workflow: &str,
+        cassette: &str,
+        policy: &str,
+    ) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::POST,
+            "/v1/runs",
+            Some((
+                "application/json",
+                serde_json::json!({
+                    "workflow": workflow,
+                    "mode": "cassette",
+                    "cassetteId": cassette,
+                    "driftPolicy": policy,
+                })
+                .to_string(),
+            )),
+        )
+        .await
+    }
+
+    pub async fn run(&self, id: &str) -> Result<serde_json::Value> {
+        self.send(reqwest::Method::GET, &format!("/v1/runs/{id}"), None)
+            .await
+    }
+
     pub async fn runs(&self, filter: &str) -> Result<Vec<serde_json::Value>> {
         Ok(self
             .send(reqwest::Method::GET, &format!("/v1/runs{filter}"), None)
@@ -1002,6 +1043,82 @@ pub async fn stopped(client: &Client) -> Result<Vec<String>> {
                 s.get("target").and_then(|v| v.as_str()).unwrap_or(""),
                 text("engagedBy"),
                 text("reason")
+            )
+        })
+        .collect())
+}
+
+/// Replay a cassette and say whether the workflow still matches it.
+///
+/// Returns the lines to print and whether it passed. A drift is a normal
+/// outcome of a test, not an error of the tool — so it is a `false`, and the
+/// caller exits 1, rather than an `Err`.
+pub async fn test(
+    client: &Client,
+    workflow: &str,
+    cassette: &str,
+    policy: &str,
+) -> Result<(Vec<String>, bool)> {
+    let started = client.start_cassette(workflow, cassette, policy).await?;
+    let id = started
+        .get("id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow::anyhow!("no run id"))?;
+
+    // Settle. A cassette run makes no external calls, so it finishes fast.
+    let mut run = started.clone();
+    for _ in 0..400 {
+        run = client.run(id).await?;
+        if matches!(
+            run.get("state").and_then(|v| v.as_str()),
+            Some("completed" | "failed" | "cancelled")
+        ) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    let state = run.get("state").and_then(|v| v.as_str()).unwrap_or("?");
+    if state == "completed" {
+        return Ok((
+            vec![format!("{workflow}  ✓ matches the cassette  ({id})")],
+            true,
+        ));
+    }
+
+    /* On drift the run failed. The reason is in the log, at the node that
+    drifted — the exact thing the person running the test wants to see. */
+    let why = client
+        .events(id)
+        .await?
+        .into_iter()
+        .find(|e| e.get("type").and_then(|v| v.as_str()) == Some("run.failed"))
+        .and_then(|e| {
+            e.get("payload")
+                .and_then(|p| p.get("error"))
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "the run did not match".into());
+    Ok((vec![format!("{workflow}  ✗ {why}  ({id})")], false))
+}
+
+/// The cassettes recorded for a workflow.
+pub async fn cassettes(client: &Client, workflow: Option<&str>) -> Result<Vec<String>> {
+    let all = client.cassettes(workflow).await?;
+    if all.is_empty() {
+        return Ok(vec!["no cassettes yet — record one from a run".into()]);
+    }
+    Ok(all
+        .iter()
+        .map(|c| {
+            let s = |k: &str| c.get(k).and_then(|v| v.as_str()).unwrap_or("");
+            format!(
+                "{}  {}  {}  {} entries",
+                s("id"),
+                s("workflowSlug"),
+                s("name"),
+                c.get("entries").and_then(|v| v.as_i64()).unwrap_or(0)
             )
         })
         .collect())

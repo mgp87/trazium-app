@@ -11,6 +11,7 @@
 
 pub mod approvals;
 pub mod auth;
+pub mod cassettes;
 pub mod command;
 pub mod credentials;
 pub mod db;
@@ -124,6 +125,8 @@ fn routes() -> Router<AppState> {
         )
         .route("/v1/workflows/{slug}/refs/{env}", put(refs::promote))
         .route("/v1/runs", get(runs::list).post(runs::create))
+        .route("/v1/runs/{id}/cassette", post(cassettes::create))
+        .route("/v1/cassettes", get(cassettes::list))
         .route("/v1/metrics", get(metrics))
         .route("/v1/usage", get(usage::report))
         .route("/v1/usage/slots", get(runs::slots))

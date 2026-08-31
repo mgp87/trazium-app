@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use trazium_cli::{
-    Client, Config, export, login, logs, promote, push, release, replay, runs, set_secret, stop,
-    stopped, tui, validate, verify,
+    Client, Config, cassettes, export, login, logs, promote, push, release, replay, runs,
+    set_secret, stop, stopped, test, tui, validate, verify,
 };
 
 #[derive(Parser)]
@@ -88,6 +88,28 @@ enum Command {
         /// Optional here: letting work continue needs no defence.
         #[arg(long, default_value = "")]
         reason: String,
+    },
+    /// Replay a cassette and report whether it still matches.
+    ///
+    /// Runs the workflow's live definition against a recording, making no
+    /// external calls. Exits 1 if the definition drifted from what was
+    /// recorded — a prompt changed, a setting moved — which is what makes this
+    /// a test rather than a demo.
+    Test {
+        /// The workflow.
+        workflow: String,
+        /// The cassette to replay, from `trazium cassettes`.
+        #[arg(long)]
+        cassette: String,
+        /// `fail` (stop on drift) or `live` (execute what drifted).
+        #[arg(long, default_value = "fail")]
+        policy: String,
+    },
+    /// The cassettes recorded for a workflow.
+    Cassettes {
+        /// Only this workflow's.
+        #[arg(long)]
+        workflow: Option<String>,
     },
     /// Take a run's evidence away with you.
     ///
@@ -259,6 +281,26 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
                 println!("{}", set_secret(&client, &name, &env).await?);
             }
         },
+        Command::Test {
+            workflow,
+            cassette,
+            policy,
+        } => {
+            let client = Client::new(Config::load()?);
+            let (lines, ok) = test(&client, &workflow, &cassette, &policy).await?;
+            for line in lines {
+                println!("{line}");
+            }
+            if !ok {
+                std::process::exit(1);
+            }
+        }
+        Command::Cassettes { workflow } => {
+            let client = Client::new(Config::load()?);
+            for line in cassettes(&client, workflow.as_deref()).await? {
+                println!("{line}");
+            }
+        }
         Command::Export { run, bundle } => {
             let client = Client::new(Config::load()?);
             for line in export(&client, &run, bundle.as_deref()).await? {

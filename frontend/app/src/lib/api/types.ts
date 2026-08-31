@@ -758,3 +758,16 @@ export interface Boundary {
   createdAt: Iso
   createdBy: string
 }
+
+export interface Cassette {
+  id: string
+  workflowSlug: string
+  name: string
+  sourceRun: string
+  defHash: string
+  bodyHash: string
+  /** How many node outputs it recorded. */
+  entries: number
+  createdBy: string
+  createdAt: Iso
+}

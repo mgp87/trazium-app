@@ -11,6 +11,7 @@
 
 pub mod actions;
 pub mod agent;
+pub mod cassette;
 pub mod engine;
 pub mod events;
 pub mod harness;

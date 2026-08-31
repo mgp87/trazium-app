@@ -210,6 +210,7 @@ pub async fn receive(
             env: &env,
             trigger: "webhook",
             input,
+            cassette: None,
         },
     )
     .await?;

@@ -116,6 +116,18 @@ pub struct NewRun {
     pub env: String,
     #[serde(default)]
     pub input: serde_json::Value,
+
+    /* Cassette mode: replay a recording instead of executing. `mode` is a word
+    rather than a boolean so a future `mode` (dry-run, shadow) does not need a
+    new field. Absent means an ordinary live run. */
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default, rename = "cassetteId")]
+    pub cassette_id: Option<uuid::Uuid>,
+    /// `fail` (the default) or `live` — what to do when the recording no longer
+    /// matches. Ignored outside cassette mode.
+    #[serde(default, rename = "driftPolicy")]
+    pub drift_policy: Option<String>,
 }
 
 fn default_env() -> String {
@@ -135,6 +147,8 @@ pub struct Start<'a> {
     /// `manual`, `webhook` or `cron` — one of the schema's `trigger_kind`s.
     pub trigger: &'a str,
     pub input: serde_json::Value,
+    /// `Some((body_hash, policy))` when this run replays a cassette.
+    pub cassette: Option<(String, String)>,
 }
 
 pub async fn start_run(
@@ -149,6 +163,7 @@ pub async fn start_run(
         env,
         trigger,
         input,
+        cassette,
     } = start;
 
     /* Refused before anything is written. A kill-switch that let runs be
@@ -217,6 +232,17 @@ pub async fn start_run(
     .fetch_one(&mut *tx)
     .await?;
 
+    /* Cassette columns, set on the run so the worker reads one row and no
+    join. A run with these is replayed; the engine loads the body by hash. */
+    if let Some((body_hash, policy)) = &cassette {
+        sqlx::query("UPDATE runs SET cassette_body_hash = $2, cassette_policy = $3 WHERE id = $1")
+            .bind(id)
+            .bind(body_hash)
+            .bind(policy)
+            .execute(&mut *tx)
+            .await?;
+    }
+
     /* The run and its place in the queue, together. A run that existed without
     a queue entry would be a run nobody was going to start. */
     queue::enqueue(&mut *tx, org_id, id).await?;
@@ -251,6 +277,32 @@ pub async fn create(
     let org_id = auth.org_id();
 
     let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
+
+    /* Cassette mode replays a recording. The run is created with the input the
+    cassette was cut with, not one the caller supplies — a replay against a
+    different input is a different run, and the point of a cassette is to hold
+    the input fixed while the definition changes underneath it. */
+    let (cassette, run_input) = match input.mode.as_deref() {
+        Some("cassette") => {
+            let cassette_id = input
+                .cassette_id
+                .ok_or_else(|| ApiError::BadRequest("cassette mode needs a `cassetteId`".into()))?;
+            let policy = input.drift_policy.as_deref().unwrap_or("fail");
+            if !matches!(policy, "fail" | "live") {
+                return Err(ApiError::BadRequest(
+                    "`driftPolicy` is `fail` or `live`".into(),
+                ));
+            }
+            let (body_hash, trigger) =
+                crate::cassettes::for_run(&mut tx, &store, cassette_id).await?;
+            (Some((body_hash, policy.to_string())), trigger)
+        }
+        Some(other) => {
+            return Err(ApiError::BadRequest(format!("unknown run mode `{other}`")));
+        }
+        None => (None, input.input),
+    };
+
     let id = start_run(
         &mut tx,
         &store,
@@ -259,8 +311,13 @@ pub async fn create(
             actor: &auth.actor(),
             workflow: &input.workflow,
             env: &input.env,
-            trigger: "manual",
-            input: input.input,
+            trigger: if cassette.is_some() {
+                "cassette"
+            } else {
+                "manual"
+            },
+            input: run_input,
+            cassette,
         },
     )
     .await?;
@@ -832,6 +889,7 @@ async fn fire(pool: &PgPool, store: &PayloadStore, due: &schedule::Due) -> ApiRe
             env: &due.env,
             trigger: "cron",
             input: serde_json::json!({}),
+            cassette: None,
         },
     )
     .await?;

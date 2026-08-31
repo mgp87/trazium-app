@@ -6,6 +6,7 @@ import { Code } from '#/components/code'
 import { ExportEvidence } from '#/components/export-evidence'
 import { RunControls } from '#/components/run-controls'
 import { RunTrace } from '#/components/run-trace'
+import { SaveCassette } from '#/components/save-cassette'
 import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
 import { type AgentRun, agentTurns } from '#/lib/agent'
 import {
@@ -140,6 +141,7 @@ export function RunDetailScreen({
               </Btn>
             )}
             <RunControls run={run} />
+            {run.state === 'completed' && <SaveCassette runId={run.id} />}
             <ExportEvidence id={run.id} />
             <Btn size="sm" variant="primary">
               <ShieldCheck className="size-3.5" />

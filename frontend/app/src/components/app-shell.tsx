@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   CalendarClock,
+  Disc,
   FileCode2,
   FolderKanban,
   Gauge,
@@ -79,6 +80,7 @@ const PAGES: { tail: string; label: () => string; icon: typeof Gauge }[] = [
   { tail: '/alerts', label: m.nav_alerts, icon: Bell },
   { tail: '/workflows', label: m.nav_workflows, icon: FileCode2 },
   { tail: '/schedules', label: m.nav_schedules, icon: CalendarClock },
+  { tail: '/cassettes', label: m.nav_cassettes, icon: Disc },
 ]
 
 const GOVERN_ITEMS: NavItem[] = [

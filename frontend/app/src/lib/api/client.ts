@@ -14,6 +14,7 @@ import { type RangeKey, resolveRange, within } from '../range'
 import {
   apiTokenSchema,
   boundarySchema,
+  cassetteSchema,
   definitionSchema,
   environmentDefSchema,
   killSwitchSchema,
@@ -37,6 +38,7 @@ import type {
   Approval,
   Boundary,
   Capability,
+  Cassette,
   Definition,
   DisarmChallenge,
   EnvironmentDef,
@@ -391,6 +393,22 @@ export async function exportRun(
 ): Promise<{ contentType: string; base64: string }> {
   const query = format === 'bundle' ? '?format=bundle' : ''
   return api.file(`/v1/runs/${id}/export${query}`)
+}
+
+/* Cassettes: a recorded run, replayed without touching the world. Recorded
+   from a completed run, and replayed by starting a run with mode: cassette. */
+
+export async function saveCassette(runId: string, name: string): Promise<Cassette> {
+  return checked(
+    `POST /v1/runs/${runId}/cassette`,
+    cassetteSchema,
+    api.post(`/v1/runs/${runId}/cassette`, { name }),
+  )
+}
+
+export async function listCassettes(workflow?: string): Promise<Cassette[]> {
+  const query = workflow ? `?workflow=${encodeURIComponent(workflow)}` : ''
+  return checked('GET /v1/cassettes', z.array(cassetteSchema), api.get(`/v1/cassettes${query}`))
 }
 
 export async function resumeRun(id: string): Promise<Run> {

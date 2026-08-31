@@ -219,6 +219,10 @@ pub async fn execute(
     them between every node would put a query on the hot path to protect
     against a race nobody has. */
     let boundaries = boundaries(pool, run.org_id).await?;
+    /* The recording this run replays, if it was created in cassette mode. Read
+    once: it does not change under a run, and loading it per node would be a
+    query on the hot path. */
+    let cassette = load_cassette(pool, store, run).await?;
     let started_at = started_at(pool, run).await?;
 
     let done = completed_steps(pool, run).await?;
@@ -347,7 +351,92 @@ pub async fn execute(
             return Ok(State::WaitingApproval);
         }
 
-        let step = if let Some(recorded) = output_of(pool, store, run, &node.id, &done).await? {
+        /* Cassette mode: the recording answers, and nothing is executed.
+        Consulted here — before `materialise`, over the raw definition node —
+        so the request hashed at replay is the request hashed when the cassette
+        was cut. Materialise resolves `{{secrets.x}}` to a real value the
+        recording never saw, so hashing after it would drift every time.
+
+        Pure nodes are skipped: they are deterministic and their branch label
+        is routing the cassette does not carry, so a branch reruns rather than
+        being served a value with no edge. */
+        let from_cassette: Option<Step> = match (&cassette, run_pure(node, &incoming).is_none()) {
+            (Some(cassette), true) => {
+                use crate::cassette::{Policy, Reply};
+                match cassette.consult(node, &incoming) {
+                    Reply::Hit(output) => {
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "cassette.hit",
+                            Some(&node.id),
+                            json!({ "type": node.kind }),
+                        )
+                        .await?;
+                        Some(Step::out(output))
+                    }
+                    // `live`: fall through to real execution — the one path
+                    // that can make a call, taken only when asked for.
+                    _ if cassette.policy == Policy::Live => {
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "cassette.live",
+                            Some(&node.id),
+                            json!({ "type": node.kind }),
+                        )
+                        .await?;
+                        None
+                    }
+                    /* Drift and miss are different findings and get
+                    different words: a prompt changed since the recording is
+                    not the same as a node it never saw. Under `fail`,
+                    either stops the run — the message is the test's value. */
+                    other => {
+                        let why = if matches!(other, Reply::Miss) {
+                            format!(
+                                "cassette miss at `{}`: this node is not in the \
+                                     recording, and `fail` will not reach the network",
+                                node.id
+                            )
+                        } else {
+                            format!(
+                                "cassette drift at `{}`: its request changed since \
+                                     the recording — a prompt, a setting or its input differs",
+                                node.id
+                            )
+                        };
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "step.failed",
+                            Some(&node.id),
+                            json!({ "type": node.kind, "error": why }),
+                        )
+                        .await?;
+                        emit(
+                            pool,
+                            store,
+                            run,
+                            "run.failed",
+                            Some(&node.id),
+                            json!({ "error": why }),
+                        )
+                        .await?;
+                        set_state(pool, run, State::Failed).await?;
+                        return Ok(State::Failed);
+                    }
+                }
+            }
+            _ => None,
+        };
+
+        let step = if let Some(served) = from_cassette {
+            served
+        } else if let Some(recorded) = output_of(pool, store, run, &node.id, &done).await? {
             // Already done, in a previous life of this process. Not repeated.
             recorded
         } else {
@@ -694,6 +783,44 @@ impl Step {
 /// cannot double an effect — there are no effects yet. When there are (F-024),
 /// each node kind documents its own idempotency and this signature grows the
 /// context it needs.
+/// The cassette a run replays, if it was created in cassette mode.
+///
+/// `None` for an ordinary run, which is almost all of them — the columns are
+/// NULL and this is one cheap query. A run that names a cassette it cannot load
+/// is a failure, not a silent fall-through to live execution: the whole promise
+/// of the mode is that nothing external is touched, and a run that could not
+/// find its recording and ran anyway would break exactly that.
+async fn load_cassette(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+) -> Result<Option<crate::cassette::Cassette>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let row: Option<(Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT cassette_body_hash, cassette_policy FROM runs WHERE id = $1")
+            .bind(run.id)
+            .fetch_one(&mut *tx)
+            .await
+            .ok();
+    tx.commit().await?;
+
+    let Some((Some(hash), policy)) = row else {
+        return Ok(None);
+    };
+
+    let bytes = store
+        .get(&hash)
+        .await
+        .map_err(|e| EngineError::Unrunnable(format!("this run's cassette is gone: {e}")))?;
+    let body: Value = serde_json::from_slice(&bytes)
+        .map_err(|e| EngineError::Unrunnable(format!("this run's cassette is unreadable: {e}")))?;
+
+    let policy = crate::cassette::Policy::parse(policy.as_deref().unwrap_or("fail"));
+    crate::cassette::Cassette::parse(&body, policy)
+        .map(Some)
+        .ok_or_else(|| EngineError::Unrunnable("this run's cassette is not a cassette".into()))
+}
+
 async fn run_node(
     pool: &PgPool,
     store: &PayloadStore,

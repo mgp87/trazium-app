@@ -57,6 +57,12 @@ pub enum ApiError {
     #[error("internal error")]
     Internal(#[from] sqlx::Error),
 
+    /// A server-side failure the caller cannot act on, carrying a cause for the
+    /// log. Like `Internal`, but for the store, canonicalisation and other
+    /// non-database faults that have no `sqlx::Error` to wrap.
+    #[error("{0}")]
+    Server(String),
+
     /// The bytes behind a hash could not be produced. `NotFound` is the
     /// caller's problem; everything else is ours.
     #[error("payload store")]
@@ -106,7 +112,15 @@ impl ApiError {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
-                    self.to_string(),
+                    "internal error".to_string(),
+                )
+            }
+            Self::Server(cause) => {
+                tracing::warn!("server error: {cause}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "internal error".to_string(),
                 )
             }
         }

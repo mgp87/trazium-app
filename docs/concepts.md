@@ -200,6 +200,28 @@ while positions defaulted to zero there was no way to tell them apart.
 
 ---
 
+## A cassette is a recorded run
+
+A workflow is hard to test because the interesting nodes call things — a model,
+an endpoint, a service that has to be up and costs money each time. A cassette
+removes that: it is a run's outputs, captured once, and in cassette mode the
+engine serves them instead of executing. No model is called, no endpoint is
+touched, nothing is spent. The same graph, the same data, in CI, for free.
+
+The match is by node and by **request** — the node's configuration together
+with its input. Not by input alone, because the thing a prompt change changes
+is the configuration. Key on both and a cassette catches an edited system
+prompt: the request no longer matches the recording, and the run says so rather
+than serving the stale answer as if nothing moved. `fail` (the default) stops
+and names the drift; `live` executes what drifted, and is the one mode that can
+make a real call.
+
+It is consulted before secrets are resolved, over the definition's raw config,
+so the request hashed at replay is the request hashed when the cassette was cut
+— a resolved key the recording never saw would drift every time. And it is cut
+from the log, not from a special mode, so any completed run can become a
+fixture with one button.
+
 ## The two doors
 
 Everything the application does, it does through `/v1`. There is no privileged

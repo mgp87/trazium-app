@@ -23,23 +23,28 @@ import {
   FileUp,
   Play,
   Plus,
+  Redo2,
   Save,
+  Undo2,
   UploadCloud,
 } from 'lucide-react'
-import { Code } from '#/components/code'
 import { EnvironmentPipeline } from '#/components/environment-pipeline'
 import { Inspector } from '#/components/flow/inspector'
 import { defaultConfig, SPEC } from '#/components/flow/node-kinds'
 import { NodePicker, NodePickerDialog } from '#/components/flow/node-picker'
 import { type DefNodeData, nodeTypes } from '#/components/flow/nodes'
 import { RunConsole, useSimulation } from '#/components/flow/run-console'
+import { SourcePane } from '#/components/flow/source'
+import { VersionsPane } from '#/components/flow/versions'
 import { useHoverCard } from '#/components/hover-card'
 import { TriggersPanel } from '#/components/triggers-panel'
 import { Btn, Field, Input, Modal, Stamp } from '#/components/ui'
 import {
   createWorkflow,
+  getDefinition,
   getDefinitionDraft,
   getWorkflow,
+  listDefinitions,
   listEnvironments,
   listRefs,
   listRuns,
@@ -51,6 +56,7 @@ import {
 import type { DefNode, NodeKind, WorkflowDefinition } from '#/lib/api/types'
 import { fromYaml, hashDefinition, shortHash, toYaml, validate } from '#/lib/canon'
 import { downloadYaml, readTextFile } from '#/lib/export'
+import { useHistory } from '#/lib/history'
 import { useSpace } from '#/lib/space'
 import { useNarrow } from '#/lib/use-narrow'
 import { cn } from '#/lib/utils'
@@ -64,6 +70,10 @@ export async function loadWorkflowEditor(slug: string) {
     environments: await listEnvironments(),
     refs: await listRefs(slug),
     runs: await listRuns({ workflow: slug }),
+    /* Every version this workflow has had. Filtered here rather than asked
+       for narrowly, because the endpoint answers the organisation's list and
+       one workflow's history is a handful of rows out of it. */
+    versions: (await listDefinitions()).filter((d) => d.name === slug),
   }
 }
 
@@ -91,11 +101,36 @@ const PROBLEM_TEXT = {
   editor_err_missing_secret: m.editor_err_missing_secret,
 }
 
-type Pane = 'inspector' | 'yaml' | 'pipeline' | 'triggers' | 'run'
+type Pane = 'inspector' | 'yaml' | 'versions' | 'pipeline' | 'triggers' | 'run'
 
-function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorData) {
+function Editor({ workflow, draft, secrets, environments, refs, runs, versions }: EditorData) {
   const space = useSpace()
-  const [def, setDef] = useState<WorkflowDefinition>(draft)
+  const [def, setDefState] = useState<WorkflowDefinition>(draft)
+  const history = useHistory(draft)
+
+  /* Every change to the document goes through here, so undo, dirtiness and the
+     canvas cannot get out of step with each other. Loading a stored version is
+     `replace`, which starts a fresh history rather than making the version you
+     opened something to undo past. */
+  const setDef = useCallback(
+    (next: WorkflowDefinition | ((prev: WorkflowDefinition) => WorkflowDefinition)) => {
+      setDefState((prev) => {
+        const value = typeof next === 'function' ? next(prev) : next
+        history.push(value)
+        return value
+      })
+      setDirty(true)
+    },
+    [history],
+  )
+
+  const replace = useCallback(
+    (next: WorkflowDefinition) => {
+      setDefState(next)
+      history.reset(next)
+    },
+    [history],
+  )
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [pane, setPane] = useState<Pane>('inspector')
   const [dirty, setDirty] = useState(false)
@@ -120,6 +155,38 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
      handler and only need to trigger the one re-render that hands them back. */
   const measured = useRef(new Map<string, { width: number; height: number }>())
   const [measureTick, setMeasureTick] = useState(0)
+
+  /* Opening a stored version puts it on the canvas and starts a fresh history:
+     the version you opened is where undo stops, not something to undo past. */
+  const openVersion = useCallback(
+    async (versionHash: string) => {
+      const stored = await getDefinition(versionHash)
+      replace(stored)
+      setDirty(false)
+      setSelectedId(null)
+      setNotice(m.editor_opened_version({ hash: versionHash.slice(0, 12) }))
+    },
+    [replace],
+  )
+
+  /* Undo restores a whole document, which is why it does not go through
+     `setDef` — that would push the restored state onto the stack it just came
+     from and make redo point at where you already are. */
+  const undoEdit = useCallback(() => {
+    const previous = history.undo()
+    if (previous) {
+      setDefState(previous)
+      setDirty(true)
+    }
+  }, [history])
+
+  const redoEdit = useCallback(() => {
+    const next = history.redo()
+    if (next) {
+      setDefState(next)
+      setDirty(true)
+    }
+  }, [history])
 
   const sim = useSimulation(def)
   const { card: problemCard, bind: problemHover } = useHoverCard()
@@ -205,19 +272,27 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
       },
       { hotkey: 'Mod+1', callback: () => setPane('inspector') },
       { hotkey: 'Mod+2', callback: () => setPane('yaml') },
-      { hotkey: 'Mod+3', callback: () => setPane('pipeline') },
-      { hotkey: 'Mod+4', callback: () => setPane('triggers') },
-      { hotkey: 'Mod+5', callback: () => setPane('run') },
+      { hotkey: 'Mod+3', callback: () => setPane('versions') },
+      { hotkey: 'Mod+4', callback: () => setPane('pipeline') },
+      { hotkey: 'Mod+5', callback: () => setPane('triggers') },
+      { hotkey: 'Mod+6', callback: () => setPane('run') },
       { hotkey: 'Mod+S', callback: () => void save() },
+      /* The two everybody tries within a minute of arriving. Both restore a
+         whole document, so an undo after a drag puts the node back where it
+         was rather than a pixel of the way. */
+      { hotkey: 'Mod+Z', callback: undoEdit },
+      { hotkey: 'Mod+Shift+Z', callback: redoEdit },
     ],
     { preventDefault: true },
   )
 
-  const edit = useCallback((next: WorkflowDefinition) => {
-    setDef(next)
-    setDirty(true)
-    setSaved(false)
-  }, [])
+  const edit = useCallback(
+    (next: WorkflowDefinition) => {
+      setDef(next)
+      setSaved(false)
+    },
+    [setDef],
+  )
 
   /* Save writes the working copy back and moves nothing else: no hash is
      published, no environment ref changes. Push is the step that does. */
@@ -626,6 +701,29 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
             {m.editor_run()}
           </Btn>
 
+          {/* Before anything destructive on the bar, because that is the
+              order somebody reaches for them: try a thing, take it back. */}
+          <Btn
+            variant="ghost"
+            size="sm"
+            onClick={undoEdit}
+            disabled={!history.canUndo}
+            aria-label={m.editor_undo()}
+            title={`${m.editor_undo()}  ⌘Z`}
+          >
+            <Undo2 className="size-3.5" />
+          </Btn>
+          <Btn
+            variant="ghost"
+            size="sm"
+            onClick={redoEdit}
+            disabled={!history.canRedo}
+            aria-label={m.editor_redo()}
+            title={`${m.editor_redo()}  ⇧⌘Z`}
+          >
+            <Redo2 className="size-3.5" />
+          </Btn>
+
           <Btn variant="ghost" size="sm" onClick={() => setImportOpen(true)}>
             <FileUp className="size-3.5" />
             {m.editor_import()}
@@ -741,7 +839,8 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
             {(
               [
                 ['inspector', m.editor_inspector()],
-                ['yaml', m.editor_yaml()],
+                ['yaml', m.editor_source()],
+                ['versions', m.editor_history()],
                 ['pipeline', m.env_pipeline()],
                 ['triggers', m.editor_triggers()],
                 ['run', m.editor_run()],
@@ -803,12 +902,15 @@ function Editor({ workflow, draft, secrets, environments, refs, runs }: EditorDa
                 />
               </>
             ) : pane === 'yaml' ? (
-              <div>
-                <p className="app-micro text-bone-faint px-4 py-3 border-b border-rule">
-                  {m.editor_hash_live()}
-                </p>
-                <Code code={yaml} lang="yaml" />
-              </div>
+              <SourcePane def={def} onChange={setDef} dirty={dirty} hash={hash} />
+            ) : pane === 'versions' ? (
+              <VersionsPane
+                versions={versions}
+                refs={refs}
+                current={hash}
+                def={def}
+                onOpen={openVersion}
+              />
             ) : pane === 'triggers' ? (
               <TriggersPanel
                 slug={workflow.slug}

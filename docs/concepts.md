@@ -1,6 +1,6 @@
 # Concepts
 
-Eight ideas. Once they are in place the rest of Trazium follows from them, and
+Nine ideas. Once they are in place the rest of Trazium follows from them, and
 the parts that look unusual stop looking unusual.
 
 ---
@@ -161,6 +161,25 @@ that stops work in flight is not a limit, it is an outage with a reason.
 
 Before the refusal there are warnings, at 80% and 95%, in the same chain as
 everything else. Nobody should learn their limit from a refusal.
+
+## The editor is a view, not a second source
+
+A workflow is a YAML file. The canvas draws it, and editing either one edits the
+same document — move a node and the file changes, edit the file and the node
+moves. Neither is a copy of the other, because a copy is a thing that can be
+out of date.
+
+That matters more than it sounds. The version you push is the hash of that
+file, so what you built in the browser and what your pipeline pushes are the
+same artefact, byte for byte. Build a workflow in the editor, download the
+file, commit it, and CI pushes the identical version — the hash does not depend
+on the route it took.
+
+**Version control, without requiring one.** A version is addressed by its own
+content, so nothing here knows what a commit is and any host stores it. There
+is no GitHub integration to set up and none to be locked into: the artefact is
+a file with a hash, which is the thing every version control system was built
+to handle.
 
 ---
 

@@ -41,6 +41,12 @@ pub enum ApiError {
     #[error("only an owner can do this")]
     NotOwner,
 
+    /// The plan's monthly allowance is spent. Distinct from a rate limit: one
+    /// says "not so fast" and clears in a minute, the other says "not this
+    /// month" and needs somebody to decide something.
+    #[error("{0}")]
+    QuotaExceeded(String),
+
     #[error("{0}")]
     BadRequest(String),
 
@@ -74,6 +80,7 @@ impl ApiError {
             Self::KeyPlane => (StatusCode::FORBIDDEN, "wrong_credential", self.to_string()),
             Self::NoOrganisation => (StatusCode::FORBIDDEN, "no_organisation", self.to_string()),
             Self::NotOwner => (StatusCode::FORBIDDEN, "not_owner", self.to_string()),
+            Self::QuotaExceeded(m) => (StatusCode::PAYMENT_REQUIRED, "quota_exceeded", m.clone()),
             Self::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,

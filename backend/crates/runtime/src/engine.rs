@@ -1047,7 +1047,7 @@ async fn set_state(pool: &PgPool, run: &Run, state: State) -> Result<(), EngineE
     Ok(())
 }
 
-async fn tenant_tx(
+pub(crate) async fn tenant_tx(
     pool: &PgPool,
     org_id: Uuid,
 ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, EngineError> {

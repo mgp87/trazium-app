@@ -170,6 +170,26 @@ pub async fn start_run(
         )));
     };
 
+    /* The plan, checked here and nowhere else. A run that has started is never
+    stopped for a quota: being over a limit must not make work in flight
+    disappear halfway through, which is the difference between a limit and an
+    outage. */
+    let standing = trazium_runtime::quota::standing_in(&mut *tx, org_id).await?;
+    if standing.exhausted() {
+        return Err(ApiError::QuotaExceeded(standing.refusal()));
+    }
+
+    /* Nobody should learn their limit from a refusal. The warning is an event
+    in the organisation's chain, written once per threshold per month — so it
+    is evidence rather than a side effect, and two requests crossing 80% at the
+    same moment write one between them.
+
+    Counted **including** this run: the standing above is what was true before
+    it, and warning on that means the run that crosses a threshold is the one
+    run that does not mention it. A customer would hear about 80% one run
+    late, every time. */
+    trazium_runtime::quota::warn_in(&mut *tx, store, org_id, standing.with_this_one()).await?;
+
     // Parsed here so a version that cannot be read is refused at the door
     // rather than by a worker nobody is watching.
     let _: Definition = serde_json::from_value(content)

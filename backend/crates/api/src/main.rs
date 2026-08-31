@@ -78,6 +78,13 @@ async fn main() {
     api::runs::start_scheduler(state.pool.clone(), state.payloads.clone());
     println!("scheduler ticking");
 
+    /* Runs past their organisation's retention window. Whole runs only — a
+    chain with its first fifty events removed is a chain that no longer
+    verifies, and a retention policy that manufactures divergences teaches
+    customers to ignore them. */
+    trazium_runtime::retention::start(state.pool.clone(), (*state.payloads).clone());
+    println!("retention sweeping");
+
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     println!("trazium-api listening on {addr}");
     /* With connect info, so the pre-auth limiter has an address to count

@@ -35,6 +35,7 @@ An API key cannot reach `/v1/tokens` — issuing credentials is a person's act.
 | 403 | `no_organisation` | Signed in, belonging to nothing. |
 | 403 | `wrong_credential` | The other plane's door. |
 | 404 | `not_found` | Absent, or another tenant's — the same answer either way. |
+| 402 | `quota_exceeded` | The plan's monthly allowance is spent. Different from a rate limit: one clears in a minute, the other needs somebody to decide something. |
 | 429 | `rate_limited` | Too many, too fast. |
 
 Errors are `{"code": "...", "message": "..."}`, and the message is written for
@@ -141,11 +142,21 @@ being anybody, so it cannot.
 
 | | | |
 |---|---|---|
-| `GET` | `/v1/usage` | `read` — `?range=24h\|7d\|30d`. Runs, failures, latency, approvals, tokens, models. |
+| `GET` | `/v1/usage` | `read` — `?range=24h\|7d\|30d`. Runs, failures, latency, approvals, tokens, models, and the plan's standing. |
 | `GET` | `/v1/usage/slots` | `read` — how busy this organisation is and how busy it may be. |
 
 No money in it. Nothing here knows what a model costs, and a spend column
 reading `$0.00` for real traffic would be worse than no column.
+
+`plan` carries where this month stands: `runsUsed`, `runsAllowed` (zero means
+unmetered), `resetsAt`, `retentionDays`, `concurrency`, and `oldestRun` — a
+retention promise means little without the history actually held beside it.
+
+**A quota refuses at the door and never mid-run.** Starting a run past the
+month's allowance answers 402 with a sentence saying how far over, out of what,
+and when the count resets. A run already going is never stopped for a quota:
+that would be an outage with a reason rather than a limit. Warnings land in the
+organisation's chain as `quota.warned` at 80% and 95%, once each per month.
 
 ## Health
 

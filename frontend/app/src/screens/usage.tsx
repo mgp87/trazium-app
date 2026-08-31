@@ -4,9 +4,9 @@ import { useState } from 'react'
 import { ChartFrame, Columns, Line, Shares } from '#/components/chart'
 import { Btn, Metric, PageHeader, Panel, Table, Td, Th } from '#/components/ui'
 import { getUsage, type Scope } from '#/lib/api/client'
-import type { UsageRange, UsageReport, UsageSlice } from '#/lib/api/types'
+import type { PlanStanding, UsageRange, UsageReport, UsageSlice } from '#/lib/api/types'
 import { downloadCsv, downloadJson, exportName } from '#/lib/export'
-import { count, duration } from '#/lib/format'
+import { absolute, count, duration } from '#/lib/format'
 import { type Space, useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -114,6 +114,9 @@ export function UsageScreen({
           tone={report.totals.divergences > 0 ? 'bad' : 'default'}
         />
       </div>
+
+      {/* ------------------------------------------------------ the plan */}
+      <PlanBars plan={report.plan} />
 
       <div className="flex border-b border-rule mb-8 overflow-x-auto" role="tablist">
         {(
@@ -239,6 +242,73 @@ function SliceTable({ slices }: { slices: UsageSlice[] }) {
         note: `${count(s.failed, locale)} ${m.usage_failed().toLowerCase()} · p95 ${duration(s.p95Ms, locale)}`,
       }))}
     />
+  )
+}
+
+/* ------------------------------------------------------------------- plan */
+
+/* Where this month stands, before anything else on the page.
+
+   A bar rather than a number because the question is "how much is left", and
+   a person reads that from a length faster than from arithmetic. It turns
+   copper past 80% and vermillion past 95% — the same two thresholds that put
+   an event in the organisation's chain, so the screen and the record agree
+   about when somebody should have been told. */
+
+function PlanBars({ plan }: { plan: PlanStanding }) {
+  const locale = getLocale()
+  const metered = plan.runsAllowed > 0
+  const fraction = metered ? Math.min(1, plan.runsUsed / plan.runsAllowed) : 0
+  const tone = fraction >= 0.95 ? 'bg-vermillion' : fraction >= 0.8 ? 'bg-copper' : 'bg-verdigris'
+
+  return (
+    <section className="border border-rule bg-ink-deep p-4 mb-8">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <p className="app-label text-bone-faint">{m.usage_plan()}</p>
+        <p className="app-data text-bone">
+          {metered
+            ? m.usage_plan_runs({
+                used: count(plan.runsUsed, locale),
+                allowed: count(plan.runsAllowed, locale),
+              })
+            : m.usage_plan_unmetered()}
+        </p>
+        <p className="app-micro text-bone-faint ml-auto">
+          {m.usage_plan_resets({ when: absolute(plan.resetsAt, locale) })}
+        </p>
+      </div>
+
+      {metered && (
+        <div
+          className="h-1.5 bg-rule mt-3"
+          role="meter"
+          aria-valuenow={plan.runsUsed}
+          aria-valuemin={0}
+          aria-valuemax={plan.runsAllowed}
+          aria-label={m.usage_plan()}
+        >
+          <div
+            className={cn('h-full transition-[width]', tone)}
+            style={{ width: `${fraction * 100}%` }}
+          />
+        </div>
+      )}
+
+      <dl className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-4 mt-4">
+        <Metric label={m.usage_concurrency()} value={count(plan.concurrency, locale)} />
+        <Metric
+          label={m.usage_retention()}
+          value={m.usage_retention_days({ days: String(plan.retentionDays) })}
+        />
+        {/* What is actually held, beside what is promised: a ninety-day
+            window over three days of history is a number that needs the
+            other number next to it. */}
+        <Metric
+          label={m.usage_history_from()}
+          value={plan.oldestRun ? absolute(plan.oldestRun, locale) : '—'}
+        />
+      </dl>
+    </section>
   )
 }
 

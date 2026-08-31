@@ -1,6 +1,6 @@
 # Concepts
 
-Six ideas. Once they are in place the rest of Trazium follows from them, and
+Eight ideas. Once they are in place the rest of Trazium follows from them, and
 the parts that look unusual stop looking unusual.
 
 ---
@@ -134,6 +134,33 @@ in a record afterwards is the shape without the value:
 Promoting a definition that names a secret the target environment does not
 have is refused, naming the secret — a failure at the moment somebody is
 looking at the screen, rather than three hours into a run.
+
+## Retention lets go of whole runs
+
+A plan keeps history for a number of days, and past that a run is expired —
+**entirely, or not at all.**
+
+That is not tidiness. Every event carries the hash of the one before it, so
+removing the first fifty events of a chain leaves the rest present, hashed, and
+no longer verifiable: `verify` would report a divergence at the first surviving
+event, and it would be *right*. A retention policy that manufactures
+divergences teaches people to ignore them, which costs more than any disk it
+saves. So a run goes whole, and only once it has finished — a three-day
+approval waiting in somebody's inbox is work, not expired evidence.
+
+The deletion is itself recorded. `retention.applied` lands in the
+organisation's chain saying how many runs went and under which window, so a
+history that stops in March explains itself rather than being a gap somebody
+finds and has to ask about.
+
+## A plan stops new work, never work in flight
+
+The monthly allowance is checked when a run is *created*. A run that has
+started always finishes, whatever the plan says while it is going — a limit
+that stops work in flight is not a limit, it is an outage with a reason.
+
+Before the refusal there are warnings, at 80% and 95%, in the same chain as
+everything else. Nobody should learn their limit from a refusal.
 
 ---
 

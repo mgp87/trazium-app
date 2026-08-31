@@ -483,6 +483,19 @@ export interface UsageReport {
   byEnvironment: UsageSlice[]
   byTrigger: UsageSlice[]
   models: ModelUsage[]
+  plan: PlanStanding
+}
+
+/** Where this month stands against what the plan allows. */
+export interface PlanStanding {
+  runsUsed: number
+  /** Zero means unmetered — a plan somebody negotiated, not a plan of none. */
+  runsAllowed: number
+  resetsAt: Iso
+  retentionDays: number
+  concurrency: number
+  /** The oldest run still held. A retention promise means little without it. */
+  oldestRun: Iso | null
 }
 
 /* ----------------------------------------------------------- execution path

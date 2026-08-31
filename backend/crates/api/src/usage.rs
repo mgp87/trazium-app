@@ -119,6 +119,24 @@ pub struct Totals {
     pub divergences: i64,
 }
 
+/// What the plan allows, and where this month stands against it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    /// Runs started this calendar month.
+    pub runs_used: i64,
+    /// Zero means unmetered — a plan somebody negotiated, not a plan of none.
+    pub runs_allowed: i64,
+    pub resets_at: DateTime<Utc>,
+    /// How far back the record goes. Runs older than this are expired whole.
+    pub retention_days: i32,
+    pub concurrency: i32,
+    /// The oldest run still held, which is what a retention figure means in
+    /// practice — a promise of ninety days with three days of history is a
+    /// number that needs the other number beside it.
+    pub oldest_run: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageReport {
@@ -132,6 +150,7 @@ pub struct UsageReport {
     pub by_environment: Vec<Slice>,
     pub by_trigger: Vec<Slice>,
     pub models: Vec<ModelUsage>,
+    pub plan: Plan,
 }
 
 /// `GET /v1/usage?range=24h|7d|30d`
@@ -279,7 +298,30 @@ pub async fn report(
     .bind(from)
     .fetch_all(&mut *tx)
     .await?;
+
+    let limits =
+        sqlx::query("SELECT retention_days, concurrency FROM tenant_limits WHERE org_id = $1")
+            .bind(auth.org_id())
+            .fetch_optional(&mut *tx)
+            .await?;
+
+    let oldest_run: Option<DateTime<Utc>> = sqlx::query_scalar("SELECT min(started_at) FROM runs")
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
+
+    let standing = trazium_runtime::quota::standing(&pool, auth.org_id()).await?;
+    let plan = Plan {
+        runs_used: standing.used,
+        runs_allowed: standing.allowed,
+        resets_at: standing.resets,
+        retention_days: limits
+            .as_ref()
+            .map(|r| r.get("retention_days"))
+            .unwrap_or(90),
+        concurrency: limits.as_ref().map(|r| r.get("concurrency")).unwrap_or(5),
+        oldest_run,
+    };
 
     let models = model_rows
         .iter()
@@ -310,6 +352,7 @@ pub async fn report(
         by_environment,
         by_trigger,
         models,
+        plan,
     }))
 }
 

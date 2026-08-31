@@ -21,6 +21,7 @@ import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as SchedulesRouteImport } from './routes/schedules'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as StartRouteImport } from './routes/start'
 import { Route as TokensRouteImport } from './routes/tokens'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as WelcomeRouteImport } from './routes/welcome'
@@ -105,6 +106,11 @@ const SecretsRoute = SecretsRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StartRoute = StartRouteImport.update({
+  id: '/start',
+  path: '/start',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TokensRoute = TokensRouteImport.update({
@@ -256,6 +262,7 @@ export interface FileRoutesByFullPath {
   '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
+  '/start': typeof StartRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
@@ -295,6 +302,7 @@ export interface FileRoutesByTo {
   '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
+  '/start': typeof StartRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
@@ -334,6 +342,7 @@ export interface FileRoutesById {
   '/schedules': typeof SchedulesRoute
   '/secrets': typeof SecretsRoute
   '/signup': typeof SignupRoute
+  '/start': typeof StartRoute
   '/tokens': typeof TokensRoute
   '/usage': typeof UsageRoute
   '/welcome': typeof WelcomeRoute
@@ -375,6 +384,7 @@ export interface FileRouteTypes {
     | '/schedules'
     | '/secrets'
     | '/signup'
+    | '/start'
     | '/tokens'
     | '/usage'
     | '/welcome'
@@ -414,6 +424,7 @@ export interface FileRouteTypes {
     | '/schedules'
     | '/secrets'
     | '/signup'
+    | '/start'
     | '/tokens'
     | '/usage'
     | '/welcome'
@@ -452,6 +463,7 @@ export interface FileRouteTypes {
     | '/schedules'
     | '/secrets'
     | '/signup'
+    | '/start'
     | '/tokens'
     | '/usage'
     | '/welcome'
@@ -492,6 +504,7 @@ export interface RootRouteChildren {
   SchedulesRoute: typeof SchedulesRoute
   SecretsRoute: typeof SecretsRoute
   SignupRoute: typeof SignupRoute
+  StartRoute: typeof StartRoute
   TokensRoute: typeof TokensRoute
   UsageRoute: typeof UsageRoute
   WelcomeRoute: typeof WelcomeRoute
@@ -592,6 +605,13 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/start': {
+      id: '/start'
+      path: '/start'
+      fullPath: '/start'
+      preLoaderRoute: typeof StartRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tokens': {
@@ -817,6 +837,7 @@ const rootRouteChildren: RootRouteChildren = {
   SchedulesRoute: SchedulesRoute,
   SecretsRoute: SecretsRoute,
   SignupRoute: SignupRoute,
+  StartRoute: StartRoute,
   TokensRoute: TokensRoute,
   UsageRoute: UsageRoute,
   WelcomeRoute: WelcomeRoute,

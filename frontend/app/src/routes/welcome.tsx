@@ -40,8 +40,12 @@ function Welcome() {
     try {
       await createOrganization({ data: { name: trimmed } })
       /* A full load rather than a client navigation: the session cookie
-         changed, and the guard above has to read the new one. */
-      window.location.href = '/'
+         changed, and the guard above has to read the new one.
+
+         Into `/start` rather than the overview, because an overview of an
+         organisation with nothing in it is a page of empty panels. The wizard
+         sends itself away once there is a workflow. */
+      window.location.href = '/start'
     } catch (e) {
       setBusy(false)
       setError(e instanceof Error ? e.message : String(e))

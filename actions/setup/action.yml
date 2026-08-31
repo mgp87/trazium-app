@@ -1,0 +1,114 @@
+name: Set up Trazium
+description: Install the Trazium CLI, verified against its published checksum.
+
+# Referenced as:
+#
+#   - uses: Trazium/trazium-app/actions/setup@v1
+#     with:
+#       version: v0.1.0
+#
+# A composite action rather than a JavaScript one: this downloads a file,
+# checks its hash and puts it on PATH. Every one of those is a line of shell,
+# and a node_modules tree to run three lines of shell is a supply chain
+# somebody has to trust for no reason.
+
+branding:
+  icon: git-branch
+  color: orange
+
+inputs:
+  version:
+    description: >-
+      Release tag to install, e.g. v0.1.0. Defaults to the newest release.
+      Pin it if you want the pipeline to behave the same next month.
+    required: false
+    default: latest
+  api:
+    description: >-
+      API base URL. Only set this if you are not on api.trazium.com.
+    required: false
+    default: https://api.trazium.com
+  token:
+    description: >-
+      A token with the write, deploy and read scopes. Optional: validate
+      needs no token at all, so a pull-request job should leave this unset.
+      Never an admin token — that one can mint other tokens.
+    required: false
+
+outputs:
+  version:
+    description: The release tag actually installed, once `latest` is resolved.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        # The tag is interpolated into a URL below, so it arrives as an
+        # environment variable rather than being pasted into the script.
+        # A `with:` value is attacker-controlled in any repository that takes
+        # pull requests.
+        VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64)  target=x86_64-unknown-linux-gnu ;;
+          macOS-ARM64) target=aarch64-apple-darwin ;;
+          macOS-X64)  target=x86_64-apple-darwin ;;
+          *)
+            # Naming what is missing, rather than failing on a 404 later.
+            echo "::error::Trazium publishes Linux x86_64 and macOS (arm64, x86_64). This runner is $RUNNER_OS-$RUNNER_ARCH." >&2
+            exit 1 ;;
+        esac
+
+        repo=Trazium/trazium-app
+        if [ "$VERSION" = latest ]; then
+          VERSION=$(gh release list --repo "$repo" --limit 1 \
+            --json tagName --jq '.[0].tagName')
+          echo "resolved latest to $VERSION"
+        fi
+
+        base="https://github.com/$repo/releases/download/$VERSION"
+        archive="trazium-$target.tar.gz"
+
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 -O "$base/$archive"
+        curl -fsSL --retry 3 -O "$base/$archive.sha256"
+
+        # The reason this action exists rather than a one-line curl. The
+        # release publishes a checksum beside every archive; a download nobody
+        # checks is a binary anyone who can reach the network can replace.
+        # `shasum -c` fails loudly, and `set -e` makes that the end of the job.
+        shasum -a 256 -c "$archive.sha256"
+
+        tar xzf "$archive"
+        mkdir -p "$HOME/.trazium/bin"
+        install -m 0755 trazium "$HOME/.trazium/bin/trazium"
+        echo "$HOME/.trazium/bin" >> "$GITHUB_PATH"
+
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+    - shell: bash
+      env:
+        TRAZIUM_API: ${{ inputs.api }}
+        TRAZIUM_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+
+        # The CLI reads both of these from the environment, and the
+        # environment outranks the config file — so there is no login step and
+        # no token written to the runner's disk for a later step to find.
+        echo "TRAZIUM_API=$TRAZIUM_API" >> "$GITHUB_ENV"
+        if [ -n "${TRAZIUM_TOKEN:-}" ]; then
+          # Masked before it is exported: a token that reaches the log has to
+          # be rotated, and it reaches the log the first time any command
+          # echoes its environment.
+          echo "::add-mask::$TRAZIUM_TOKEN"
+          echo "TRAZIUM_TOKEN=$TRAZIUM_TOKEN" >> "$GITHUB_ENV"
+        fi
+
+        trazium --version

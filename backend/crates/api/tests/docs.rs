@@ -318,3 +318,49 @@ fn the_documentation_links_resolve() {
         }
     }
 }
+
+#[test]
+fn the_action_installs_every_target_the_release_publishes() {
+    /* The official GitHub Action maps a runner to a release archive. Add a
+    target to the release workflow and forget the action, and that runner
+    fails on a 404 at somebody else's merge; drop a target from the release
+    and forget the action, and it fails on a 404 the same way. Neither is
+    visible from either file alone, so the two lists are compared. */
+
+    let release = repo(".github/workflows/release.yml");
+    let action = repo("actions/setup/action.yml");
+
+    let published: Vec<&str> = release
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- target: "))
+        .map(str::trim)
+        .collect();
+
+    assert!(
+        published.len() >= 3,
+        "the release workflow should publish at least the three launch targets, \
+         found {published:?} — if this parser stopped matching, fix the parser"
+    );
+
+    for target in &published {
+        assert!(
+            action.contains(target),
+            "the release publishes {target} but actions/setup/action.yml never \
+             names it, so a runner of that shape has no archive to download"
+        );
+    }
+
+    /* And the other way: a target the action offers but nothing publishes is
+    a promise that 404s. Read the targets out of the runner `case` arms. */
+    for line in action.lines() {
+        let Some((_, arm)) = line.trim().split_once(") target=") else {
+            continue;
+        };
+        let target = arm.split_whitespace().next().unwrap_or_default();
+        assert!(
+            published.contains(&target),
+            "actions/setup/action.yml installs {target} but the release \
+             workflow never builds it — that download is a 404"
+        );
+    }
+}

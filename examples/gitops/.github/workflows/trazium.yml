@@ -4,6 +4,11 @@
 # Copy this file and workflows/ into your own repository, add a TRAZIUM_TOKEN
 # secret with the `write`, `deploy` and `read` scopes, and change the workflow
 # name in the promote step. That is the whole setup.
+#
+# `Trazium/trazium-app/actions/setup` downloads the CLI and checks it against
+# the checksum published beside it. Pin `version:` to a tag once you have one
+# you like — `latest` is convenient and means a release can change what your
+# pipeline runs.
 
 name: Trazium
 
@@ -11,9 +16,6 @@ on:
   pull_request:
   push:
     branches: [main]
-
-env:
-  TRAZIUM_API: https://api.trazium.com
 
 jobs:
   # No token, no network: the same parser and rules the server applies, run
@@ -23,20 +25,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/install-trazium
+      # No token here on purpose: `validate` needs no account, and a job that
+      # runs on pull requests is a job that runs code from forks.
+      - uses: Trazium/trazium-app/actions/setup@v1
       - run: trazium validate workflows/*.yaml
 
   deploy:
     needs: validate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      # write + deploy + read. Never an admin token: that one can mint other
-      # tokens, and a pipeline has no reason to.
-      TRAZIUM_TOKEN: ${{ secrets.TRAZIUM_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/install-trazium
+      - uses: Trazium/trazium-app/actions/setup@v1
+        with:
+          # write + deploy + read. Never an admin token: that one can mint
+          # other tokens, and a pipeline has no reason to.
+          token: ${{ secrets.TRAZIUM_TOKEN }}
 
       # Idempotent by hash: an unchanged file is not a new version.
       - name: Push definitions

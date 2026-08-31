@@ -5,10 +5,14 @@ Your workflows are files in your repository; this turns that into a deployment
 you can hand to an auditor.
 
 ```
-workflows/screening.yaml                        the definition
-.github/workflows/trazium.yml                   validate on PR, deploy on merge
-.github/actions/install-trazium/action.yml      the download, with its checksum
+workflows/screening.yaml            the definition
+.github/workflows/trazium.yml       validate on PR, deploy on merge
 ```
+
+Two files. The CLI arrives via `Trazium/trazium-app/actions/setup@v1`, which
+downloads the release for the runner it is on and checks it against the
+checksum published beside it — so there is no vendored installer in your
+repository to go stale.
 
 ## Set it up
 
@@ -70,3 +74,26 @@ name: screening
 
 The schema is generated from the same Rust types the server validates with, so
 it cannot drift from what a push will accept.
+
+## The action
+
+`Trazium/trazium-app/actions/setup@v1` is a composite action — it downloads a
+file, checks its hash, and puts it on `PATH`. There is no `node_modules` behind
+it, because three lines of shell do not need a supply chain.
+
+| Input | |
+|---|---|
+| `version` | Release tag, e.g. `v0.1.0`. Defaults to `latest`. Pin it if you want next month's run to behave like this month's. |
+| `api` | API base URL. Only set it if you are not on `api.trazium.com`. |
+| `token` | A `write` + `deploy` + `read` token. Leave it unset on pull-request jobs — `validate` needs no account. |
+
+It outputs `version`, the tag it actually installed, which is worth recording
+when you run `latest`.
+
+The token is masked before it is exported and never written to disk: the CLI
+reads `TRAZIUM_TOKEN` from the environment and the environment outranks the
+config file, so there is no login step and nothing for a later step in the same
+job to pick up.
+
+Linux x86_64 and macOS on both architectures. A runner outside that list is
+told so by name rather than failing on a 404 three steps later.

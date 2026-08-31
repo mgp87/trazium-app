@@ -285,9 +285,26 @@ exit 1
 
 The environment outranks the file, so a pipeline does not need a login step.
 
+## In GitHub Actions
+
+```yaml
+- uses: Trazium/trazium-app/actions/setup@v1
+  with:
+    token: ${{ secrets.TRAZIUM_TOKEN }}
+- run: trazium validate workflows/*.yaml
+```
+
+That is the whole install: the release for this runner, checked against the
+checksum published beside it, on `PATH`. Give it a `version:` to pin a tag, and
+leave `token:` off any job that runs on pull requests — `validate` needs no
+account, and a pull-request job runs code from forks.
+
+The full recipe, with push and promote on merge, is the
+[GitOps example](../examples/gitops/README.md).
+
 ## See also
 
 - **[Quickstart](quickstart.md)** — first run in ten minutes.
 - **[GitOps recipe](../examples/gitops/README.md)** — push, promote and verify
-  from a pipeline, with a checksum-verifying install.
+  from a pipeline, using the official `actions/setup` action.
 - **[API](api.md)** — the same surface over HTTP.

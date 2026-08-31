@@ -190,6 +190,16 @@ impl Client {
             .unwrap_or_default())
     }
 
+    /// One stored version, by hash.
+    pub async fn definition(&self, hash: &str) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::GET,
+            &format!("/v1/definitions/{hash}"),
+            None,
+        )
+        .await
+    }
+
     pub async fn definitions(&self) -> Result<Vec<serde_json::Value>> {
         Ok(self
             .send(reqwest::Method::GET, "/v1/definitions", None)
@@ -482,6 +492,191 @@ pub async fn runs(
         .collect())
 }
 
+/// `trazium runs --watch` — the same list, kept current.
+///
+/// The command a person leaves open on a second monitor while a deploy goes
+/// out. Three decisions make it usable rather than merely alive:
+///
+/// **It only draws when something changed.** A screen that repaints every two
+/// seconds is a screen whose motion means nothing, and the eye stops reading
+/// it. Redrawing on change means motion *is* the signal.
+///
+/// **It clears and reprints rather than appending.** A watch that scrolls is a
+/// log; this is a view of what is true now, and the terminal's own scrollback
+/// keeps the history if somebody wants it.
+///
+/// **It stops on its own** when nothing is running or queued and something was
+/// — the deploy finished, and a command that has answered the question should
+/// give the prompt back rather than wait to be killed.
+pub async fn watch(
+    client: &Client,
+    workflow: Option<&str>,
+    state: Option<&str>,
+) -> Result<Vec<String>> {
+    let mut previous: Vec<String> = Vec::new();
+    let mut saw_activity = false;
+
+    loop {
+        let lines = runs(client, workflow, state).await?;
+
+        if lines != previous {
+            /* Clear and home, which every terminal since the seventies
+            understands and which needs no dependency to say. */
+            print!("\x1b[2J\x1b[H");
+            println!("{}", header());
+            for line in &lines {
+                println!("{line}");
+            }
+            println!("\n  watching — ctrl-c to stop");
+            use std::io::Write;
+            std::io::stdout().flush().ok();
+            previous = lines.clone();
+        }
+
+        let busy = lines
+            .iter()
+            .any(|l| l.contains("running") || l.contains("pending"));
+        if busy {
+            saw_activity = true;
+        } else if saw_activity {
+            // Everything that was going has stopped. That is the answer.
+            return Ok(lines);
+        }
+
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+}
+
+fn header() -> String {
+    format!(
+        "  {:<36}  {:<10} {:<18} {:<8} {:>7}  {}",
+        "RUN", "STATE", "WORKFLOW", "ENV", "TOOK", "VERSION"
+    )
+}
+
+/// `trazium diff` — what changed between two versions.
+///
+/// Between two definitions, not two files: the arguments are hashes or paths,
+/// and either way what is compared is the canonical form. Two files that
+/// differ only in whitespace or key order are the same version, and a diff
+/// that showed them as different would be a diff about typing rather than
+/// about meaning.
+pub async fn diff(from: &str, to: &str) -> Result<Vec<String>> {
+    /* Two files need no account, exactly like `validate` — the canonical form
+    is computed here and comparing two things on disk is nobody else's
+    business. A stored version is the only reason to reach for a token, so it
+    is the only case that asks for one. */
+    let client = (is_hash(from) || is_hash(to))
+        .then(Config::load)
+        .transpose()?
+        .map(Client::new);
+
+    let left = resolve(client.as_ref(), from).await?;
+    let right = resolve(client.as_ref(), to).await?;
+
+    if left.hash().map_err(|e| anyhow!("{e}"))? == right.hash().map_err(|e| anyhow!("{e}"))? {
+        return Ok(vec!["identical — same canonical form, same version".into()]);
+    }
+
+    let mut lines = Vec::new();
+    let by_id = |d: &Definition| -> std::collections::BTreeMap<String, trazium_core::def::Node> {
+        d.nodes.iter().map(|n| (n.id.clone(), n.clone())).collect()
+    };
+    let (before, after) = (by_id(&left), by_id(&right));
+
+    for (id, node) in &after {
+        match before.get(id) {
+            None => lines.push(format!("+ node  {id}  ({})", node.kind)),
+            Some(was) if was.kind != node.kind => {
+                lines.push(format!("~ node  {id}  {} -> {}", was.kind, node.kind));
+            }
+            Some(was) if was.config != node.config => {
+                /* Which settings moved, rather than the whole config twice. A
+                diff that reprints an unchanged prompt is a diff nobody reads
+                to the end. */
+                for key in was
+                    .config
+                    .keys()
+                    .chain(node.config.keys())
+                    .collect::<std::collections::BTreeSet<_>>()
+                {
+                    let (old, new) = (was.config.get(key), node.config.get(key));
+                    if old != new {
+                        lines.push(format!(
+                            "~ {id}.{key}  {} -> {}",
+                            summarise(old),
+                            summarise(new)
+                        ));
+                    }
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    for id in before.keys() {
+        if !after.contains_key(id) {
+            lines.push(format!("- node  {id}"));
+        }
+    }
+
+    let edges = |d: &Definition| -> std::collections::BTreeSet<String> {
+        d.edges
+            .iter()
+            .map(|e| match &e.when {
+                Some(when) => format!("{} -> {} [{when}]", e.from, e.to),
+                None => format!("{} -> {}", e.from, e.to),
+            })
+            .collect()
+    };
+    let (was, now) = (edges(&left), edges(&right));
+    for edge in now.difference(&was) {
+        lines.push(format!("+ edge  {edge}"));
+    }
+    for edge in was.difference(&now) {
+        lines.push(format!("- edge  {edge}"));
+    }
+
+    if lines.is_empty() {
+        /* Different hashes with nothing above means something changed that
+        this does not know how to describe — a version field, a name. Saying
+        so is better than printing nothing and implying equality. */
+        lines.push("the versions differ in something this diff does not name yet".into());
+    }
+    Ok(lines)
+}
+
+/// A hash or a path, as a definition.
+async fn resolve(client: Option<&Client>, what: &str) -> Result<Definition> {
+    if is_hash(what) {
+        let client = client.ok_or_else(|| anyhow!("a stored version needs an account"))?;
+        let stored = client.definition(what).await?;
+        let content = stored
+            .get("content")
+            .ok_or_else(|| anyhow!("{what} has no content"))?;
+        return serde_json::from_value(content.clone())
+            .map_err(|e| anyhow!("{what} is not a definition this build understands: {e}"));
+    }
+    read_definition(Path::new(what))
+}
+
+/// A value, short enough for one line of a diff.
+fn summarise(value: Option<&serde_json::Value>) -> String {
+    match value {
+        None => "—".into(),
+        Some(serde_json::Value::String(s)) if s.chars().count() > 40 => {
+            format!("\"{}…\"", s.chars().take(40).collect::<String>())
+        }
+        Some(v) => {
+            let text = v.to_string();
+            if text.chars().count() > 40 {
+                format!("{}…", text.chars().take(40).collect::<String>())
+            } else {
+                text
+            }
+        }
+    }
+}
+
 /// `trazium logs` — a run as steps, in the order the chain records them.
 ///
 /// The same fold the timeline screen does, printed. Events are grouped into
@@ -693,6 +888,110 @@ mod tests {
             "time so far changes meaning the moment it finishes: {}",
             lines[0]
         );
+    }
+
+    /// Written as raw strings with real line breaks: YAML squeezed through
+    /// Rust's escapes is YAML nobody can read and a test that fails for the
+    /// wrong reason, which it did.
+    const PLAIN: &str = r#"
+version: 1
+name: w
+nodes:
+  - id: t
+    type: trigger.manual
+  - id: n
+    type: logic.merge
+edges:
+  - { from: t, to: n }
+"#;
+
+    /// The same definition, typed differently: keys reordered, a type quoted,
+    /// the edge written long-hand.
+    const TYPED_DIFFERENTLY: &str = r#"
+name: w
+version: 1
+
+nodes:
+  - id: t
+    type: "trigger.manual"
+
+  - id: n
+    type: logic.merge
+
+edges:
+  - from: t
+    to: n
+"#;
+
+    const GROWN: &str = r#"
+version: 1
+name: w
+nodes:
+  - id: t
+    type: trigger.manual
+  - id: n
+    type: logic.merge
+  - id: extra
+    type: logic.merge
+edges:
+  - { from: t, to: n }
+  - { from: n, to: extra }
+"#;
+
+    #[tokio::test]
+    async fn a_diff_is_about_meaning_and_not_about_typing() {
+        let dir = std::env::temp_dir().join(format!("trazium-diff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("workdir");
+        let write = |name: &str, body: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, body).expect("write");
+            path.to_str().expect("path").to_string()
+        };
+
+        let a = write("a.yaml", PLAIN);
+        let b = write("b.yaml", TYPED_DIFFERENTLY);
+        let c = write("c.yaml", GROWN);
+
+        /* A version is the hash of the canonical form, so two files that
+        differ only in typing are one version — and a diff that showed them as
+        different would be a diff about whitespace. */
+        let same = diff(&a, &b).await.expect("diffed");
+        assert_eq!(same.len(), 1, "{same:?}");
+        assert!(same[0].contains("identical"), "{same:?}");
+
+        let grown = diff(&a, &c).await.expect("diffed");
+        assert!(
+            grown.iter().any(|l| l == "+ node  extra  (logic.merge)"),
+            "{grown:?}"
+        );
+        assert!(
+            grown.iter().any(|l| l.contains("+ edge  n -> extra")),
+            "{grown:?}"
+        );
+
+        // The same pair the other way round is the same change, inverted.
+        let shrunk = diff(&c, &a).await.expect("diffed");
+        assert!(shrunk.iter().any(|l| l == "- node  extra"), "{shrunk:?}");
+        assert!(
+            shrunk.iter().any(|l| l.contains("- edge  n -> extra")),
+            "{shrunk:?}"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_long_value_is_summarised_rather_than_printed() {
+        let long = serde_json::json!("x".repeat(200));
+        let said = summarise(Some(&long));
+        assert!(
+            said.chars().count() < 50,
+            "a diff line stays a line: {said}"
+        );
+        assert!(said.contains('…'), "and says it was cut: {said}");
+
+        assert_eq!(summarise(None), "—", "a setting that was not there");
+        assert_eq!(summarise(Some(&serde_json::json!(512))), "512");
     }
 
     #[test]

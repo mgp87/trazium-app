@@ -71,7 +71,12 @@ enum Command {
         /// Only runs in this state.
         #[arg(long)]
         state: Option<String>,
+        /// Keep the list current, and stop when nothing is running.
+        #[arg(long)]
+        watch: bool,
     },
+    /// What changed between two versions. Each is a hash or a path.
+    Diff { from: String, to: String },
     /// One run, step by step: what ran, how long it took, and what it said.
     Logs {
         /// The run id.
@@ -85,6 +90,15 @@ enum Command {
         /// over; that step, and everything after, runs again.
         #[arg(long, value_name = "SEQ")]
         from: i64,
+    },
+    /// Print a completion script for your shell.
+    ///
+    /// Generated from the same command tree this binary parses, so a
+    /// subcommand added tomorrow completes tomorrow and there is nothing to
+    /// keep in step by hand.
+    Completions {
+        /// bash, zsh, fish, elvish or powershell.
+        shell: clap_complete::Shell,
     },
     /// What is live, who moved it, and whether the record still adds up.
     Dash,
@@ -176,9 +190,25 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
                 println!("{}", set_secret(&client, &name, &env).await?);
             }
         },
-        Command::Runs { workflow, state } => {
+        Command::Runs {
+            workflow,
+            state,
+            watch,
+        } => {
             let client = Client::new(Config::load()?);
-            for line in runs(&client, workflow.as_deref(), state.as_deref()).await? {
+            let lines = if watch {
+                trazium_cli::watch(&client, workflow.as_deref(), state.as_deref()).await?
+            } else {
+                runs(&client, workflow.as_deref(), state.as_deref()).await?
+            };
+            if !watch {
+                for line in lines {
+                    println!("{line}");
+                }
+            }
+        }
+        Command::Diff { from, to } => {
+            for line in trazium_cli::diff(&from, &to).await? {
                 println!("{line}");
             }
         }
@@ -191,6 +221,15 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         Command::Replay { run, from } => {
             let client = Client::new(Config::load()?);
             println!("{}", replay(&client, &run, from).await?);
+        }
+        Command::Completions { shell } => {
+            use clap::CommandFactory;
+            clap_complete::generate(
+                shell,
+                &mut Cli::command(),
+                "trazium",
+                &mut std::io::stdout(),
+            );
         }
         Command::Dash => {
             tui::dashboard(&Client::new(Config::load()?)).await?;

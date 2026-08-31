@@ -18,8 +18,10 @@ here can be done from a pipeline with `curl` and anything in the
 | `push` | Upload definitions. Every file, or none of them. |
 | `promote` | Point an environment at a version. |
 | `secrets` | Store a secret, read from stdin. |
-| `runs` | What has executed, newest first. |
+| `runs` | What has executed, newest first. `--watch` keeps it current. |
 | `logs` | One run, step by step. |
+| `diff` | What changed between two versions. |
+| `completions` | A completion script for your shell. |
 | `replay` | Run it again from the step that broke. |
 | `dash` | What is live, who moved it, and whether the record still adds up. |
 | `verify` | Recompute a run's chain. Exits 1 if it diverges. |
@@ -124,12 +126,57 @@ listing. Setting an existing name rotates it.
 ```bash
 trazium runs
 trazium runs --workflow screening --state failed
+trazium runs --watch                              # and keep it current
 ```
 
 ```
 019402f1-…  completed   screening          prod       412ms  6d269374b8e8
 019402f0-…  failed      screening          prod      1200ms  6d269374b8e8
 ```
+
+`--watch` is the one you leave open on a second monitor while a deploy goes
+out. It redraws only when something changed — a screen that repaints every two
+seconds is one whose motion means nothing — and it **stops on its own** when
+everything that was running has finished, because a command that has answered
+the question should give the prompt back.
+
+## diff
+
+```bash
+trazium diff screening.yaml screening-new.yaml     # two files
+trazium diff 6d269374b8e8… 9f3ac21b77de…           # two stored versions
+trazium diff 6d269374b8e8… screening.yaml          # one of each
+```
+
+```
++ node  approve  (approval)
+~ node  score  model.llm -> model.agent
++ edge  score -> approve
+- edge  score -> done
+```
+
+**About meaning, not about typing.** What is compared is the canonical form, so
+two files that differ only in whitespace, key order or quoting are the same
+version and say so:
+
+```bash
+trazium diff a.yaml b.yaml
+# identical — same canonical form, same version
+```
+
+Two files need no account, exactly like `validate`. A stored version is the
+only reason this reaches for a token.
+
+## completions
+
+```bash
+trazium completions zsh  > ~/.zfunc/_trazium
+trazium completions bash > /etc/bash_completion.d/trazium
+trazium completions fish > ~/.config/fish/completions/trazium.fish
+```
+
+Generated from the same command tree the binary parses, so a subcommand added
+tomorrow completes tomorrow.
 
 ## logs
 

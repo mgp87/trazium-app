@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 trazium-core = { path = "../core" }
 clap.workspace = true
+clap_complete.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
 anyhow.workspace = true

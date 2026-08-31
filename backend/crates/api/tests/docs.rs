@@ -100,12 +100,18 @@ fn every_command_is_in_the_cli_reference() {
         .map(str::trim)
         .filter(|l| {
             l.chars().next().is_some_and(char::is_uppercase)
-                && (l.ends_with(" {") || l.ends_with(','))
+                && (l.ends_with(" {") || l.ends_with(',') || l.ends_with('}'))
         })
-        .map(|l| {
-            l.trim_end_matches(" {")
-                .trim_end_matches(',')
-                .to_ascii_lowercase()
+        /* The identifier only. A variant with fields fits on one line once
+        `cargo fmt` has been at it — `Diff { from: String, to: String },` —
+        and taking the whole line as a name is how this test failed for a
+        command that was in fact documented. */
+        .filter_map(|l| {
+            let name: String = l
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            (!name.is_empty()).then(|| name.to_ascii_lowercase())
         })
         .collect();
 

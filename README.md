@@ -27,8 +27,9 @@ Technical agencies and platform teams in regulated sectors: people already runni
 trazium login
 trazium push                      # glob of YAMLs -> definitions (immutable hash)
 trazium promote my-workflow --env prod
-trazium runs --watch
+trazium runs --watch              # stays current, stops when nothing is running
 trazium logs <run_id>             # the run step by step: duration, tokens, errors
+trazium diff <a> <b>              # two versions, by meaning rather than by typing
 trazium verify <run_id>           # CI-friendly exit codes
 ```
 

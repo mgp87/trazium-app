@@ -20,6 +20,9 @@ unicode-normalization = "0.1"
 axum = "0.8"
 sqlx = { version = "0.8", features = ["postgres", "runtime-tokio", "tls-rustls", "uuid", "chrono"] }
 clap = { version = "4", features = ["derive"] }
+# Shell completions, generated from the same command tree the binary parses —
+# so a subcommand added tomorrow completes tomorrow, with nothing to maintain.
+clap_complete = "4"
 ratatui = "0.30.2"
 anyhow = "1"
 thiserror = "2"

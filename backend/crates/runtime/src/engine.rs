@@ -215,6 +215,10 @@ pub async fn execute(
     input: Value,
 ) -> Result<State, EngineError> {
     let limits = Limits::load(pool, run.org_id).await?;
+    /* Once per run. They change at the speed a policy changes, and re-reading
+    them between every node would put a query on the hot path to protect
+    against a race nobody has. */
+    let boundaries = boundaries(pool, run.org_id).await?;
     let started_at = started_at(pool, run).await?;
 
     let done = completed_steps(pool, run).await?;
@@ -311,6 +315,37 @@ pub async fn execute(
             .ok_or_else(|| EngineError::Unrunnable(format!("no node `{current}`")))?;
 
         let incoming = carried.clone();
+
+        /* An action the organisation says nothing takes alone. Checked before
+        the node runs and with no way for a definition to opt out — a boundary
+        a workflow could lower would be a suggestion.
+
+        It parks at an approval rather than failing: the answer is not "this
+        must never happen", it is "a person decides this one". Approving it is
+        the same act, and the same evidence, as any other approval. */
+        let crossed = boundaries.iter().find(|b| b.covers(node));
+        if let Some(boundary) = crossed
+            && !approved_here(pool, run, &node.id, &done).await?
+        {
+            emit(
+                pool,
+                store,
+                run,
+                "boundary.reached",
+                Some(&node.id),
+                json!({
+                    "type": node.kind,
+                    "rule": boundary.node_kind,
+                    /* The reason somebody wrote when they drew the line, shown
+                    to whoever ends up approving. "Policy" is not something
+                    anybody can act on. */
+                    "reason": boundary.reason,
+                }),
+            )
+            .await?;
+            park_at_boundary(pool, store, run, node, &incoming, boundary).await?;
+            return Ok(State::WaitingApproval);
+        }
 
         let step = if let Some(recorded) = output_of(pool, store, run, &node.id, &done).await? {
             // Already done, in a previous life of this process. Not repeated.
@@ -1940,6 +1975,75 @@ fn agent_metrics(
     metrics
 }
 
+/* ---------------------------------------------------- delegation boundaries
+
+Actions no agent takes on its own, whatever the workflow says.
+
+Read once per run rather than per step: they change at the speed a policy
+changes, and re-reading them between every node would put a query on the hot
+path to protect against a race nobody has.
+
+A workflow cannot lower one. That is the entire point — the people who write
+workflows are not the people who get to decide which actions need a person —
+so this is checked before the node runs and there is no configuration that
+opts out of it. */
+
+/// One rule: a node type, and optionally a pattern over its configuration.
+#[derive(Debug, Clone)]
+pub struct Boundary {
+    pub node_kind: String,
+    pub matches: Option<regex::Regex>,
+    pub reason: String,
+}
+
+impl Boundary {
+    /// Whether this node is one of the things a person has to decide.
+    fn covers(&self, node: &trazium_core::def::Node) -> bool {
+        if self.node_kind != "*" && self.node_kind != node.kind {
+            return false;
+        }
+        match &self.matches {
+            None => true,
+            /* Against the configuration as canonical JSON, so "any HTTP call
+            whose url mentions payouts" is one rule rather than a rule per
+            field somebody has to remember to add. */
+            Some(pattern) => serde_json::to_string(&node.config)
+                .map(|text| pattern.is_match(&text))
+                .unwrap_or(false),
+        }
+    }
+}
+
+/// What this organisation says nothing decides alone.
+///
+/// A pattern that no longer compiles is dropped rather than fatal: it was
+/// checked when it was written, and a boundary that cannot be read is a reason
+/// to look at it rather than a reason to stop every run in the organisation.
+async fn boundaries(pool: &PgPool, org_id: Uuid) -> Result<Vec<Boundary>, EngineError> {
+    let mut tx = tenant_tx(pool, org_id).await?;
+    let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT node_kind, matches, reason FROM delegation_boundaries WHERE removed_at IS NULL",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(rows
+        .into_iter()
+        .filter_map(|(node_kind, matches, reason)| {
+            let matches = match matches {
+                None => None,
+                Some(pattern) => Some(regex::Regex::new(&pattern).ok()?),
+            };
+            Some(Boundary {
+                node_kind,
+                matches,
+                reason,
+            })
+        })
+        .collect())
+}
+
 /// Where an agent was when somebody paused it.
 ///
 /// Read back from `agent.paused`, and only the newest one — a run paused and
@@ -2058,6 +2162,63 @@ async fn summarise(
     .ok()?;
 
     Some(completion.text).filter(|t| !t.trim().is_empty())
+}
+
+/// Whether a person has already decided this node, in this run.
+///
+/// A boundary parks once. Without this the run would come back from the
+/// approval, meet the same boundary, and park again — a loop that looks like a
+/// broken approval and is really a missing memory.
+async fn approved_here(
+    pool: &PgPool,
+    run: &Run,
+    node: &str,
+    done: &BTreeSet<String>,
+) -> Result<bool, EngineError> {
+    if done.contains(node) {
+        return Ok(true);
+    }
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let decided: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events
+          WHERE run_id = $1 AND node = $2 AND event_type = 'approval.granted'",
+    )
+    .bind(run.id)
+    .bind(node)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(decided > 0)
+}
+
+/// Park at a boundary: the same machinery as an `approval` node.
+///
+/// Deliberately the same. A person deciding whether an agent may wire money
+/// should meet one kind of approval, not a second one that behaves almost the
+/// same — and the evidence a regulator reads should have one shape.
+async fn park_at_boundary(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    node: &trazium_core::def::Node,
+    input: &Value,
+    boundary: &Boundary,
+) -> Result<(), EngineError> {
+    let mut asking = node.clone();
+    asking.config.insert(
+        "question".into(),
+        Value::String(format!(
+            "`{}` is an action this organisation does not delegate: {}",
+            node.id, boundary.reason
+        )),
+    );
+    asking.config.insert(
+        "summary".into(),
+        Value::String(
+            "This workflow did not ask for an approval here. The organisation did.".into(),
+        ),
+    );
+    park(pool, store, run, &asking, input).await
 }
 
 /// Park a run at an approval: record the question, and stop.

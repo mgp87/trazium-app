@@ -151,6 +151,15 @@ pub async fn start_run(
         input,
     } = start;
 
+    /* Refused before anything is written. A kill-switch that let runs be
+    created and then cancelled them would fill the log with the evidence of its
+    own race — and somebody watching the count would see it climbing. */
+    if let Some((scope, reason)) = crate::command::stopped_by(tx, workflow, env).await? {
+        return Err(ApiError::BadRequest(format!(
+            "this {scope} is stopped: {reason}. Nothing starts until somebody releases it."
+        )));
+    }
+
     /* Resolve the ref now and pin it. A run records the definition it ran, not
     the pointer it followed, because the pointer moves. */
     let pinned: Option<(String, serde_json::Value)> = sqlx::query_as(

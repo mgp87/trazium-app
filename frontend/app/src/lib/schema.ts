@@ -182,6 +182,44 @@ export const memberSchema = z.object({
   joinedAt: isoSchema,
 })
 
+/* Human-in-command. Both of these are read to decide what somebody may do, so
+   they are checked at the seam like everything else — a banner that says the
+   organisation is stopped, drawn from a shape nobody validated, is a banner
+   that can be wrong in the direction that matters. */
+
+export const killSwitchSchema = z.object({
+  id: z.string().min(1),
+  scope: z.enum(['org', 'env', 'workflow']),
+  target: z.string().nullable(),
+  engagedAt: isoSchema,
+  engagedBy: z.string(),
+  reason: z.string(),
+  disarmAskedAt: isoSchema.nullable(),
+  disarmAskedBy: z.string().nullable(),
+  disarmedAt: isoSchema.nullable(),
+  disarmedBy: z.string().nullable(),
+  disarmReason: z.string().nullable(),
+  stopped: z.number().int().nonnegative(),
+})
+
+export const disarmChallengeSchema = z.object({
+  token: z.string().min(1),
+  scope: z.string(),
+  target: z.string().nullable(),
+  reason: z.string(),
+  engagedBy: z.string(),
+  engagedAt: isoSchema,
+})
+
+export const boundarySchema = z.object({
+  id: z.string().min(1),
+  nodeKind: z.string(),
+  matches: z.string().nullable(),
+  reason: z.string(),
+  createdAt: isoSchema,
+  createdBy: z.string(),
+})
+
 export const runSchema = z.object({
   id: z.string().min(1),
   workflow: z.string().min(1),

@@ -11,6 +11,7 @@ import {
   KeyRound,
   ListChecks,
   Logs,
+  OctagonX,
   ScrollText,
   Settings2,
   ShieldCheck,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
+import { StoppedBanner } from '#/components/stopped-banner'
 import type { AlertEvent, Org, Project, Viewer } from '#/lib/api/types'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
@@ -81,6 +83,7 @@ const PAGES: { tail: string; label: () => string; icon: typeof Gauge }[] = [
 
 const GOVERN_ITEMS: NavItem[] = [
   org('/admin', m.nav_setup, ShieldHalf),
+  org('/command', m.nav_command, OctagonX),
   org('/secrets', m.nav_secrets, ShieldCheck),
   org('/members', m.nav_members, Users),
   org('/tokens', m.nav_tokens, KeyRound),
@@ -411,6 +414,10 @@ export function AppShell({
               </Link>
             ))}
         </nav>
+
+        {/* Above everything, because a run refusing to start looks exactly
+            like a broken trigger until you know somebody pressed stop. */}
+        <StoppedBanner />
 
         <ScopeRibbon project={project} />
 

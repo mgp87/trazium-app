@@ -13,8 +13,10 @@ import { fromFile, toYaml } from '../canon'
 import { type RangeKey, resolveRange, within } from '../range'
 import {
   apiTokenSchema,
+  boundarySchema,
   definitionSchema,
   environmentDefSchema,
+  killSwitchSchema,
   logLineSchema,
   memberSchema,
   parseResponse,
@@ -33,10 +35,13 @@ import type {
   AlertRule,
   ApiToken,
   Approval,
+  Boundary,
   Capability,
   Definition,
+  DisarmChallenge,
   EnvironmentDef,
   Hash,
+  KillSwitch,
   LogLine,
   LogQuery,
   Member,
@@ -332,6 +337,51 @@ export async function pauseRun(id: string, reason: string): Promise<Run> {
     runSchema,
     api.post(`/v1/runs/${id}/pause`, { reason }),
   )
+}
+
+/* ------------------------------------------------------- human-in-command
+
+   A kill-switch stops a scope and keeps it stopped; a boundary is a line no
+   workflow can lower. Both need `admin` to change and `read` to see, because
+   an organisation that cannot see what is stopped cannot act on it. */
+
+export async function listSwitches(): Promise<KillSwitch[]> {
+  return checked('GET /v1/killswitch', z.array(killSwitchSchema), api.get('/v1/killswitch'))
+}
+
+export async function engageSwitch(input: {
+  scope: 'org' | 'env' | 'workflow'
+  target?: string
+  reason: string
+}): Promise<KillSwitch> {
+  return checked('POST /v1/killswitch', killSwitchSchema, api.post('/v1/killswitch', input))
+}
+
+/** Without a token this proposes and returns one; with it, it releases. */
+export async function disarmSwitch(
+  id: string,
+  body: { token?: string; reason?: string },
+): Promise<{ confirm?: DisarmChallenge; disarmed?: boolean }> {
+  return api.post(`/v1/killswitch/${id}/disarm`, body) as Promise<{
+    confirm?: DisarmChallenge
+    disarmed?: boolean
+  }>
+}
+
+export async function listBoundaries(): Promise<Boundary[]> {
+  return checked('GET /v1/boundaries', z.array(boundarySchema), api.get('/v1/boundaries'))
+}
+
+export async function addBoundary(input: {
+  nodeKind: string
+  matches?: string
+  reason: string
+}): Promise<Boundary> {
+  return checked('POST /v1/boundaries', boundarySchema, api.post('/v1/boundaries', input))
+}
+
+export async function removeBoundary(id: string): Promise<void> {
+  await api.del(`/v1/boundaries/${id}`)
 }
 
 export async function resumeRun(id: string): Promise<Run> {

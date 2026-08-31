@@ -212,6 +212,42 @@ identity must not depend on which attempt happened to succeed. An API key
 cannot read the endpoints that manage keys; a session cannot pretend to be a
 pipeline.
 
+## The authority is human
+
+Two controls, answering different questions.
+
+**A kill-switch is a person reacting.** Stop this, now, and keep it stopped —
+scoped to a workflow, an environment, or the whole organisation, because the
+blast radius of an incident usually is. Three things happen in that order and
+the order is the point: new runs are refused first, then the queue is drained,
+then everything still going is asked to stop. A switch that stopped what was
+running while the queue kept starting more would have stopped nothing.
+
+Nothing is killed. Runs stop at their next checkpoint, through the same
+cooperative signal a person pressing pause uses, so the log never says a run
+was doing something it never finished.
+
+**Releasing takes two steps.** The first describes what is about to be
+released and returns a token; the second echoes it back. A switch a distracted
+click can release is a switch nobody trusts enough to engage, and the pause
+between the two is the feature. Releasing means new runs may start again — it
+does not restart anything. The engine is not going to guess which of a hundred
+cancelled runs somebody still wanted, and silently resuming them is the second
+incident.
+
+**A boundary is a decision made in advance.** Actions this organisation does
+not delegate, whatever a workflow says — and a workflow does not get a vote,
+which is the entire point: the people who write workflows are not the people
+who decide which actions need a person. A run that reaches one waits at an
+ordinary approval, with the reason somebody wrote when they drew the line. The
+same approval as any other, deliberately: a person deciding whether an agent
+may move money should meet one mechanism, and the evidence a regulator reads
+should have one shape.
+
+Both need `admin`. `write` runs workflows; these end them, and a deploy key
+should not be able to stop a company. Every activation is a row that is closed
+rather than deleted — who stopped what, when, why, and who let it go.
+
 ## Where a tenant lives
 
 Every table carrying customer data is behind row-level security, keyed on the

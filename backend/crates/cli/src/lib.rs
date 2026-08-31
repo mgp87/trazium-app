@@ -283,6 +283,50 @@ impl Client {
         ))
     }
 
+    pub async fn engage(
+        &self,
+        scope: &str,
+        target: Option<&str>,
+        reason: &str,
+    ) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::POST,
+            "/v1/killswitch",
+            Some((
+                "application/json",
+                serde_json::json!({ "scope": scope, "target": target, "reason": reason })
+                    .to_string(),
+            )),
+        )
+        .await
+    }
+
+    pub async fn disarm(
+        &self,
+        switch: &str,
+        token: Option<&str>,
+        reason: &str,
+    ) -> Result<serde_json::Value> {
+        self.send(
+            reqwest::Method::POST,
+            &format!("/v1/killswitch/{switch}/disarm"),
+            Some((
+                "application/json",
+                serde_json::json!({ "token": token, "reason": reason }).to_string(),
+            )),
+        )
+        .await
+    }
+
+    pub async fn switches(&self) -> Result<Vec<serde_json::Value>> {
+        Ok(self
+            .send(reqwest::Method::GET, "/v1/killswitch", None)
+            .await?
+            .as_array()
+            .cloned()
+            .unwrap_or_default())
+    }
+
     pub async fn runs(&self, filter: &str) -> Result<Vec<serde_json::Value>> {
         Ok(self
             .send(reqwest::Method::GET, &format!("/v1/runs{filter}"), None)
@@ -806,6 +850,108 @@ fn is_hash(s: &str) -> bool {
 
 fn short(hash: &str) -> String {
     hash.chars().take(12).collect()
+}
+
+/* ------------------------------------------------------------- the brake */
+
+/// Engage a kill-switch, and say what it caught.
+///
+/// The count matters more than the confirmation. "Stopped" tells somebody the
+/// request worked; "stopped 14 runs" tells them what just happened.
+pub async fn stop(
+    client: &Client,
+    scope: &str,
+    target: Option<&str>,
+    reason: &str,
+) -> Result<Vec<String>> {
+    let switch = client.engage(scope, target, reason).await?;
+    let what = match target {
+        Some(t) => format!("{scope} {t}"),
+        None => "this organisation".into(),
+    };
+    Ok(vec![
+        format!(
+            "stopped {what} — {} run(s) told to stop",
+            switch.get("stopped").and_then(|v| v.as_i64()).unwrap_or(0)
+        ),
+        format!(
+            "nothing new starts until this is released:\n  trazium release {}",
+            switch.get("id").and_then(|v| v.as_str()).unwrap_or("?")
+        ),
+    ])
+}
+
+/// Release one, in two steps.
+///
+/// The first prints what is about to be released and the command that does it.
+/// Printing the second command rather than asking interactively is what makes
+/// this work the same over SSH, in a runbook and in a pipeline.
+pub async fn release(
+    client: &Client,
+    switch: &str,
+    token: Option<&str>,
+    reason: &str,
+) -> Result<Vec<String>> {
+    let answer = client.disarm(switch, token, reason).await?;
+
+    if let Some(confirm) = answer.get("confirm") {
+        let text = |key: &str| {
+            confirm
+                .get(key)
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        return Ok(vec![
+            format!(
+                "about to release: {} {}",
+                text("scope"),
+                confirm
+                    .get("target")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("(everything)")
+            ),
+            format!("engaged by {} — {}", text("engagedBy"), text("reason")),
+            String::new(),
+            format!(
+                "trazium release {switch} --token {} --reason \"...\"",
+                text("token")
+            ),
+        ]);
+    }
+
+    Ok(vec![
+        "released — new runs may start again".into(),
+        "nothing that was stopped is restarted".into(),
+    ])
+}
+
+/// What is stopped, newest first.
+pub async fn stopped(client: &Client) -> Result<Vec<String>> {
+    let all = client.switches().await?;
+    let live: Vec<&serde_json::Value> = all
+        .iter()
+        .filter(|s| s.get("disarmedAt").is_none_or(serde_json::Value::is_null))
+        .collect();
+
+    if live.is_empty() {
+        return Ok(vec!["nothing is stopped".into()]);
+    }
+
+    Ok(live
+        .iter()
+        .map(|s| {
+            let text = |key: &str| s.get(key).and_then(|v| v.as_str()).unwrap_or("");
+            format!(
+                "{}  {} {}  {}  — {}",
+                text("id"),
+                text("scope"),
+                s.get("target").and_then(|v| v.as_str()).unwrap_or(""),
+                text("engagedBy"),
+                text("reason")
+            )
+        })
+        .collect())
 }
 
 #[cfg(test)]

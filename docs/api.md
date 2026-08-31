@@ -53,6 +53,12 @@ a person to read.
 | `POST` | `/v1/runs/{id}/cancel` | `write` — asks rather than kills; the engine stops at its next checkpoint. Needs a `reason`. |
 | `POST` | `/v1/runs/{id}/pause` | `write` — the same signal, resumable. Needs a `reason`. |
 | `POST` | `/v1/runs/{id}/resume` | `write` — continues from exactly where it stopped. |
+| `GET` | `/v1/killswitch` | `read` — what is stopped, and everything that ever was. |
+| `POST` | `/v1/killswitch` | `admin` — stop an org, an environment or a workflow. Needs a `reason`. |
+| `POST` | `/v1/killswitch/{id}/disarm` | `admin` — release it, in two steps. |
+| `GET` | `/v1/boundaries` | `read` — actions nothing takes on its own. |
+| `POST` | `/v1/boundaries` | `admin` — draw a line no workflow can lower. |
+| `DELETE` | `/v1/boundaries/{id}` | `admin` — a decision with a date, not a delete. |
 | `POST` | `/v1/runs/{id}/replay` | `write` — `{"fromSeq": 87}`. A new run that carries what it does not re-execute. |
 | `GET` | `/v1/runs/{id}/events` | `read` — the chain, `?after=` `?limit=` |
 | `POST` | `/v1/runs/{id}/verify` | `read` — walks the chain. `exitCode` 0 or 1. |

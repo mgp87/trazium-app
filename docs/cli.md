@@ -22,6 +22,7 @@ here can be done from a pipeline with `curl` and anything in the
 | `logs` | One run, step by step. |
 | `diff` | What changed between two versions. |
 | `pause` · `resume` · `kill` | Stop a run without ending it, let it carry on, or stop it for good. |
+| `stop` · `release` · `stopped` | The emergency brake, for a workflow, an environment or the whole organisation. |
 | `completions` | A completion script for your shell. |
 | `replay` | Run it again from the step that broke. |
 | `dash` | What is live, who moved it, and whether the record still adds up. |
@@ -231,6 +232,47 @@ asking; a pause is a person interrupting. `resume` continues from exactly where
 it stopped — completed steps are in the log and are not repeated, and an agent
 that was paused mid-loop restores its conversation rather than starting a new
 one and calling every tool a second time.
+
+## stop · release · stopped
+
+```bash
+trazium stop --workflow refunds --reason "wrong rubric in prod"
+trazium stop --env prod        --reason "incident 4412"
+trazium stop --org             --reason "incident 4412, containment"
+
+trazium stopped
+trazium release <switch>                                  # step one
+trazium release <switch> --token <token> --reason "..."   # step two
+```
+
+`kill` stops one run. **`stop` stops everything in a scope, and keeps it
+stopped.** Three things happen in order, and the order is the point: new runs
+are refused first, then the queue is drained, then everything still going is
+asked to stop through the same cooperative signal `pause` uses. A switch that
+stopped what was running while the queue kept starting more would have stopped
+nothing.
+
+It tells you what it caught, because the count is the thing worth knowing:
+
+```
+stopped env prod — 14 run(s) told to stop
+nothing new starts until this is released:
+  trazium release 0193f2c1-...
+```
+
+**Releasing is two steps.** The first prints what is about to be released and
+who engaged it; the second echoes a token back. A switch a distracted click can
+release is a switch nobody trusts enough to engage, and the pause between the
+two is the feature rather than an obstacle. The second command is printed
+rather than asked for interactively, so this works the same over SSH, in a
+runbook and in a pipeline.
+
+**Nothing that was stopped is restarted.** Releasing means new runs may start
+again. The engine is not going to guess which of a hundred cancelled runs
+somebody still wanted, and silently resuming them is the second incident.
+
+Both `stop` and `release` need `admin`. `write` runs workflows; this ends them,
+and a deploy key should not be able to stop a company.
 
 ## completions
 

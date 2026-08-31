@@ -17,5 +17,6 @@ thiserror.workspace = true
 cron.workspace = true
 reqwest.workspace = true
 jsonschema.workspace = true
+regex.workspace = true
 hmac.workspace = true
 sha2.workspace = true

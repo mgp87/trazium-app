@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AlertsRouteImport } from './routes/alerts'
 import { Route as ApprovalsRouteImport } from './routes/approvals'
+import { Route as CommandRouteImport } from './routes/command'
 import { Route as EnvironmentsRouteImport } from './routes/environments'
 import { Route as LimitsRouteImport } from './routes/limits'
 import { Route as LogsRouteImport } from './routes/logs'
@@ -66,6 +67,11 @@ const AlertsRoute = AlertsRouteImport.update({
 const ApprovalsRoute = ApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CommandRoute = CommandRouteImport.update({
+  id: '/command',
+  path: '/command',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnvironmentsRoute = EnvironmentsRouteImport.update({
@@ -254,6 +260,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
+  '/command': typeof CommandRoute
   '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
   '/logs': typeof LogsRoute
@@ -294,6 +301,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
+  '/command': typeof CommandRoute
   '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
   '/logs': typeof LogsRoute
@@ -334,6 +342,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
   '/approvals': typeof ApprovalsRoute
+  '/command': typeof CommandRoute
   '/environments': typeof EnvironmentsRoute
   '/limits': typeof LimitsRoute
   '/logs': typeof LogsRoute
@@ -376,6 +385,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/alerts'
     | '/approvals'
+    | '/command'
     | '/environments'
     | '/limits'
     | '/logs'
@@ -416,6 +426,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/alerts'
     | '/approvals'
+    | '/command'
     | '/environments'
     | '/limits'
     | '/logs'
@@ -455,6 +466,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/alerts'
     | '/approvals'
+    | '/command'
     | '/environments'
     | '/limits'
     | '/logs'
@@ -496,6 +508,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   AlertsRoute: typeof AlertsRoute
   ApprovalsRoute: typeof ApprovalsRoute
+  CommandRoute: typeof CommandRoute
   EnvironmentsRoute: typeof EnvironmentsRoute
   LimitsRoute: typeof LimitsRoute
   LogsRoute: typeof LogsRoute
@@ -549,6 +562,13 @@ declare module '@tanstack/react-router' {
       path: '/approvals'
       fullPath: '/approvals'
       preLoaderRoute: typeof ApprovalsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/command': {
+      id: '/command'
+      path: '/command'
+      fullPath: '/command'
+      preLoaderRoute: typeof CommandRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/environments': {
@@ -829,6 +849,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   AlertsRoute: AlertsRoute,
   ApprovalsRoute: ApprovalsRoute,
+  CommandRoute: CommandRoute,
   EnvironmentsRoute: EnvironmentsRoute,
   LimitsRoute: LimitsRoute,
   LogsRoute: LogsRoute,

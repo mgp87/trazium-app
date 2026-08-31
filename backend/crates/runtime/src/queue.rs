@@ -55,6 +55,20 @@ pub async fn claim(pool: &PgPool, worker: &str) -> Result<Option<Claim>, EngineE
     let Some(row) = row else {
         return Ok(None);
     };
+    /* Belt and braces behind the drain. Engaging a switch empties the queue,
+    but a run already claimed by another worker is not in it, and a worker that
+    picked one up a millisecond before the switch went in would otherwise run
+    it to completion. The narrow function answers one boolean and says nothing
+    about who stopped it or why — the worker has no tenant yet. */
+    let run_id: Uuid = row.get("out_run_id");
+    let stopped: bool = sqlx::query_scalar("SELECT app_run_is_stopped($1)")
+        .bind(run_id)
+        .fetch_one(pool)
+        .await?;
+    if stopped {
+        return Ok(None);
+    }
+
     let content: Value = row.get("out_content");
     let def: Definition = serde_json::from_value(content)
         .map_err(|e| EngineError::Unrunnable(format!("stored definition unreadable: {e}")))?;

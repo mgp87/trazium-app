@@ -703,6 +703,113 @@ paths:
         '200': { description: The report, content: { application/json: { schema: { $ref: '#/components/schemas/UsageReport' } } } }
         '400': { description: Not a range }
 
+  /v1/killswitch:
+    get:
+      tags: [Command]
+      summary: What is stopped, and everything that ever was
+      description: |
+        Live switches and the whole history in one answer, because the question
+        behind it is usually "is this happening again" and a history nobody can
+        reach is a history nobody reads.
+      responses:
+        '200': { description: 'Every switch, newest first', content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/KillSwitch' } } } } }
+    post:
+      tags: [Command]
+      summary: Stop, now
+      description: |
+        Refuses new runs first, then drains the queue, then asks everything
+        still going to stop through the same cooperative signal a person
+        pressing pause uses. The order matters: a switch that stops what is
+        running while the queue keeps starting more has stopped nothing.
+
+        Needs `admin`. Stopping an organisation is not something a pipeline
+        should be able to do with a deploy key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope: { type: string, enum: [org, env, workflow] }
+                target: { type: string, description: 'The environment or workflow. Absent for an organisation.' }
+                reason: { type: string }
+              required: [scope, reason]
+      responses:
+        '201': { description: Engaged, content: { application/json: { schema: { $ref: '#/components/schemas/KillSwitch' } } } }
+        '400': { description: 'No reason, no target, or this is already stopped' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/killswitch/{id}/disarm:
+    post:
+      tags: [Command]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      summary: Release a kill-switch, in two steps
+      description: |
+        Without a token this proposes and returns one, along with what is about
+        to be released. With the matching token it releases. The gap between
+        them is the mechanism: a switch a distracted click can release is a
+        switch nobody trusts enough to engage.
+
+        Nothing that was stopped is restarted. The engine is not going to guess
+        which of a hundred cancelled runs somebody still wants.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: { type: string, description: 'Echoed from the first step. Its absence is the first step.' }
+                reason: { type: string }
+      responses:
+        '200': { description: 'A challenge to echo, or confirmation that it is released' }
+        '400': { description: 'The wrong token, or no reason' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/boundaries:
+    get:
+      tags: [Command]
+      summary: Actions nothing takes on its own
+      responses:
+        '200': { description: Every live boundary, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Boundary' } } } } }
+    post:
+      tags: [Command]
+      summary: Draw a line no workflow can lower
+      description: |
+        Org-wide by construction. A workflow cannot opt out, which is the whole
+        point — the people who write workflows are not the people who get to
+        decide which actions need a person. A run that reaches one parks at an
+        approval, whether or not the definition asked for one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nodeKind: { type: string, description: 'The node type, or * for every type.' }
+                matches: { type: string, description: 'A regular expression over the node configuration.' }
+                reason: { type: string, description: 'Shown to whoever ends up approving.' }
+              required: [nodeKind, reason]
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Boundary' } } } }
+        '400': { description: 'No reason, or a pattern that cannot compile' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/boundaries/{id}:
+    delete:
+      tags: [Command]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      summary: Remove one
+      description: A decision with a date, not a delete. The row stays, closed.
+      responses:
+        '204': { description: Removed }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /v1/usage/slots:
     get:
       tags: [Usage]
@@ -785,6 +892,32 @@ components:
       properties:
         reason: { type: string }
       required: [reason]
+
+    KillSwitch:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [org, env, workflow] }
+        target: { type: [string, 'null'] }
+        engagedAt: { type: string, format: date-time }
+        engagedBy: { type: string }
+        reason: { type: string }
+        disarmAskedAt: { type: [string, 'null'], format: date-time }
+        disarmAskedBy: { type: [string, 'null'] }
+        disarmedAt: { type: [string, 'null'], format: date-time }
+        disarmedBy: { type: [string, 'null'] }
+        disarmReason: { type: [string, 'null'] }
+        stopped: { type: integer, description: 'How many runs it caught when it was engaged.' }
+
+    Boundary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nodeKind: { type: string }
+        matches: { type: [string, 'null'] }
+        reason: { type: string }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
 
     Run:
       type: object

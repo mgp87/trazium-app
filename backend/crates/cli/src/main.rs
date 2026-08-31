@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use trazium_cli::{
-    Client, Config, login, logs, promote, push, replay, runs, set_secret, tui, validate, verify,
+    Client, Config, login, logs, promote, push, release, replay, runs, set_secret, stop, stopped,
+    tui, validate, verify,
 };
 
 #[derive(Parser)]
@@ -88,6 +89,37 @@ enum Command {
         #[arg(long, default_value = "")]
         reason: String,
     },
+    /// Stop everything, now. The emergency brake.
+    ///
+    /// Stops the runs that are going, drains the queue behind them, and
+    /// refuses new ones until somebody deliberately releases it. Releasing is
+    /// two steps on purpose.
+    Stop {
+        /// Stop the whole organisation.
+        #[arg(long, conflicts_with_all = ["env", "workflow"])]
+        org: bool,
+        /// Stop one environment.
+        #[arg(long)]
+        env: Option<String>,
+        /// Stop one workflow.
+        #[arg(long)]
+        workflow: Option<String>,
+        /// Why. It is the first thing anybody asks afterwards.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Release a kill-switch. Ask once to see what it is, again to release it.
+    Release {
+        /// The switch, from `trazium stopped`.
+        switch: String,
+        /// The token the first call gave you.
+        #[arg(long)]
+        token: Option<String>,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    /// What is stopped, and everything that ever was.
+    Stopped,
     /// What has executed, newest first.
     Runs {
         /// Only this workflow.
@@ -215,6 +247,42 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
                 println!("{}", set_secret(&client, &name, &env).await?);
             }
         },
+        Command::Stop {
+            org,
+            env,
+            workflow,
+            reason,
+        } => {
+            let client = Client::new(Config::load()?);
+            let (scope, target) = match (org, env, workflow) {
+                (true, _, _) => ("org", None),
+                (_, Some(env), _) => ("env", Some(env)),
+                (_, _, Some(workflow)) => ("workflow", Some(workflow)),
+                /* Refusing rather than guessing. The scopes differ by orders
+                of magnitude in what they stop, and a default would be the
+                wrong one for somebody in a hurry. */
+                _ => anyhow::bail!("say what to stop: --org, --env <name> or --workflow <slug>"),
+            };
+            for line in stop(&client, scope, target.as_deref(), &reason).await? {
+                println!("{line}");
+            }
+        }
+        Command::Release {
+            switch,
+            token,
+            reason,
+        } => {
+            let client = Client::new(Config::load()?);
+            for line in release(&client, &switch, token.as_deref(), &reason).await? {
+                println!("{line}");
+            }
+        }
+        Command::Stopped => {
+            let client = Client::new(Config::load()?);
+            for line in stopped(&client).await? {
+                println!("{line}");
+            }
+        }
         Command::Kill { run, reason } => {
             let client = Client::new(Config::load()?);
             println!("{}", client.intervene(&run, "cancel", &reason).await?);

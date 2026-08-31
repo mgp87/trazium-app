@@ -100,6 +100,7 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
     .await
     .expect("workflow");
     let key = seed_key(&owner, org, &["read", "write", "deploy"]).await;
+    let admin = seed_key(&owner, org, &["read", "write", "deploy", "admin"]).await;
 
     let store = Arc::new(PayloadStore::Fs(trazium_core::payload::FsStore::new(
         std::env::temp_dir().join(format!("trazium-runs-{}", Uuid::new_v4())),
@@ -406,6 +407,341 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
             .contains("promote"),
         "{body}"
     );
+
+    // ------------------------------------------------- 5. human-in-command
+    /* The emergency brake. Three claims: everything covered stops, nothing new
+    starts while it is engaged, and releasing takes two deliberate steps. */
+
+    let doomed = start_run(&owner, org, &def_hash).await;
+    let live = start_run(&owner, org, &def_hash).await;
+    sqlx::query("UPDATE runs SET state = 'running' WHERE id = $1")
+        .bind(live)
+        .execute(&owner)
+        .await
+        .expect("running");
+
+    /* `admin`, not `write`. A deploy key should not be able to stop a company;
+    `write` runs workflows, this ends them. */
+    let (refused, _) = call(
+        &app,
+        "POST",
+        "/v1/killswitch",
+        &key,
+        Some(r#"{"scope":"org","reason":"incident 4412"}"#),
+    )
+    .await;
+    assert_eq!(
+        refused,
+        StatusCode::FORBIDDEN,
+        "a write key cannot stop an org"
+    );
+
+    let (no_reason, _) = call(
+        &app,
+        "POST",
+        "/v1/killswitch",
+        &admin,
+        Some(r#"{"scope":"org","reason":"  "}"#),
+    )
+    .await;
+    assert_eq!(
+        no_reason,
+        StatusCode::BAD_REQUEST,
+        "a switch without a reason"
+    );
+
+    let engaged_at = std::time::Instant::now();
+    let (status, switch) = call(
+        &app,
+        "POST",
+        "/v1/killswitch",
+        &admin,
+        Some(r#"{"scope":"org","reason":"incident 4412, containment"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{switch}");
+    assert!(
+        switch["stopped"].as_i64().unwrap_or(0) >= 2,
+        "it says what it caught, which is the number worth knowing: {switch}"
+    );
+
+    /* A run nobody was executing ends here — there is no engine to notice —
+    and one that was running is asked to stop through the same cooperative
+    signal a person pressing pause uses. */
+    let states: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, state::text FROM runs WHERE id = ANY($1)")
+            .bind(vec![doomed, live])
+            .fetch_all(&owner)
+            .await
+            .expect("states");
+    let by_id: std::collections::HashMap<Uuid, String> = states.into_iter().collect();
+    assert_eq!(by_id[&doomed], "cancelled", "a pending run ends at once");
+
+    let asked: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM events
+          WHERE run_id = $1 AND event_type = 'run.cancel_requested'",
+    )
+    .bind(live)
+    .fetch_one(&owner)
+    .await
+    .expect("count");
+    assert_eq!(asked, 1, "and one that is going is asked, not torn down");
+
+    // The queue is drained, so nothing is handed out while the switch is on.
+    let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM run_queue")
+        .fetch_one(&owner)
+        .await
+        .expect("queue");
+    assert_eq!(queued, 0, "the queue behind it is drained");
+
+    /* The other half, and the one people forget: while it is engaged, nothing
+    new starts. A switch that stops what is running and lets the next webhook
+    start another has stopped nothing. */
+    let (blocked, why) = call(
+        &app,
+        "POST",
+        "/v1/runs",
+        &key,
+        Some(r#"{"workflow":"screening","input":{}}"#),
+    )
+    .await;
+    assert_eq!(blocked, StatusCode::BAD_REQUEST, "{why}");
+    assert!(
+        why["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("incident 4412"),
+        "and says why, in the words of whoever stopped it: {why}"
+    );
+    assert!(
+        engaged_at.elapsed() < std::time::Duration::from_secs(5),
+        "all of that inside the five seconds the DoD asks for: {:?}",
+        engaged_at.elapsed()
+    );
+
+    // Engaging twice is not a second incident.
+    let (again, _) = call(
+        &app,
+        "POST",
+        "/v1/killswitch",
+        &admin,
+        Some(r#"{"scope":"org","reason":"same incident"}"#),
+    )
+    .await;
+    assert_eq!(again, StatusCode::BAD_REQUEST);
+
+    /* Releasing is two steps. The first proposes and describes; the second
+    echoes the token. A switch a distracted click can release is a switch
+    nobody trusts enough to engage. */
+    let id = switch["id"].as_str().expect("an id").to_string();
+    let (status, challenge) = call(
+        &app,
+        "POST",
+        &format!("/v1/killswitch/{id}/disarm"),
+        &admin,
+        Some(r#"{}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{challenge}");
+    assert_eq!(challenge["confirm"]["scope"], "org");
+    assert_eq!(
+        challenge["confirm"]["reason"], "incident 4412, containment",
+        "it describes what is about to be released, not just that something is"
+    );
+
+    // Still engaged: proposing is not releasing.
+    let (still, _) = call(
+        &app,
+        "POST",
+        "/v1/runs",
+        &key,
+        Some(r#"{"workflow":"screening","input":{}}"#),
+    )
+    .await;
+    assert_eq!(still, StatusCode::BAD_REQUEST, "step one changes nothing");
+
+    let token = challenge["confirm"]["token"].as_str().expect("a token");
+    let (wrong, _) = call(
+        &app,
+        "POST",
+        &format!("/v1/killswitch/{id}/disarm"),
+        &admin,
+        Some(&format!(
+            r#"{{"token":"{}","reason":"over"}}"#,
+            Uuid::new_v4()
+        )),
+    )
+    .await;
+    assert_eq!(wrong, StatusCode::BAD_REQUEST, "somebody else's token");
+
+    let (status, released) = call(
+        &app,
+        "POST",
+        &format!("/v1/killswitch/{id}/disarm"),
+        &admin,
+        Some(&format!(
+            r#"{{"token":"{token}","reason":"contained, rolled back"}}"#
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{released}");
+
+    let (allowed, body) = call(
+        &app,
+        "POST",
+        "/v1/runs",
+        &key,
+        Some(r#"{"workflow":"screening","input":{}}"#),
+    )
+    .await;
+    assert_eq!(allowed, StatusCode::ACCEPTED, "{body}");
+
+    /* Nothing is restarted. The engine is not going to guess which of a
+    hundred cancelled runs somebody still wanted. */
+    let resurrected: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM runs WHERE id = ANY($1) AND state <> 'cancelled'")
+            .bind(vec![doomed])
+            .fetch_one(&owner)
+            .await
+            .expect("count");
+    assert_eq!(resurrected, 0, "releasing restarts nothing");
+
+    /* And the history survives both. Who stopped what, when, why, and who let
+    it go — a switch that vanished when it was released would be a control
+    nobody could audit. */
+    let (_, history) = call(&app, "GET", "/v1/killswitch", &key, None).await;
+    let all = history.as_array().expect("a list");
+    assert_eq!(all.len(), 1, "one switch, closed rather than deleted");
+    assert_eq!(all[0]["disarmReason"], "contained, rolled back");
+    assert!(!all[0]["engagedBy"].as_str().unwrap_or_default().is_empty());
+
+    // ------------------------------------------------ 6. delegation boundaries
+    /* The other half of human-in-command, and the harder one. A kill-switch is
+    a person reacting; a boundary is a decision made in advance about what is
+    never delegated — and the workflow does not get a vote. */
+
+    let (refused, why) = call(
+        &app,
+        "POST",
+        "/v1/boundaries",
+        &admin,
+        Some(r#"{"nodeKind":"connection.http","matches":"(unclosed","reason":"x"}"#),
+    )
+    .await;
+    assert_eq!(refused, StatusCode::BAD_REQUEST, "{why}");
+    assert!(
+        why["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("pattern"),
+        "a boundary that could never match is refused where somebody can still          fix it — one that silently never fires is worse than none, because the          organisation believes it has one: {why}"
+    );
+
+    let (status, boundary) = call(
+        &app,
+        "POST",
+        "/v1/boundaries",
+        &admin,
+        Some(
+            r#"{"nodeKind":"connection.http","matches":"payout",
+                "reason":"money leaving the company is decided by a person"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{boundary}");
+
+    /* A definition that asks for no approval at all. That is the case worth
+    testing: a boundary a workflow could opt out of would be a suggestion. */
+    let unguarded = r#"
+version: 1
+name: screening
+nodes:
+  - id: start
+    type: trigger.manual
+  - id: send
+    type: connection.http
+    config:
+      url: https://bank.test/payouts
+edges:
+  - { from: start, to: send }
+"#;
+    let (_, made) = call(&app, "POST", "/v1/definitions", &key, Some(unguarded)).await;
+    let guarded_hash = made["defHash"].as_str().expect("hash").to_string();
+
+    let crossing = start_run(&owner, org, &guarded_hash).await;
+    let def: Definition = Definition::parse(unguarded).expect("parses");
+    let crossing_run = engine::Run {
+        id: crossing,
+        org_id: org,
+        actor: "test".into(),
+        env: "prod".into(),
+    };
+    let outcome = engine::execute(&pool, &store, &crossing_run, &def, json!({}))
+        .await
+        .expect("executes");
+
+    assert_eq!(
+        outcome,
+        State::WaitingApproval,
+        "an action the organisation does not delegate waits for a person,          whatever the workflow said"
+    );
+
+    let reached: Vec<(String, Value)> =
+        sqlx::query_as("SELECT event_type, payload FROM events WHERE run_id = $1 ORDER BY seq")
+            .bind(crossing)
+            .fetch_all(&owner)
+            .await
+            .expect("events");
+
+    let boundary_event = reached
+        .iter()
+        .find(|(t, _)| t == "boundary.reached")
+        .expect("the log says which line was crossed");
+    assert!(
+        boundary_event.1["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("decided by a person"),
+        "in the words of whoever drew it — \"policy\" is not something anybody          can act on: {:?}",
+        boundary_event.1
+    );
+
+    /* It parks at an ordinary approval rather than a second kind. A person
+    deciding whether an agent may move money should meet one mechanism, and the
+    evidence a regulator reads should have one shape. */
+    assert!(
+        reached.iter().any(|(t, _)| t == "approval.requested"),
+        "and the person meets the same approval as any other: {reached:?}"
+    );
+    /* And the action itself never ran. Proved by the absence of its step, not
+    by a message: "this was stopped" is consistent with a payment that already
+    went out. */
+    assert!(
+        !reached
+            .iter()
+            .any(|(t, p)| t == "step.started" && p["type"] == "connection.http"),
+        "the action did not happen: {reached:?}"
+    );
+
+    /* A node that no boundary covers is untouched. A control that stopped
+    everything would be switched off within a week. */
+    let ordinary = start_run(&owner, org, &def_hash).await;
+    let ordinary_run = engine::Run {
+        id: ordinary,
+        org_id: org,
+        actor: "test".into(),
+        env: "prod".into(),
+    };
+    let outcome = engine::execute(
+        &pool,
+        &store,
+        &ordinary_run,
+        &Definition::parse(SCREENING).expect("parses"),
+        json!({}),
+    )
+    .await
+    .expect("executes");
+    assert_ne!(outcome, State::WaitingApproval, "nothing else is affected");
 
     owner.close().await;
 }

@@ -35,6 +35,7 @@ rusty-s3 = "0.10"
 rquickjs = { version = "0.12", features = ["bindgen"] }
 url = "2"
 serde_norway = "0.9"
+regex = "1"
 schemars = "1"
 cron = "0.17"
 jsonschema = { version = "0.51", default-features = false }

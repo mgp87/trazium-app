@@ -721,3 +721,40 @@ export interface Viewer {
   locale: string
   joinedAt: Iso
 }
+
+/* ------------------------------------------------------- human-in-command */
+
+export interface KillSwitch {
+  id: string
+  scope: 'org' | 'env' | 'workflow'
+  target: string | null
+  engagedAt: Iso
+  engagedBy: string
+  reason: string
+  disarmAskedAt: Iso | null
+  disarmAskedBy: string | null
+  disarmedAt: Iso | null
+  disarmedBy: string | null
+  disarmReason: string | null
+  /** How many runs it caught when it was engaged. */
+  stopped: number
+}
+
+/** What the second step of a release has to echo, and what it is about to let go. */
+export interface DisarmChallenge {
+  token: string
+  scope: string
+  target: string | null
+  reason: string
+  engagedBy: string
+  engagedAt: Iso
+}
+
+export interface Boundary {
+  id: string
+  nodeKind: string
+  matches: string | null
+  reason: string
+  createdAt: Iso
+  createdBy: string
+}

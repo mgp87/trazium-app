@@ -11,6 +11,7 @@
 
 pub mod approvals;
 pub mod auth;
+pub mod command;
 pub mod credentials;
 pub mod db;
 pub mod definitions;
@@ -128,6 +129,13 @@ fn routes() -> Router<AppState> {
         .route("/v1/runs/{id}", get(runs::get))
         .route("/v1/runs/{id}/cancel", post(runs::cancel))
         .route("/v1/runs/{id}/pause", post(runs::pause))
+        .route("/v1/killswitch", get(command::list).post(command::engage))
+        .route("/v1/killswitch/{id}/disarm", post(command::disarm))
+        .route(
+            "/v1/boundaries",
+            get(command::boundaries).post(command::add_boundary),
+        )
+        .route("/v1/boundaries/{id}", delete(command::remove_boundary))
         .route("/v1/runs/{id}/resume", post(runs::resume))
         .route("/v1/runs/{id}/replay", post(runs::replay))
         .route("/v1/runs/{id}/events", get(events::list))

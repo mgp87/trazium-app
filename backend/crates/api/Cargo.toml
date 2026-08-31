@@ -32,6 +32,7 @@ path = "src/bin/issue_token.rs"
 
 [dev-dependencies]
 trazium-runtime = { path = "../runtime" }
+cli = { path = "../cli" }
 tower = { version = "0.5", features = ["util"] }
 rsa = "0.9"
 rand = "0.8"

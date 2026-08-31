@@ -24,6 +24,7 @@ use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use trazium_core::def::Definition;
 
+pub mod suite;
 pub mod tui;
 
 /// Where the token lives. `~/.trazium/config.json`, or wherever `TRAZIUM_HOME`
@@ -378,7 +379,22 @@ impl Client {
         policy: &str,
         faults: &std::collections::BTreeMap<String, String>,
     ) -> Result<serde_json::Value> {
+        self.start_test_input(workflow, cassette, policy, faults, &serde_json::Value::Null)
+            .await
+    }
+
+    pub async fn start_test_input(
+        &self,
+        workflow: &str,
+        cassette: Option<&str>,
+        policy: &str,
+        faults: &std::collections::BTreeMap<String, String>,
+        input: &serde_json::Value,
+    ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({ "workflow": workflow });
+        if !input.is_null() {
+            body["input"] = input.clone();
+        }
         if let Some(cassette) = cassette {
             body["mode"] = "cassette".into();
             body["cassetteId"] = cassette.into();

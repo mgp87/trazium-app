@@ -96,8 +96,12 @@ enum Command {
     /// node misbehave (timeout, 500 or malformed) so the workflow's error path
     /// is what gets exercised.
     Test {
-        /// The workflow.
-        workflow: String,
+        /// The workflow. Omit when running a suite.
+        #[arg(required_unless_present = "suite")]
+        workflow: Option<String>,
+        /// A suite manifest to run every case of. Exits non-zero if any fails.
+        #[arg(long, conflicts_with_all = ["cassette", "faults"])]
+        suite: Option<PathBuf>,
         /// A cassette to replay, from `trazium cassettes`. Optional.
         #[arg(long)]
         cassette: Option<String>,
@@ -287,25 +291,34 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
         },
         Command::Test {
             workflow,
+            suite,
             cassette,
             policy,
             faults,
         } => {
             let client = Client::new(Config::load()?);
-            let mut fault_map = std::collections::BTreeMap::new();
-            for pair in &faults {
-                let (node, kind) = pair
-                    .split_once('=')
-                    .ok_or_else(|| anyhow::anyhow!("a fault is `node=kind`, got `{pair}`"))?;
-                fault_map.insert(node.to_string(), kind.to_string());
-            }
-            let (lines, ok) =
-                test(&client, &workflow, cassette.as_deref(), &policy, &fault_map).await?;
-            for line in lines {
-                println!("{line}");
-            }
-            if !ok {
-                std::process::exit(1);
+            if let Some(path) = suite {
+                let ok = trazium_cli::suite::run(&client, &path).await?;
+                if !ok {
+                    std::process::exit(1);
+                }
+            } else {
+                let workflow = workflow.expect("clap requires a workflow without a suite");
+                let mut fault_map = std::collections::BTreeMap::new();
+                for pair in &faults {
+                    let (node, kind) = pair
+                        .split_once('=')
+                        .ok_or_else(|| anyhow::anyhow!("a fault is `node=kind`, got `{pair}`"))?;
+                    fault_map.insert(node.to_string(), kind.to_string());
+                }
+                let (lines, ok) =
+                    test(&client, &workflow, cassette.as_deref(), &policy, &fault_map).await?;
+                for line in lines {
+                    println!("{line}");
+                }
+                if !ok {
+                    std::process::exit(1);
+                }
             }
         }
         Command::Cassettes { workflow } => {

@@ -6,10 +6,11 @@ you can hand to an auditor.
 
 ```
 workflows/screening.yaml            the definition
-.github/workflows/trazium.yml       validate on PR, deploy on merge
+tests.yaml                          a test suite: cassettes and faults
+.github/workflows/trazium.yml       validate + test on PR, deploy on merge
 ```
 
-Two files. The CLI arrives via `Trazium/trazium-app/actions/setup@v1`, which
+The CLI arrives via `Trazium/trazium-app/actions/setup@v1`, which
 downloads the release for the runner it is on and checks it against the
 checksum published beside it — so there is no vendored installer in your
 repository to go stale.

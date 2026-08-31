@@ -242,6 +242,7 @@ trazium cassettes --workflow screening
 trazium test screening --cassette 0193f2c1-…          # replay a recording, exit 1 on drift
 trazium test screening --fault score=timeout          # inject a fault, exercise the error path
 trazium test screening --fault score=malformed        # a node that succeeds with garbage
+trazium test --suite tests.yaml                       # a whole suite, for CI
 ```
 
 A **cassette** is a recorded run, replayed without touching the world. In
@@ -283,6 +284,38 @@ was supposed to check the shape.
 `test` exits **1** whenever the run does not complete — a drift, an injected
 failure, a downstream guard that caught a malformed output — so it drops
 straight into a CI gate.
+
+### Suites
+
+`--suite <file>` runs a whole file of cases. A suite is committed next to the
+workflows it tests, and each case says what it expects:
+
+```yaml
+suite: screening
+cases:
+  - name: baseline still matches
+    workflow: screening
+    cassette: baseline            # a cassette id, or a name resolved to the newest
+    expect: { state: completed }
+
+  - name: a malformed answer is caught by the guard
+    workflow: screening
+    faults: { score: malformed }
+    expect: { state: failed, at: check }   # not at `score` — the guard downstream
+```
+
+`expect.state` is `completed` or `failed`; `expect.at`, for a failed case, is
+the node the failure surfaced at — which is the assertion that turns "it broke"
+into "the malformed output reached the guard". A cassette is named rather than
+pinned by id, so re-recording it does not break the suite.
+
+`trazium test --suite tests.yaml` runs every case, prints a line each, and
+exits non-zero if any did not hold. Under GitHub Actions it also annotates the
+failing case, so a reviewer sees which one broke in the pull request's files
+view without opening the run — which is the whole point of running it in CI.
+
+The [GitOps example](../examples/gitops/) wires this into the Action as a
+`test` job between validate and deploy.
 
 ## export
 

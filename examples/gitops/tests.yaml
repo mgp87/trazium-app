@@ -1,0 +1,31 @@
+# A test suite for the screening workflow. Every case runs against a
+# non-production environment and makes no external call — a cassette replay or
+# an injected fault stands in for the model. `trazium test --suite tests.yaml`
+# runs them all and exits non-zero if any case does not get what it expects,
+# which is what turns a broken pull request red in CI.
+suite: screening
+
+cases:
+  # The recorded baseline still matches: the definition has not drifted from
+  # what the cassette captured. Record it once with `trazium` (Save as cassette
+  # on a good run), name it "baseline", and this case guards it forever.
+  - name: baseline still matches
+    workflow: screening
+    cassette: baseline
+    expect: { state: completed }
+
+  # The error paths, exercised without a real failure. A model that times out
+  # or answers 500 should stop the run at the model — a workflow with no
+  # recovery, which is worth knowing before a customer finds it.
+  - name: a model timeout stops the run at the model
+    workflow: screening
+    faults: { score: timeout }
+    expect: { state: failed, at: score }
+
+  # The sharp one: a malformed answer is not a failure at the model — the model
+  # "succeeded". The failure has to surface downstream, at the node that checks
+  # the answer's shape. If it does not, the workflow is not guarding its inputs.
+  - name: a malformed answer is caught by the guard, not the model
+    workflow: screening
+    faults: { score: malformed }
+    expect: { state: failed, at: check }

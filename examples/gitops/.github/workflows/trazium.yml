@@ -30,8 +30,23 @@ jobs:
       - uses: Trazium/trazium-app/actions/setup@v1
       - run: trazium validate workflows/*.yaml
 
-  deploy:
+  # The suite: every case in tests.yaml, run against a non-production
+  # environment. A cassette replay or an injected fault — no external call is
+  # made — so this is fast, free, and safe to run on a pull request from a fork
+  # once the token is available. A case that no longer holds turns the check
+  # red, with the failing case annotated in the diff view.
+  test:
     needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Trazium/trazium-app/actions/setup@v1
+        with:
+          token: ${{ secrets.TRAZIUM_TOKEN }}
+      - run: trazium test --suite tests.yaml
+
+  deploy:
+    needs: [validate, test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:

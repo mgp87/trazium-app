@@ -272,6 +272,14 @@ The archive has **no timestamp of its own**. Two exports of the same run are
 the same file, because somebody comparing them is asking whether the evidence
 changed, not whether the clock moved.
 
+**Checking it needs nothing of ours.** [`trazium/verify`](https://github.com/Trazium/verify)
+is an open-source Rust tool that reads a bundle and checks the chain, the
+payloads and the file digests — reimplementing the canonical-JSON rules from
+the spec rather than sharing our code, so a bug in ours cannot hide in it.
+`trazium-verify evidence.tar` exits 0 or 1. `trazium verify` (below) checks the
+same chain against the live database; the standalone tool checks a bundle
+against itself, offline, by somebody who does not trust us.
+
 ## stop · release · stopped
 
 ```bash

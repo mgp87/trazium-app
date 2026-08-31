@@ -283,6 +283,12 @@ fn archive(
 
         let manifest = json!({
             "run": run_id,
+            /* The organisation, because a standalone verifier needs it and the
+            JSONL does not carry it. The event hash is taken over the org id
+            too — a run's chain belongs to one tenant and could not be lifted
+            into another's without the hashes changing — so a verifier that
+            never saw our database still has every field the hash covers. */
+            "org": org_id,
             "events": count,
             "chainHead": chain_head,
             "exportedBy": exported_by,

@@ -829,6 +829,76 @@ edges:
 
     let (status, bundle) = raw(&app, &format!("/v1/runs/{big}/export?format=bundle"), &key).await;
     assert_eq!(status, StatusCode::OK);
+
+    /* A real bundle, written to the standalone verifier's fixtures when asked.
+    Regenerate with TRAZIUM_WRITE_FIXTURE=1; the verifier's own tests then check
+    a bundle this code actually produced, which is the only cross-implementation
+    test that means anything. */
+    if std::env::var("TRAZIUM_WRITE_FIXTURE").is_ok() {
+        /* A compact run for the fixture, not the three-hundred-step one — a
+        public repo does not want a four-megabyte binary. Four events, one
+        payload small enough to ride inline and one over the threshold so it
+        spills: both branches the verifier has to handle. */
+        let small = start_run(&owner, org, &def_hash).await;
+        let small_run = engine::Run {
+            id: small,
+            org_id: org,
+            actor: "auditor@example.test".into(),
+            env: "prod".into(),
+        };
+        engine::start(
+            &mut api::db::tenant_tx(&pool, &org.to_string())
+                .await
+                .expect("tx"),
+            &store,
+            &small_run,
+            json!({}),
+        )
+        .await
+        .expect("started");
+        let mut tx = api::db::tenant_tx(&pool, &org.to_string())
+            .await
+            .expect("tx");
+        for (kind, payload) in [
+            ("step.started", json!({ "node": "read", "small": true })),
+            (
+                "step.completed",
+                json!({ "node": "read", "blob": "y".repeat(40 * 1024) }),
+            ),
+            ("run.completed", json!({})),
+        ] {
+            trazium_runtime::events::append(
+                &mut tx,
+                &store,
+                org,
+                trazium_runtime::events::NewEvent {
+                    run_id: small,
+                    event_type: kind.into(),
+                    actor: "runtime".into(),
+                    node: Some("read".into()),
+                    payload,
+                },
+            )
+            .await
+            .expect("append");
+        }
+        tx.commit().await.expect("commit");
+
+        let (_, fixture) = raw(
+            &app,
+            &format!("/v1/runs/{small}/export?format=bundle"),
+            &key,
+        )
+        .await;
+        std::fs::write(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../verify/tests/fixtures/real-export.tar"
+            ),
+            &fixture,
+        )
+        .expect("write the fixture");
+    }
     assert!(
         started.elapsed() < std::time::Duration::from_secs(30),
         "two hundred steps, both shapes, inside the DoD's thirty seconds: {:?}",
@@ -872,6 +942,11 @@ edges:
         .map(|(_, b)| serde_json::from_slice(b).expect("json"))
         .expect("a manifest");
     assert_eq!(manifest["run"], big.to_string());
+    assert_eq!(
+        manifest["org"],
+        org.to_string(),
+        "the org the hash is taken over, so a standalone verifier is self-contained"
+    );
     assert!(manifest["chainHead"].as_str().unwrap_or_default().len() == 64);
     assert!(
         manifest["algorithms"]["files"]

@@ -1,0 +1,22 @@
+[package]
+name = "trazium-verify"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "An independent verifier for Trazium evidence exports. Depends on nothing of Trazium's."
+repository = "https://github.com/Trazium/verify"
+
+# The point of this tool is that it shares no code with the thing it checks.
+# A verifier written by the same people who wrote the exporter, using the same
+# canonicalisation library, would agree with a bug as readily as with the
+# truth. So these are the only dependencies, all third-party, all doing one
+# small job each — and the canonicalisation is reimplemented here from the
+# written specification (RFC 8785 / ECMAScript Number::toString), not imported.
+[dependencies]
+blake3 = "1"
+sha2 = "0.10"
+serde_json = "1"
+unicode-normalization = "0.1"
+
+[profile.release]
+strip = true

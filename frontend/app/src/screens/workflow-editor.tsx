@@ -958,6 +958,7 @@ function Editor({ workflow, draft, secrets, environments, refs, runs, versions }
               <TriggersPanel
                 slug={workflow.slug}
                 envs={environments.filter((e) => e.kind !== 'draft').map((e) => e.slug)}
+                nodes={def.nodes.map((n) => n.id)}
               />
             ) : pane === 'pipeline' ? (
               <EnvironmentPipeline

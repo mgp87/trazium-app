@@ -89,21 +89,25 @@ enum Command {
         #[arg(long, default_value = "")]
         reason: String,
     },
-    /// Replay a cassette and report whether it still matches.
+    /// Run a workflow as a test: against a cassette, or with faults injected.
     ///
-    /// Runs the workflow's live definition against a recording, making no
-    /// external calls. Exits 1 if the definition drifted from what was
-    /// recorded — a prompt changed, a setting moved — which is what makes this
-    /// a test rather than a demo.
+    /// Makes no external calls. With `--cassette`, replays a recording and
+    /// exits 1 if the definition drifted. With `--fault node=kind`, makes that
+    /// node misbehave (timeout, 500 or malformed) so the workflow's error path
+    /// is what gets exercised.
     Test {
         /// The workflow.
         workflow: String,
-        /// The cassette to replay, from `trazium cassettes`.
+        /// A cassette to replay, from `trazium cassettes`. Optional.
         #[arg(long)]
-        cassette: String,
+        cassette: Option<String>,
         /// `fail` (stop on drift) or `live` (execute what drifted).
         #[arg(long, default_value = "fail")]
         policy: String,
+        /// Inject a fault: `--fault score=timeout`. Repeatable. Kinds are
+        /// timeout, 500, malformed.
+        #[arg(long = "fault", value_name = "NODE=KIND")]
+        faults: Vec<String>,
     },
     /// The cassettes recorded for a workflow.
     Cassettes {
@@ -285,9 +289,18 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
             workflow,
             cassette,
             policy,
+            faults,
         } => {
             let client = Client::new(Config::load()?);
-            let (lines, ok) = test(&client, &workflow, &cassette, &policy).await?;
+            let mut fault_map = std::collections::BTreeMap::new();
+            for pair in &faults {
+                let (node, kind) = pair
+                    .split_once('=')
+                    .ok_or_else(|| anyhow::anyhow!("a fault is `node=kind`, got `{pair}`"))?;
+                fault_map.insert(node.to_string(), kind.to_string());
+            }
+            let (lines, ok) =
+                test(&client, &workflow, cassette.as_deref(), &policy, &fault_map).await?;
             for line in lines {
                 println!("{line}");
             }

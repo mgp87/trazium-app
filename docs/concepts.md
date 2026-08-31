@@ -222,6 +222,22 @@ so the request hashed at replay is the request hashed when the cassette was cut
 from the log, not from a special mode, so any completed run can become a
 fixture with one button.
 
+## Fault injection tests the other half
+
+A cassette proves a workflow does the right thing when its calls succeed. Fault
+injection proves it does a sensible thing when they do not. A test run can carry
+a map of node to fault, and the faulted node produces the fault instead of
+executing — so no external call is made, and the workflow'"'"'s own error path is
+what runs.
+
+Three faults, three lessons. **timeout** and **500** fail the node, and the run
+fails there — a workflow with no recovery stops where it broke, which is worth
+seeing before a customer does. **malformed** is the sharp one: the node
+*succeeds* with garbage, and the failure surfaces downstream, at whatever was
+supposed to check the shape. A workflow that guards its inputs catches it at the
+guard; one that does not carries the garbage until something falls over, and the
+run tells you exactly where.
+
 ## The two doors
 
 Everything the application does, it does through `/v1`. There is no privileged

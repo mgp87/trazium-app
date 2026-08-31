@@ -170,6 +170,7 @@ paths:
                 mode: { type: string, enum: [cassette], description: 'Replay a recording instead of executing. Omit for a live run.' }
                 cassetteId: { type: string, format: uuid, description: 'Required when mode is cassette.' }
                 driftPolicy: { type: string, enum: [fail, live], default: fail, description: 'What to do when the recording no longer matches: fail stops, live executes.' }
+                faults: { type: object, additionalProperties: { type: string, enum: [timeout, '500', malformed] }, description: 'Inject a fault by node: the node produces the fault instead of executing. A testing tool; makes no external call.' }
             example: { workflow: screening, env: prod, input: { decision: advance } }
       responses:
         '202':

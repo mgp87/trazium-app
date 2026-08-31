@@ -239,7 +239,9 @@ one and calling every tool a second time.
 
 ```bash
 trazium cassettes --workflow screening
-trazium test screening --cassette 0193f2c1-…          # exits 1 on drift
+trazium test screening --cassette 0193f2c1-…          # replay a recording, exit 1 on drift
+trazium test screening --fault score=timeout          # inject a fault, exercise the error path
+trazium test screening --fault score=malformed        # a node that succeeds with garbage
 ```
 
 A **cassette** is a recorded run, replayed without touching the world. In
@@ -262,7 +264,25 @@ instead of serving the old answer. `--policy fail` (the default) stops and names
 the drift; `--policy live` executes what drifted, which is the one mode that can
 make a real call.
 
-`test` exits **1** on drift, so it drops straight into a CI gate.
+### Fault injection
+
+`--fault node=kind` makes a node misbehave instead of executing, so the
+workflow's own error path is what gets tested — no external call is made. Three
+kinds, three behaviours:
+
+| Kind | What the node does | What it tests |
+|---|---|---|
+| `timeout` | fails, as if the call never returned | the run fails at the node |
+| `500` | fails, as if the service answered 500 | the run fails at the node |
+| `malformed` | **succeeds** with garbage output | whether a downstream node guards its input — the failure surfaces there, not at the fault |
+
+The first two stop the run where the fault is; `malformed` is the interesting
+one, because the node "worked" and the trouble shows up downstream, at whatever
+was supposed to check the shape.
+
+`test` exits **1** whenever the run does not complete — a drift, an injected
+failure, a downstream guard that caught a malformed output — so it drops
+straight into a CI gate.
 
 ## export
 

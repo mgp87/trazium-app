@@ -311,6 +311,8 @@ export async function startRun(input: {
   workflow: string
   env?: string
   input?: Record<string, unknown>
+  /** Inject faults by node for a test run: { score: 'timeout' }. */
+  faults?: Record<string, string>
 }): Promise<Run> {
   return checked('POST /v1/runs', runSchema, api.post('/v1/runs', input))
 }

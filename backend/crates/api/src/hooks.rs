@@ -211,6 +211,7 @@ pub async fn receive(
             trigger: "webhook",
             input,
             cassette: None,
+            faults: None,
         },
     )
     .await?;

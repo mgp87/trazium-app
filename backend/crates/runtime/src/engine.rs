@@ -223,6 +223,9 @@ pub async fn execute(
     once: it does not change under a run, and loading it per node would be a
     query on the hot path. */
     let cassette = load_cassette(pool, store, run).await?;
+    /* Faults injected into this run, by node. Read once with the cassette:
+    both are set at creation and neither changes under the run. */
+    let faults = load_faults(pool, run).await?;
     let started_at = started_at(pool, run).await?;
 
     let done = completed_steps(pool, run).await?;
@@ -351,6 +354,70 @@ pub async fn execute(
             return Ok(State::WaitingApproval);
         }
 
+        /* A fault injected at this node, before anything else looks at it. It
+        replaces execution — the point is the workflow's own error path, not
+        the node's — so a timeout or a 500 fails the step and a malformed output
+        succeeds with data the downstream nodes have to survive. No external
+        call is made either way, which is what keeps a fault run cheap. */
+        let injected: Option<Step> = match faults.get(&node.id).map(String::as_str) {
+            Some(kind @ ("timeout" | "500")) => {
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "fault.injected",
+                    Some(&node.id),
+                    json!({ "type": node.kind, "fault": kind }),
+                )
+                .await?;
+                let why = if kind == "timeout" {
+                    format!("injected fault: `{}` timed out", node.id)
+                } else {
+                    format!("injected fault: `{}` answered 500", node.id)
+                };
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "step.failed",
+                    Some(&node.id),
+                    json!({ "type": node.kind, "error": why }),
+                )
+                .await?;
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "run.failed",
+                    Some(&node.id),
+                    json!({ "error": why }),
+                )
+                .await?;
+                set_state(pool, run, State::Failed).await?;
+                return Ok(State::Failed);
+            }
+            Some("malformed") => {
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "fault.injected",
+                    Some(&node.id),
+                    json!({ "type": node.kind, "fault": "malformed" }),
+                )
+                .await?;
+                /* Valid JSON, wrong shape: the node "succeeded" and handed the
+                next step something it did not expect. A downstream validate or
+                a branch reading a field is what turns this into a visible,
+                different outcome — which is the whole point of the fault. */
+                Some(Step::out(json!({
+                    "__fault__": "malformed",
+                    "note": "this output was replaced by an injected fault",
+                })))
+            }
+            _ => None,
+        };
+
         /* Cassette mode: the recording answers, and nothing is executed.
         Consulted here — before `materialise`, over the raw definition node —
         so the request hashed at replay is the request hashed when the cassette
@@ -434,8 +501,16 @@ pub async fn execute(
             _ => None,
         };
 
-        let step = if let Some(served) = from_cassette {
-            served
+        /* Whether this step's output came from a fault or a cassette rather
+        than from executing. Those paths do not emit `step.completed` themselves
+        — the live branch does it inline, and a resumed step already has one in
+        the log — so it is written once, below, for exactly these. */
+        let served = injected.is_some() || from_cassette.is_some();
+
+        let step = if let Some(faulted) = injected {
+            faulted
+        } else if let Some(from_cassette) = from_cassette {
+            from_cassette
         } else if let Some(recorded) = output_of(pool, store, run, &node.id, &done).await? {
             // Already done, in a previous life of this process. Not repeated.
             recorded
@@ -647,6 +722,21 @@ pub async fn execute(
             }
         };
 
+        /* A served output records its `step.completed` here, so a cassette hit
+        and a malformed fault both leave a coherent timeline — a node with an
+        output but no completion reads as a run that stopped where it did not. */
+        if served {
+            emit(
+                pool,
+                store,
+                run,
+                "step.completed",
+                Some(&node.id),
+                json!({ "type": node.kind, "output": step.output, "branch": step.branch }),
+            )
+            .await?;
+        }
+
         steps += 1;
         carried = step.output.clone();
 
@@ -783,6 +873,35 @@ impl Step {
 /// cannot double an effect — there are no effects yet. When there are (F-024),
 /// each node kind documents its own idempotency and this signature grows the
 /// context it needs.
+/// The faults injected into this run, by node. Empty for an ordinary run.
+///
+/// A map of node id to fault kind (`timeout`, `500`, `malformed`), stored on
+/// the run at creation. Read once — like the cassette, it does not change under
+/// a run — and defensively: an unreadable faults column is treated as no
+/// faults rather than a reason to refuse a run somebody is watching.
+async fn load_faults(
+    pool: &PgPool,
+    run: &Run,
+) -> Result<std::collections::HashMap<String, String>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let raw: Option<Value> = sqlx::query_scalar("SELECT faults FROM runs WHERE id = $1")
+        .bind(run.id)
+        .fetch_one(&mut *tx)
+        .await
+        .ok()
+        .flatten();
+    tx.commit().await?;
+
+    Ok(raw
+        .and_then(|v| v.as_object().cloned())
+        .map(|map| {
+            map.into_iter()
+                .filter_map(|(node, kind)| kind.as_str().map(|k| (node, k.to_string())))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
 /// The cassette a run replays, if it was created in cassette mode.
 ///
 /// `None` for an ordinary run, which is almost all of them — the columns are

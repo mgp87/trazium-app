@@ -371,25 +371,26 @@ impl Client {
             .unwrap_or_default())
     }
 
-    pub async fn start_cassette(
+    pub async fn start_test(
         &self,
         workflow: &str,
-        cassette: &str,
+        cassette: Option<&str>,
         policy: &str,
+        faults: &std::collections::BTreeMap<String, String>,
     ) -> Result<serde_json::Value> {
+        let mut body = serde_json::json!({ "workflow": workflow });
+        if let Some(cassette) = cassette {
+            body["mode"] = "cassette".into();
+            body["cassetteId"] = cassette.into();
+            body["driftPolicy"] = policy.into();
+        }
+        if !faults.is_empty() {
+            body["faults"] = serde_json::to_value(faults).unwrap_or_default();
+        }
         self.send(
             reqwest::Method::POST,
             "/v1/runs",
-            Some((
-                "application/json",
-                serde_json::json!({
-                    "workflow": workflow,
-                    "mode": "cassette",
-                    "cassetteId": cassette,
-                    "driftPolicy": policy,
-                })
-                .to_string(),
-            )),
+            Some(("application/json", body.to_string())),
         )
         .await
     }
@@ -1056,10 +1057,13 @@ pub async fn stopped(client: &Client) -> Result<Vec<String>> {
 pub async fn test(
     client: &Client,
     workflow: &str,
-    cassette: &str,
+    cassette: Option<&str>,
     policy: &str,
+    faults: &std::collections::BTreeMap<String, String>,
 ) -> Result<(Vec<String>, bool)> {
-    let started = client.start_cassette(workflow, cassette, policy).await?;
+    let started = client
+        .start_test(workflow, cassette, policy, faults)
+        .await?;
     let id = started
         .get("id")
         .and_then(|v| v.as_str())

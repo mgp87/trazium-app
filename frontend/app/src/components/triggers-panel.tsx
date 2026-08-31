@@ -11,7 +11,7 @@
    and the disagreement would be invisible until somebody's nightly job ran an
    hour late. */
 
-import { Check, Copy, Play, RefreshCw } from 'lucide-react'
+import { Check, Copy, FlaskConical, Play, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Btn, Empty } from '#/components/ui'
 import {
@@ -24,11 +24,24 @@ import {
 } from '#/lib/api/client'
 import { m } from '#/paraglide/messages'
 
-export function TriggersPanel({ slug, envs }: { slug: string; envs: string[] }) {
+export function TriggersPanel({
+  slug,
+  envs,
+  nodes,
+}: {
+  slug: string
+  envs: string[]
+  /** The definition's node ids, for the fault selector. */
+  nodes: string[]
+}) {
   const [hooks, setHooks] = useState<Webhook[] | null>(null)
   const [schedules, setSchedules] = useState<ScheduleOf[]>([])
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /* Faults to inject on the next test run, by node. A test run makes no
+     external call — a faulted node produces the fault instead of executing —
+     so this is safe to run against any environment. */
+  const [faults, setFaults] = useState<Record<string, string>>({})
 
   const load = useCallback(async () => {
     /* Both are best-effort: a person without `deploy` can still read the
@@ -61,6 +74,20 @@ export function TriggersPanel({ slug, envs }: { slug: string; envs: string[] }) 
     try {
       const run = await startRun({ workflow: slug, env, input: {} })
       setNote(`${env}: run ${run.id} queued`)
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : 'that was refused')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runTest = async (env: string) => {
+    setBusy(true)
+    setNote(null)
+    try {
+      const active = Object.fromEntries(Object.entries(faults).filter(([, k]) => k))
+      const run = await startRun({ workflow: slug, env, input: {}, faults: active })
+      setNote(`${env}: test run ${run.id} queued`)
     } catch (e) {
       setNote(e instanceof Error ? e.message : 'that was refused')
     } finally {
@@ -155,6 +182,42 @@ export function TriggersPanel({ slug, envs }: { slug: string; envs: string[] }) 
       </section>
 
       {note ? <p className="app-data text-bone-faint break-all">{note}</p> : null}
+
+      <section>
+        <h3 className="app-label text-bone-faint mb-2">{m.faults_title()}</h3>
+        <p className="app-micro text-bone-faint mb-3 max-w-[60ch]">{m.faults_lede()}</p>
+        <ul className="space-y-2">
+          {nodes.map((node) => (
+            <li key={node} className="flex items-center gap-3">
+              <code className="app-data text-bone min-w-0 flex-1 truncate">{node}</code>
+              <select
+                value={faults[node] ?? ''}
+                onChange={(e) => setFaults((f) => ({ ...f, [node]: e.target.value }))}
+                className="bg-ink-deep border border-rule focus:border-copper outline-none px-2 py-1 app-micro text-bone"
+              >
+                <option value="">{m.faults_none()}</option>
+                <option value="timeout">timeout</option>
+                <option value="500">500</option>
+                <option value="malformed">malformed</option>
+              </select>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-2 mt-3">
+          {envs.map((env) => (
+            <Btn
+              key={env}
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void runTest(env)}
+            >
+              <FlaskConical className="size-3.5" />
+              {m.faults_run({ env })}
+            </Btn>
+          ))}
+        </div>
+      </section>
     </div>
   )
 }

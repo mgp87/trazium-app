@@ -128,6 +128,12 @@ pub struct NewRun {
     /// matches. Ignored outside cassette mode.
     #[serde(default, rename = "driftPolicy")]
     pub drift_policy: Option<String>,
+
+    /* Faults to inject, by node: `{ "score": "timeout" }`. A testing tool —
+    the node produces the fault instead of executing, so the workflow's own
+    error path is what gets exercised. Absent for an ordinary run. */
+    #[serde(default)]
+    pub faults: Option<std::collections::BTreeMap<String, String>>,
 }
 
 fn default_env() -> String {
@@ -149,6 +155,8 @@ pub struct Start<'a> {
     pub input: serde_json::Value,
     /// `Some((body_hash, policy))` when this run replays a cassette.
     pub cassette: Option<(String, String)>,
+    /// Faults to inject, by node, as JSON. `None` for an ordinary run.
+    pub faults: Option<serde_json::Value>,
 }
 
 pub async fn start_run(
@@ -164,6 +172,7 @@ pub async fn start_run(
         trigger,
         input,
         cassette,
+        faults,
     } = start;
 
     /* Refused before anything is written. A kill-switch that let runs be
@@ -242,6 +251,13 @@ pub async fn start_run(
             .execute(&mut *tx)
             .await?;
     }
+    if let Some(faults) = &faults {
+        sqlx::query("UPDATE runs SET faults = $2 WHERE id = $1")
+            .bind(id)
+            .bind(faults)
+            .execute(&mut *tx)
+            .await?;
+    }
 
     /* The run and its place in the queue, together. A run that existed without
     a queue entry would be a run nobody was going to start. */
@@ -303,6 +319,24 @@ pub async fn create(
         None => (None, input.input),
     };
 
+    /* Faults are validated at the door: an unknown kind is a typo, and a typo
+    in a test setup that silently does nothing is a test that passes for the
+    wrong reason. */
+    let faults = match &input.faults {
+        Some(map) if !map.is_empty() => {
+            for (node, kind) in map {
+                if !matches!(kind.as_str(), "timeout" | "500" | "malformed") {
+                    return Err(ApiError::BadRequest(format!(
+                        "fault `{kind}` on `{node}` is not one of timeout, 500, malformed"
+                    )));
+                }
+            }
+            Some(serde_json::to_value(map).unwrap_or_default())
+        }
+        _ => None,
+    };
+    let is_test = cassette.is_some() || faults.is_some();
+
     let id = start_run(
         &mut tx,
         &store,
@@ -311,13 +345,10 @@ pub async fn create(
             actor: &auth.actor(),
             workflow: &input.workflow,
             env: &input.env,
-            trigger: if cassette.is_some() {
-                "cassette"
-            } else {
-                "manual"
-            },
+            trigger: if is_test { "cassette" } else { "manual" },
             input: run_input,
             cassette,
+            faults,
         },
     )
     .await?;
@@ -890,6 +921,7 @@ async fn fire(pool: &PgPool, store: &PayloadStore, due: &schedule::Due) -> ApiRe
             trigger: "cron",
             input: serde_json::json!({}),
             cassette: None,
+            faults: None,
         },
     )
     .await?;

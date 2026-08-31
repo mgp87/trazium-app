@@ -51,11 +51,15 @@ nodes:
       base_url: {base}
       credentials: "{{{{secrets.model_key}}}}"
       prompt: "{prompt}"
+  - id: check
+    type: validate.assert
+    config: {{ path: response, equals: "advance: strong candidate" }}
   - id: done
     type: logic.merge
 edges:
   - {{ from: inbound, to: score }}
-  - {{ from: score, to: done }}
+  - {{ from: score, to: check }}
+  - {{ from: check, to: done }}
 "#
     )
 }
@@ -390,6 +394,201 @@ async fn call(
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+/// The fault matrix: three faults at one node, three visible behaviours.
+///
+/// Injected at `score`, the model node — so no external call is made in any of
+/// them, and the difference is entirely in the workflow's own error path.
+#[tokio::test]
+async fn faults_produce_three_visible_behaviours() {
+    let Ok(admin_url) = std::env::var("TEST_DATABASE_URL") else {
+        eprintln!("TEST_DATABASE_URL unset — skipping the database tests");
+        return;
+    };
+
+    CALLS.store(0, Ordering::SeqCst);
+    let model = model().await;
+    unsafe { std::env::set_var("TRAZIUM_ALLOW_INTERNAL_BASE_URLS", "1") };
+    unsafe {
+        std::env::set_var(
+            "TRAZIUM_MASTER_KEY",
+            trazium_core::crypto::generate_master_key(),
+        );
+    }
+
+    let db = "trazium_fault_test";
+    let (authority, _) = admin_url.rsplit_once('/').expect("url with a database");
+    let host = authority
+        .rsplit_once('@')
+        .map(|(_, h)| h)
+        .unwrap_or_else(|| authority.trim_start_matches("postgres://"));
+    let owner_url = format!("{authority}/{db}");
+    let app_url = format!("postgres://trazium_app:trazium_app@{host}/{db}");
+
+    let admin = PgPool::connect(&admin_url).await.expect("connect admin");
+    sqlx::query(&format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"))
+        .execute(&admin)
+        .await
+        .expect("drop");
+    sqlx::query(&format!("CREATE DATABASE {db}"))
+        .execute(&admin)
+        .await
+        .expect("create");
+    admin.close().await;
+    api::db::migrate(&owner_url).await.expect("migrations");
+
+    let owner = PgPool::connect(&owner_url).await.expect("connect owner");
+    let org: Uuid =
+        sqlx::query_scalar("INSERT INTO orgs (name, slug) VALUES ('Acme','fault') RETURNING id")
+            .fetch_one(&owner)
+            .await
+            .expect("org");
+    sqlx::query(
+        "INSERT INTO workflows (org_id, slug, name, created_by, updated_by)
+         VALUES ($1, 'screening', 'Screening', 'test', 'test')",
+    )
+    .bind(org)
+    .execute(&owner)
+    .await
+    .expect("workflow");
+    let key = seed_key(&owner, org, &["read", "write", "deploy", "admin"]).await;
+
+    let app = app_of(&app_url).await;
+    let (status, body) = call(
+        &app,
+        "PUT",
+        "/v1/secrets/model_key",
+        &key,
+        Some(&json!({ "env": "prod", "value": KEY })),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+
+    trazium_runtime::queue::start(
+        &api::db::connect(&app_url),
+        &STORE.get_or_init(store).clone(),
+        2,
+    );
+
+    // Deploy once; every run below is against the same live definition.
+    deploy(&app, &key, &definition(&model, "Score {{ input.name }}")).await;
+
+    // The clean baseline, so the faults are read against something that works.
+    let clean = run_with(&app, &key, None).await;
+    assert_eq!(
+        clean["state"], "completed",
+        "the workflow works when nothing fails: {clean}"
+    );
+    // Everything below is a fault run, and a fault replaces the call — so from
+    // here the model must never be touched again.
+    let before_faults = CALLS.load(Ordering::SeqCst);
+
+    /* timeout and 500: the faulted node fails, and the run fails there. The two
+    carry different reasons, because a workflow author debugging one wants to
+    know which happened. */
+    for (fault, needle) in [("timeout", "timed out"), ("500", "500")] {
+        let run = run_with(&app, &key, Some(json!({ "score": fault }))).await;
+        assert_eq!(run["state"], "failed", "{fault}: {run}");
+        let events = events_of(&app, &key, run["id"].as_str().unwrap()).await;
+
+        assert!(
+            events.iter().any(|e| e["type"] == "fault.injected"
+                && e["node"] == "score"
+                && e["payload"]["fault"] == fault),
+            "{fault}: the injection is in the log at the node: {events:?}"
+        );
+        let failed = events
+            .iter()
+            .find(|e| e["type"] == "run.failed")
+            .expect("a failure");
+        assert!(
+            failed["payload"]["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(needle),
+            "{fault}: the reason says what happened: {}",
+            failed["payload"]["error"]
+        );
+        // The node after the fault never ran — the run stopped where it broke.
+        assert!(
+            !events
+                .iter()
+                .any(|e| e["type"] == "step.completed" && e["node"] == "check"),
+            "{fault}: nothing downstream of the fault ran"
+        );
+    }
+
+    /* malformed: the node *succeeds* with garbage, and the failure surfaces
+    downstream — at `check`, the validate that the malformed output no longer
+    satisfies. A different node, and a different lesson: this is the one that
+    tests whether the workflow guards its own inputs. */
+    let run = run_with(&app, &key, Some(json!({ "score": "malformed" }))).await;
+    assert_eq!(run["state"], "failed", "malformed: {run}");
+    let events = events_of(&app, &key, run["id"].as_str().unwrap()).await;
+    let types: Vec<(&str, &str)> = events
+        .iter()
+        .map(|e| {
+            (
+                e["type"].as_str().unwrap_or(""),
+                e["node"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    assert!(
+        events
+            .iter()
+            .any(|e| e["type"] == "step.completed" && e["node"] == "score"),
+        "malformed: the faulted node completed rather than failing: {types:?}"
+    );
+    let failed = events
+        .iter()
+        .find(|e| e["type"] == "run.failed")
+        .expect("a failure");
+    assert_eq!(
+        failed["node"], "check",
+        "malformed: the failure surfaced at the downstream guard, not at the fault: {failed}"
+    );
+
+    // The whole matrix, and not one external call across any of it.
+    assert_eq!(
+        CALLS.load(Ordering::SeqCst),
+        before_faults,
+        "a fault replaces the call, so a fault run touches nothing external"
+    );
+
+    owner.close().await;
+}
+
+/// Deploy a definition and promote it to prod.
+async fn deploy(app: &Router, key: &str, definition: &str) {
+    let (_, body) = call(
+        app,
+        "POST",
+        "/v1/definitions",
+        key,
+        Some(&json!(definition)),
+    )
+    .await;
+    let hash = body["defHash"].as_str().expect("hash").to_string();
+    call(
+        app,
+        "PUT",
+        "/v1/workflows/screening/refs/prod",
+        key,
+        Some(&json!({ "defHash": hash })),
+    )
+    .await;
+}
+
+/// Start a run, optionally with faults, and wait for it to settle.
+async fn run_with(app: &Router, key: &str, faults: Option<Value>) -> Value {
+    let mut body = json!({ "workflow": "screening", "input": { "name": "Ada" } });
+    if let Some(faults) = faults {
+        body["faults"] = faults;
+    }
+    let (_, run) = call(app, "POST", "/v1/runs", key, Some(&body)).await;
+    await_end(app, key, run["id"].as_str().expect("id")).await
 }
 
 async fn seed_key(owner: &PgPool, org: Uuid, scopes: &[&str]) -> String {

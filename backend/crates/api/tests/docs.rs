@@ -157,21 +157,43 @@ fn the_node_reference_does_not_promise_more_than_the_engine_runs() {
         .collect();
 
     /* What the engine dispatches: the match arms of `run_pure` and `run_node`,
-    which is the only place a node kind becomes something that runs. */
-    /* A match arm, which is how a kind becomes something that runs:
-    `"model.llm" => call_model(...)`. Read as text because the alternative
-    is a macro that both sides have to remember to use. */
-    let dispatched: BTreeSet<String> = engine
-        .lines()
-        .filter_map(|line| {
-            let (before, _) = line.split_once("=>")?;
-            let quoted = before.trim().strip_prefix('"')?.strip_suffix('"')?;
-            (quoted.contains('.') || quoted == "approval").then(|| quoted.to_string())
-        })
-        .collect();
+    which is the only place a node kind becomes something that runs.
+    `"model.llm" => call_model(...)`, read as text because the alternative is a
+    macro both sides have to remember to use.
+
+    Scoped to `match node.kind` rather than to the whole file. It used to take
+    any quoted dotted string before a `=>` anywhere in the engine, which held
+    right up until something else in there matched on strings with dots in them
+    — and then `run.pause_requested` was reported as an undocumented node type.
+    A test that is wrong about what it is reading teaches people to ignore
+    it. */
+    let mut dispatched: BTreeSet<String> = BTreeSet::new();
+    let mut depth = 0usize;
+    for line in engine.lines() {
+        if depth == 0 {
+            if line.contains("match node.kind") {
+                depth = 1;
+            }
+            continue;
+        }
+        /* Following the braces rather than trusting indentation: an arm's own
+        block is nested, and the match ends when its brace closes. */
+        depth = depth + line.matches('{').count() - line.matches('}').count().min(depth);
+        if depth == 0 {
+            continue;
+        }
+        if let Some((before, _)) = line.split_once("=>")
+            && let Some(quoted) = before
+                .trim()
+                .strip_prefix('"')
+                .and_then(|q| q.strip_suffix('"'))
+            && (quoted.contains('.') || quoted == "approval")
+        {
+            dispatched.insert(quoted.to_string());
+        }
+    }
 
     // Triggers are dispatched by prefix rather than one arm each.
-    let mut dispatched = dispatched;
     if engine.contains(r#"k.starts_with("trigger.")"#) {
         dispatched.insert("trigger".into());
     }

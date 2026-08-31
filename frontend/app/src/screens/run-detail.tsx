@@ -1,8 +1,9 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { AlertTriangle, ArrowLeft, Ban, RotateCcw, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AgentSpend } from '#/components/agent-spend'
 import { Code } from '#/components/code'
+import { RunControls } from '#/components/run-controls'
 import { RunTrace } from '#/components/run-trace'
 import { Btn, Hash, PageHeader, Panel, StateStamp, Table, Td, Th } from '#/components/ui'
 import { type AgentRun, agentTurns } from '#/lib/agent'
@@ -137,12 +138,7 @@ export function RunDetailScreen({
                 {m.run_replay()}
               </Btn>
             )}
-            {(run.state === 'running' || run.state === 'waiting_approval') && (
-              <Btn size="sm" variant="danger">
-                <Ban className="size-3.5" />
-                {m.common_cancel()}
-              </Btn>
-            )}
+            <RunControls run={run} />
             <Btn size="sm" variant="primary">
               <ShieldCheck className="size-3.5" />
               {m.run_verify_run()}

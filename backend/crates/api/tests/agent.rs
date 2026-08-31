@@ -13,7 +13,9 @@
 //!      tool leaving no step behind, not by reading a message;
 //!   6. the loop (F-151): twenty iterations whose context does not grow
 //!      without bound, and a run that ends because its output satisfied a
-//!      schema rather than because the model went quiet.
+//!      schema rather than because the model went quiet;
+//!   7. the brake (F-152): a person stopping an agent mid-loop, and the run
+//!      carrying on from exactly where it was when they let it go.
 //!
 //! The model is a real HTTP server that plays a scripted agent: two tool calls,
 //! then an answer. Scripted rather than random, because what is being tested is
@@ -397,7 +399,164 @@ async fn an_agent_reaches_for_its_tools_and_every_turn_is_evidence() {
         "the unsatisfying answer cost a turn rather than ending the run"
     );
 
+    // -------------------------------------------------------- 7. the brake
+    /* A person stops an agent that is mid-loop. Each turn of this model takes
+    long enough that the run is genuinely in flight when the button is pressed
+    — which is the only way to measure what the checkpoint is worth. */
+    let patient = slow_model().await;
+    let id = deploy_and_start(&app, &key, &long_running(&patient)).await;
+
+    // Let it get a few turns in, so this is an interruption and not a refusal.
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+
+    let asked_at = std::time::Instant::now();
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/v1/runs/{id}/pause"),
+        &key,
+        Some(&json!({ "reason": "spending more than it should" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    /* The claim: a stop lands at the next checkpoint, not at the end of the
+    loop. Between iterations rather than between steps, because one agent step
+    is the whole loop and waiting for it would be waiting for the thing you are
+    trying to stop. */
+    let mut landed = None;
+    while asked_at.elapsed() < std::time::Duration::from_secs(2) {
+        let (_, run) = call(&app, "GET", &format!("/v1/runs/{id}"), &key, None).await;
+        if run["state"] == "paused" {
+            landed = Some(asked_at.elapsed());
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    let landed = landed.unwrap_or_else(|| {
+        panic!("the run did not stop within two seconds of being asked");
+    });
+    assert!(landed < std::time::Duration::from_secs(2), "{landed:?}");
+
+    let events = events_of(&app, &key, &id).await;
+    let paused = events
+        .iter()
+        .find(|e| e["type"] == "agent.paused")
+        .expect("the agent recorded that it was stopped mid-loop, not between steps");
+    assert_eq!(
+        paused["payload"]["reason"], "spending more than it should",
+        "the reason is in the chain: an intervention nobody explained is not evidence"
+    );
+    assert!(
+        !paused["payload"]["actor"]
+            .as_str()
+            .unwrap_or_default()
+            .is_empty(),
+        "and so is who did it: {paused}"
+    );
+
+    /* The conversation went with it, which is what makes a resume a
+    continuation rather than a second run calling every tool again. */
+    let carried = paused["payload"]["iteration"].as_i64().unwrap_or(0);
+    assert!(carried > 0, "it had done work before it stopped: {paused}");
+
+    let turns_before = events
+        .iter()
+        .filter(|e| e["type"] == "agent.decision")
+        .count();
+
+    /* Resuming needs no reason: letting work carry on requires no defence. */
+    let (status, resumed) = call(
+        &app,
+        "POST",
+        &format!("/v1/runs/{id}/resume"),
+        &key,
+        Some(&json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{resumed}");
+    assert_eq!(resumed["state"], "pending", "back in the queue");
+
+    let ended = await_end(&app, &key, &id).await;
+    let events = events_of(&app, &key, &id).await;
+
+    /* It carried on rather than starting again. The iteration counter is the
+    proof: a fresh loop would have begun at 1, and the tools it had already
+    called would have been called a second time. */
+    let after: Vec<i64> = events
+        .iter()
+        .filter(|e| e["type"] == "agent.decision")
+        .filter_map(|e| e["payload"]["iteration"].as_i64())
+        .collect();
+    assert!(
+        after.len() > turns_before,
+        "it did more work after being let go: {after:?}"
+    );
+    assert_eq!(
+        after,
+        (1..=after.len() as i64).collect::<Vec<_>>(),
+        "and the turns continue rather than restarting: {after:?}"
+    );
+
+    /* Both asks stay in the chain. Who stopped this and who let it go again is
+    a question the log answers, not one that depends on somebody remembering. */
+    let asks: Vec<&str> = events
+        .iter()
+        .filter_map(|e| e["type"].as_str())
+        .filter(|t| t.starts_with("run.pause") || t.starts_with("run.resume"))
+        .collect();
+    assert_eq!(
+        asks,
+        vec!["run.pause_requested", "run.paused", "run.resume_requested"]
+    );
+
+    // And a run that is not paused has nothing to resume.
+    let (refused, why) = call(
+        &app,
+        "POST",
+        &format!("/v1/runs/{id}/resume"),
+        &key,
+        Some(&json!({})),
+    )
+    .await;
+    assert_eq!(refused, StatusCode::BAD_REQUEST, "{ended} {why}");
+
     owner.close().await;
+}
+
+/// Never finishes on its own, and takes its time. What a person is for.
+async fn slow_model() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let base = format!("http://{}", listener.local_addr().expect("addr"));
+
+    let app = Router::new().route(
+        "/v1/messages",
+        post(|req: AxumRequest| async move {
+            let _ = axum::body::to_bytes(req.into_body(), 1 << 20).await;
+            /* Slow enough that the run is genuinely in flight when somebody
+            presses the button, and fast enough that the checkpoint's two
+            seconds is a real bound rather than a formality. */
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            (
+                StatusCode::OK,
+                AxumJson(json!({
+                    "content": [
+                        { "type": "text", "text": "Still going." },
+                        { "type": "tool_use", "id": "u", "name": "step", "input": {} },
+                    ],
+                    "model": "claude-sonnet-4-5-20260101",
+                    "usage": { "input_tokens": 40, "output_tokens": 10 },
+                })),
+            )
+        }),
+    );
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.ok();
+    });
+    base
 }
 
 /// Twenty tool calls, and a context that grows with the conversation.
@@ -793,6 +952,51 @@ async fn deploy_and_run(app: &Router, key: &str, definition: &str) -> Value {
     .await;
 
     let id = run["id"].as_str().expect("id").to_string();
+    await_end(app, key, &id).await
+}
+
+/// Deploy and start, without waiting for it to finish.
+///
+/// What a person interrupting a run needs: the run has to still be running
+/// when they press the button.
+async fn deploy_and_start(app: &Router, key: &str, definition: &str) -> String {
+    let (status, body) = call(
+        app,
+        "POST",
+        "/v1/definitions",
+        key,
+        Some(&json!(definition)),
+    )
+    .await;
+    assert!(
+        status == StatusCode::CREATED || status == StatusCode::OK,
+        "{body}"
+    );
+    let hash = body["defHash"].as_str().expect("hash").to_string();
+    call(
+        app,
+        "PUT",
+        "/v1/workflows/screening/refs/prod",
+        key,
+        Some(&json!({ "defHash": hash })),
+    )
+    .await;
+
+    let (_, run) = call(
+        app,
+        "POST",
+        "/v1/runs",
+        key,
+        Some(&json!({
+            "workflow": "screening",
+            "input": { "candidate": { "name": "Ada" } },
+        })),
+    )
+    .await;
+    run["id"].as_str().expect("id").to_string()
+}
+
+async fn await_end(app: &Router, key: &str, id: &str) -> Value {
     for _ in 0..400 {
         let (_, run) = call(app, "GET", &format!("/v1/runs/{id}"), key, None).await;
         if matches!(

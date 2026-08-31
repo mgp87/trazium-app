@@ -258,6 +258,31 @@ impl Client {
             .await
     }
 
+    /// Pause, resume or stop a run, and say what it became.
+    ///
+    /// One method for the three because they differ only in the verb — and a
+    /// reason, which the API requires for the two that stop work. An
+    /// intervention nobody explained is not evidence a year later.
+    pub async fn intervene(&self, run: &str, what: &str, reason: &str) -> Result<String> {
+        let answer = self
+            .send(
+                reqwest::Method::POST,
+                &format!("/v1/runs/{run}/{what}"),
+                Some((
+                    "application/json",
+                    serde_json::json!({ "reason": reason }).to_string(),
+                )),
+            )
+            .await?;
+        Ok(format!(
+            "{run}  {}",
+            answer
+                .get("state")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unknown")
+        ))
+    }
+
     pub async fn runs(&self, filter: &str) -> Result<Vec<serde_json::Value>> {
         Ok(self
             .send(reqwest::Method::GET, &format!("/v1/runs{filter}"), None)

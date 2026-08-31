@@ -50,7 +50,9 @@ a person to read.
 | `GET` | `/v1/runs` | `read` — newest first. `?workflow=` `?env=` `?state=` `?parent=` `?limit=` |
 | `POST` | `/v1/runs` | `write` — start one. Returns **202** as soon as it exists, not when it finishes. |
 | `GET` | `/v1/runs/{id}` | `read` |
-| `POST` | `/v1/runs/{id}/cancel` | `write` — asks rather than kills; the engine stops at the next step boundary. |
+| `POST` | `/v1/runs/{id}/cancel` | `write` — asks rather than kills; the engine stops at its next checkpoint. Needs a `reason`. |
+| `POST` | `/v1/runs/{id}/pause` | `write` — the same signal, resumable. Needs a `reason`. |
+| `POST` | `/v1/runs/{id}/resume` | `write` — continues from exactly where it stopped. |
 | `POST` | `/v1/runs/{id}/replay` | `write` — `{"fromSeq": 87}`. A new run that carries what it does not re-execute. |
 | `GET` | `/v1/runs/{id}/events` | `read` — the chain, `?after=` `?limit=` |
 | `POST` | `/v1/runs/{id}/verify` | `read` — walks the chain. `exitCode` 0 or 1. |

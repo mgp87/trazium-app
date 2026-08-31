@@ -42,6 +42,7 @@ const STATES: RunState[] = [
 const STATE_LABEL: Record<RunState, () => string> = {
   running: m.state_running,
   waiting_approval: m.state_waiting_approval,
+  paused: m.state_paused,
   completed: m.state_completed,
   failed: m.state_failed,
   cancelled: m.state_cancelled,

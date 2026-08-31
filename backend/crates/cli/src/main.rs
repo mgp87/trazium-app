@@ -63,6 +63,31 @@ enum Command {
         #[command(subcommand)]
         action: SecretAction,
     },
+    /// Stop a run, at its next safe point.
+    ///
+    /// Cooperative: nothing is killed. The run stops between steps — and for
+    /// an agent, between iterations — so the log never says it was doing
+    /// something it never finished.
+    Kill {
+        /// The run to stop.
+        run: String,
+        /// Why. Required: an intervention nobody explained is not evidence.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Stop a run without ending it. It can be resumed where it was.
+    Pause {
+        run: String,
+        #[arg(long)]
+        reason: String,
+    },
+    /// Let a paused run carry on from exactly where it stopped.
+    Resume {
+        run: String,
+        /// Optional here: letting work continue needs no defence.
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
     /// What has executed, newest first.
     Runs {
         /// Only this workflow.
@@ -190,6 +215,18 @@ async fn run(cli: Cli) -> anyhow::Result<i32> {
                 println!("{}", set_secret(&client, &name, &env).await?);
             }
         },
+        Command::Kill { run, reason } => {
+            let client = Client::new(Config::load()?);
+            println!("{}", client.intervene(&run, "cancel", &reason).await?);
+        }
+        Command::Pause { run, reason } => {
+            let client = Client::new(Config::load()?);
+            println!("{}", client.intervene(&run, "pause", &reason).await?);
+        }
+        Command::Resume { run, reason } => {
+            let client = Client::new(Config::load()?);
+            println!("{}", client.intervene(&run, "resume", &reason).await?);
+        }
         Command::Runs {
             workflow,
             state,

@@ -242,6 +242,10 @@ const STATE_TONE: Record<RunState, 'ok' | 'bad' | 'wait' | 'neutral'> = {
   running: 'wait',
   pending: 'neutral',
   waiting_approval: 'wait',
+  /* A pause is a person's doing, not the workflow's. It reads as waiting
+     because that is what it is — but it is somebody waiting to decide, not the
+     run waiting to be told. */
+  paused: 'wait',
 }
 
 const STATE_LABEL: Record<RunState, () => string> = {
@@ -251,6 +255,7 @@ const STATE_LABEL: Record<RunState, () => string> = {
   running: m.state_running,
   pending: m.state_pending,
   waiting_approval: m.state_waiting_approval,
+  paused: m.state_paused,
 }
 
 export function StateStamp({ state, className }: { state: RunState; className?: string }) {

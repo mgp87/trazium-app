@@ -506,21 +506,131 @@ pub async fn cancel(
     State(store): State<Arc<PayloadStore>>,
     auth: Principal,
     Path(id): Path<Uuid>,
+    body: Option<Json<Intervention>>,
+) -> ApiResult<Json<Run>> {
+    let org_id = auth.org_id();
+    let run = intervene(
+        pool.clone(),
+        store,
+        auth.clone(),
+        id,
+        "run.cancel_requested",
+        body,
+    )
+    .await?;
+
+    /* A run that has not started executing has no engine to notice, so the
+    cancellation is applied here. One that is running stops at its next
+    checkpoint and writes `run.cancelled` itself. A paused one has no engine
+    either — it is nobody's turn — so it ends here as well. */
+    if matches!(run.state.as_str(), "pending" | "paused") {
+        let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
+        sqlx::query("UPDATE runs SET state = 'cancelled', ended_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+
+        /* Read back rather than returned from before the update. A caller
+        told `pending` by the same call that ended the run would have to poll
+        to learn what it already knows. */
+        return get(State(pool), auth, Path(id)).await;
+    }
+    Ok(run)
+}
+
+/// A word from the person who intervened.
+#[derive(serde::Deserialize, Default)]
+pub struct Intervention {
+    /// Required for a pause or a stop, and not for politeness.
+    ///
+    /// An intervention is evidence. "Somebody stopped this run in March" is
+    /// not an answer anybody can act on a year later, and the person who knows
+    /// why is the person pressing the button.
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// `POST /v1/runs/{id}/pause`
+///
+/// Asks, like cancel. The request writes `run.pause_requested` and the engine
+/// stops at its next checkpoint — between steps, and for an agent also between
+/// iterations, because one step can be twenty model calls and a person who
+/// pressed stop should not wait for the whole loop.
+pub async fn pause(
+    State(pool): State<PgPool>,
+    State(store): State<Arc<PayloadStore>>,
+    auth: Principal,
+    Path(id): Path<Uuid>,
+    body: Option<Json<Intervention>>,
+) -> ApiResult<Json<Run>> {
+    intervene(pool, store, auth, id, "run.pause_requested", body).await
+}
+
+/// `POST /v1/runs/{id}/resume`
+///
+/// A resume does not delete the pause; it supersedes it. Both stay in the
+/// chain, so "who stopped this, and who let it go again" is a question the log
+/// answers rather than one that depends on somebody remembering.
+pub async fn resume(
+    State(pool): State<PgPool>,
+    State(store): State<Arc<PayloadStore>>,
+    auth: Principal,
+    Path(id): Path<Uuid>,
+    body: Option<Json<Intervention>>,
+) -> ApiResult<Json<Run>> {
+    intervene(pool, store, auth, id, "run.resume_requested", body).await
+}
+
+/// The one path for pause, resume and stop.
+///
+/// They differ in the event they write and in which states they make sense
+/// from; everything else — the tenant transaction, the actor, requeueing a run
+/// nobody is executing — is the same, and three copies of it would be three
+/// places for the actor to go missing from.
+async fn intervene(
+    pool: PgPool,
+    store: Arc<PayloadStore>,
+    auth: Principal,
+    id: Uuid,
+    event_type: &str,
+    body: Option<Json<Intervention>>,
 ) -> ApiResult<Json<Run>> {
     auth.require(Scope::Write)?;
     let org_id = auth.org_id();
+    let reason = body.map(|Json(b)| b.reason).unwrap_or_default();
+
+    let resuming = event_type == "run.resume_requested";
+    if !resuming && reason.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "stopping a run needs a reason: the intervention is evidence, and the person \
+             pressing the button is the one who knows why"
+                .into(),
+        ));
+    }
 
     let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
     let current: Option<String> = sqlx::query_scalar("SELECT state::text FROM runs WHERE id = $1")
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?;
-
     let Some(state) = current else {
         return Err(ApiError::NotFound);
     };
+
+    /* A run that has ended cannot be intervened in, and saying so is better
+    than accepting the request and doing nothing — a stop that silently did
+    nothing is how somebody believes a run was stopped. */
     if matches!(state.as_str(), "completed" | "failed" | "cancelled") {
         return Err(ApiError::BadRequest(format!("this run already {state}")));
+    }
+    if resuming && state != "paused" {
+        return Err(ApiError::BadRequest(format!(
+            "this run is {state}, not paused — there is nothing to resume"
+        )));
+    }
+    if state == "paused" && event_type == "run.pause_requested" {
+        return Err(ApiError::BadRequest("this run is already paused".into()));
     }
 
     append(
@@ -529,21 +639,36 @@ pub async fn cancel(
         org_id,
         NewEvent {
             run_id: id,
-            event_type: "run.cancel_requested".into(),
+            event_type: event_type.into(),
             actor: auth.actor(),
             node: None,
-            payload: serde_json::json!({}),
+            payload: serde_json::json!({ "reason": reason }),
         },
     )
     .await?;
+
+    if resuming {
+        /* Back into the queue, and back to `pending` so a worker will claim
+        it. The steps it already completed are in the log and are not repeated;
+        an agent that was mid-loop restores its conversation from the pause. */
+        sqlx::query("UPDATE runs SET state = 'pending' WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        trazium_runtime::queue::enqueue(&mut tx, org_id, id).await?;
+    }
     tx.commit().await?;
 
-    /* A run that has not started executing has no engine to notice, so the
-    cancellation is applied here. One that is running stops at its next
-    checkpoint and writes `run.cancelled` itself. */
-    if state == "pending" {
+    /* A run nobody is executing has no engine to notice, so the pause is
+    applied here. One that is running stops at its next checkpoint and writes
+    `run.paused` itself.
+
+    Only for a pause: cancelling a pending run ends it, which is `cancel`'s
+    own business below. Sharing this branch made a stop briefly park the run
+    instead. */
+    if event_type == "run.pause_requested" && state == "pending" {
         let mut tx = db::tenant_tx(&pool, &org_id.to_string()).await?;
-        sqlx::query("UPDATE runs SET state = 'cancelled', ended_at = now() WHERE id = $1")
+        sqlx::query("UPDATE runs SET state = 'paused' WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await?;

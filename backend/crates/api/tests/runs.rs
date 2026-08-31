@@ -271,12 +271,28 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
 
     // ----------------------------------------------------- 4. cancellation
     let waiting = start_run(&owner, org, &def_hash).await;
+    /* A reason is required. An intervention nobody explained is not evidence
+    a year later, and the person pressing the button is the one who knows. */
+    let (refused, _) = call(
+        &app,
+        "POST",
+        &format!("/v1/runs/{waiting}/cancel"),
+        &key,
+        Some(r#"{"reason":"  "}"#),
+    )
+    .await;
+    assert_eq!(
+        refused,
+        StatusCode::BAD_REQUEST,
+        "a blank reason is no reason"
+    );
+
     let (status, body) = call(
         &app,
         "POST",
         &format!("/v1/runs/{waiting}/cancel"),
         &key,
-        None,
+        Some(r#"{"reason":"started against the wrong environment"}"#),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

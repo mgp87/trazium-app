@@ -52,6 +52,7 @@ export type RunState =
   | 'pending'
   | 'running'
   | 'waiting_approval'
+  | 'paused'
   | 'completed'
   | 'failed'
   | 'cancelled'

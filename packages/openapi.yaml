@@ -191,12 +191,53 @@ paths:
       parameters: [{ $ref: '#/components/parameters/RunId' }]
       summary: Ask a run to stop
       description: |
-        Asks rather than kills. The engine stops at its next step boundary, so
-        a run never dies halfway through something. The event carries the actor,
-        which is what makes the intervention itself evidence.
+        Asks rather than kills. The engine stops at its next checkpoint —
+        between steps, and for an agent also between loop iterations — so a run
+        never dies halfway through something. The event carries the actor and
+        the reason, which is what makes the intervention itself evidence.
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Intervention' } }
       responses:
         '200': { description: The run, content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } } }
-        '400': { description: The run has already finished }
+        '400': { description: 'The run has already finished, or no reason was given' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/runs/{id}/pause:
+    post:
+      tags: [Runs]
+      parameters: [{ $ref: '#/components/parameters/RunId' }]
+      summary: Stop a run without ending it
+      description: |
+        The same cooperative signal as cancel, but resumable. A paused run holds
+        no concurrency slot; an agent paused mid-loop records its conversation,
+        so resuming continues it rather than starting a new one and calling
+        every tool a second time.
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Intervention' } }
+      responses:
+        '200': { description: The run, content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } } }
+        '400': { description: 'The run has finished or is already paused, or no reason was given' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/runs/{id}/resume:
+    post:
+      tags: [Runs]
+      parameters: [{ $ref: '#/components/parameters/RunId' }]
+      summary: Let a paused run carry on
+      description: |
+        Continues from exactly where it stopped. The resume does not delete the
+        pause — it supersedes it, and both stay in the chain, so who stopped a
+        run and who let it go again is a question the log answers.
+      requestBody:
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Intervention' } }
+      responses:
+        '200': { description: The run, content: { application/json: { schema: { $ref: '#/components/schemas/Run' } } } }
+        '400': { description: The run is not paused }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /v1/runs/{id}/replay:
@@ -734,6 +775,16 @@ components:
         name: { type: string }
         slug: { type: string }
         plan: { type: string }
+
+    Intervention:
+      type: object
+      description: |
+        Why a person intervened. Required for pause and cancel, optional for
+        resume: stopping work needs an explanation a year later, letting it
+        continue does not.
+      properties:
+        reason: { type: string }
+      required: [reason]
 
     Run:
       type: object

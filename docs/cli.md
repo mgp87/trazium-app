@@ -21,6 +21,7 @@ here can be done from a pipeline with `curl` and anything in the
 | `runs` | What has executed, newest first. `--watch` keeps it current. |
 | `logs` | One run, step by step. |
 | `diff` | What changed between two versions. |
+| `pause` · `resume` · `kill` | Stop a run without ending it, let it carry on, or stop it for good. |
 | `completions` | A completion script for your shell. |
 | `replay` | Run it again from the step that broke. |
 | `dash` | What is live, who moved it, and whether the record still adds up. |
@@ -202,6 +203,34 @@ pane has a *Compare* button on every version, which shows what changed between
 it and the canvas. Same two hashes, same answer — a reviewer reading the pull
 request and the author looking at the screen being told different stories is
 how a deploy goes out that nobody meant.
+
+## pause · resume · kill
+
+```bash
+trazium pause  019402f1-… --reason "spending more than it should"
+trazium resume 019402f1-…
+trazium kill   019402f1-… --reason "wrong environment"
+```
+
+**Nothing is killed.** All three ask, and the engine stops at its next
+checkpoint: between steps, and inside an agent also between loop iterations —
+one step can be twenty model calls and several minutes, and somebody who
+pressed stop should not wait for the whole loop. A run torn down mid-step is a
+run whose log says it was doing something it never finished, which is worse
+than one that took a second longer to stop.
+
+**`--reason` is required for the two that stop work**, and not for politeness.
+"Somebody stopped this run in March" is not an answer anybody can act on a year
+later, and the person pressing the button is the one who knows why. The reason
+and the actor go into the chain with the event, which is what makes an
+intervention evidence rather than an anecdote. Resuming needs no reason:
+letting work continue requires no defence.
+
+**A pause is not a failure and not an approval.** An approval is the workflow
+asking; a pause is a person interrupting. `resume` continues from exactly where
+it stopped — completed steps are in the log and are not repeated, and an agent
+that was paused mid-loop restores its conversation rather than starting a new
+one and calling every tool a second time.
 
 ## completions
 

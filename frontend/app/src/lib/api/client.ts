@@ -308,10 +308,34 @@ export async function startRun(input: {
   return checked('POST /v1/runs', runSchema, api.post('/v1/runs', input))
 }
 
-/** POST /v1/runs/:id/cancel — asks. The engine stops at its next step
-    boundary, so a run never dies halfway through something. */
-export async function cancelRun(id: string): Promise<Run> {
-  return checked(`POST /v1/runs/${id}/cancel`, runSchema, api.post(`/v1/runs/${id}/cancel`))
+/* Interventions. All three ask rather than kill: the engine stops at its next
+   checkpoint — between steps, and inside an agent also between loop iterations
+   — so a run never dies halfway through something.
+
+   A reason is required for the two that stop work, and the API refuses without
+   one. It is not politeness: "somebody stopped this run in March" is not an
+   answer anybody can act on a year later, and the reason goes into the chain
+   with the actor, which is what makes an intervention evidence. Resuming needs
+   none — letting work carry on requires no defence. */
+
+export async function cancelRun(id: string, reason: string): Promise<Run> {
+  return checked(
+    `POST /v1/runs/${id}/cancel`,
+    runSchema,
+    api.post(`/v1/runs/${id}/cancel`, { reason }),
+  )
+}
+
+export async function pauseRun(id: string, reason: string): Promise<Run> {
+  return checked(
+    `POST /v1/runs/${id}/pause`,
+    runSchema,
+    api.post(`/v1/runs/${id}/pause`, { reason }),
+  )
+}
+
+export async function resumeRun(id: string): Promise<Run> {
+  return checked(`POST /v1/runs/${id}/resume`, runSchema, api.post(`/v1/runs/${id}/resume`, {}))
 }
 
 /** GET /v1/runs/:id/events — the raw view's source. */

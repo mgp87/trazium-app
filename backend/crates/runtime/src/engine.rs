@@ -37,6 +37,10 @@ use crate::{
 /// suspends and a third arm on every `match` would exist for one case. The
 /// engine catches it immediately below; nothing else ever sees it.
 const WAITING: &str = "\u{0}waiting-for-a-person";
+/// A person pressed pause while an agent was mid-loop. The loop is in the log.
+const PAUSING: &str = "\u{0}paused-by-a-person";
+/// A person pressed stop while an agent was mid-loop.
+const CANCELLING: &str = "\u{0}cancelled-by-a-person";
 
 /// A run's state, which is a fold over its events. The names match the
 /// `run_state` enum in the schema and the states the app already renders.
@@ -45,6 +49,13 @@ pub enum State {
     Pending,
     Running,
     WaitingApproval,
+    /// Stopped by a person, and resumable.
+    ///
+    /// Not a kind of failure and not a kind of approval. An approval is the
+    /// workflow asking; a pause is somebody interrupting, and the difference
+    /// matters to everyone reading a list of runs — one is the design working,
+    /// the other is a person with a hand on the brake.
+    Paused,
     Completed,
     Failed,
     Cancelled,
@@ -56,6 +67,7 @@ impl State {
             Self::Pending => "pending",
             Self::Running => "running",
             Self::WaitingApproval => "waiting_approval",
+            Self::Paused => "paused",
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
@@ -225,10 +237,40 @@ pub async fn execute(
     let mut current = start_node(def)?.to_string();
 
     loop {
-        if cancelled(pool, run).await? {
-            emit(pool, store, run, "run.cancelled", None, json!({})).await?;
-            set_state(pool, run, State::Cancelled).await?;
-            return Ok(State::Cancelled);
+        /* The checkpoint. Between steps, so a run is never stopped halfway
+        through something — the intervention is bounded by how long one step
+        takes, not by how long the run has left. */
+        match control(pool, run).await? {
+            Control::Carry => {}
+            Control::Cancel { actor, reason } => {
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "run.cancelled",
+                    None,
+                    json!({ "actor": actor, "reason": reason }),
+                )
+                .await?;
+                set_state(pool, run, State::Cancelled).await?;
+                return Ok(State::Cancelled);
+            }
+            Control::Pause { actor, reason } => {
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "run.paused",
+                    Some(&current),
+                    /* Where it stopped, so the person who resumes it knows
+                    what did not happen yet. The steps already completed are
+                    in the log and are not repeated on resume. */
+                    json!({ "actor": actor, "reason": reason, "at": current }),
+                )
+                .await?;
+                set_state(pool, run, State::Paused).await?;
+                return Ok(State::Paused);
+            }
         }
 
         /* Checked between steps, like cancellation: a run is stopped at a
@@ -441,6 +483,14 @@ pub async fn execute(
                     .await?;
                     step
                 }
+                /* An agent stopped mid-loop because somebody asked it to.
+                The loop's state is already in `agent.paused`; this only ends
+                the run's turn, and the checkpoint at the top of the outer loop
+                writes `run.paused` on the next pass. Handing it back rather
+                than writing the ending here is what keeps one writer per
+                ending. */
+                Err(why) if why == PAUSING || why == CANCELLING => continue,
+
                 /* The pause. Recorded, parked, and — because the worker
                 releases its claim when this returns — not holding a
                 concurrency slot while a person thinks. */
@@ -1006,16 +1056,58 @@ pub async fn reusable_steps(
 
 /// Has somebody asked this run to stop? Read between steps, from the database,
 /// so the answer survives whichever process is executing.
-async fn cancelled(pool: &PgPool, run: &Run) -> Result<bool, EngineError> {
+/// What a person has asked this run to do, if anything.
+///
+/// Cooperative, and deliberately so. There is no signal sent to a process and
+/// nothing is killed: the request is an event, the engine reads it at a
+/// checkpoint, and stopping happens at a boundary where the run is coherent. A
+/// run torn down mid-step is a run whose log says it was doing something it
+/// never finished, which is worse than one that took two more seconds to stop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Control {
+    Carry,
+    Cancel { actor: String, reason: String },
+    Pause { actor: String, reason: String },
+}
+
+/// The last thing anybody asked for, resolved from the log.
+///
+/// The log is the truth here too: a resume is not the deletion of a pause, it
+/// is a later event that supersedes it. Which means the history of every
+/// intervention survives, and "who paused this, and who let it go again" is a
+/// question the chain answers.
+async fn control(pool: &PgPool, run: &Run) -> Result<Control, EngineError> {
     let mut tx = tenant_tx(pool, run.org_id).await?;
-    let asked: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM events WHERE run_id = $1 AND event_type = 'run.cancel_requested'",
+    let row: Option<(String, String, Value)> = sqlx::query_as(
+        "SELECT event_type, actor, payload FROM events
+         WHERE run_id = $1
+           AND event_type IN ('run.cancel_requested', 'run.pause_requested', 'run.resume_requested')
+         ORDER BY seq DESC LIMIT 1",
     )
     .bind(run.id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(asked > 0)
+
+    let Some((event_type, actor, payload)) = row else {
+        return Ok(Control::Carry);
+    };
+    let reason = payload
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+
+    Ok(match event_type.as_str() {
+        /* Cancellation is not superseded by a later resume: it is the end, and
+        a run that was cancelled and then resumed by a race should stay
+        cancelled. It only appears here as the newest event, so a cancel after
+        a resume wins and a resume after a cancel cannot happen — the API
+        refuses to resume a cancelled run. */
+        "run.cancel_requested" => Control::Cancel { actor, reason },
+        "run.pause_requested" => Control::Pause { actor, reason },
+        _ => Control::Carry,
+    })
 }
 
 async fn emit(
@@ -1391,7 +1483,60 @@ async fn run_agent(
 
     let policy = crate::agent::Policy::of(node)?;
 
+    /* A pause that landed in the middle of this loop last time. Restored
+    rather than restarted: an agent resumed from scratch would call every tool
+    it had already called, and a control that costs a second payment is a
+    control nobody uses. */
+    if let Some(resumed) = paused_loop(pool, store, run, &node.id)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        history = resumed.history;
+        transcript = resumed.transcript;
+        spent = resumed.spent;
+        iteration = resumed.iteration;
+        last_input_tokens = resumed.last_input_tokens;
+    }
+
     loop {
+        /* The second checkpoint. Between steps is not enough for an agent: one
+        step can be twenty model calls and several minutes, and a person who
+        pressed stop should not have to wait for the whole loop to finish. */
+        match control(pool, run).await.map_err(|e| e.to_string())? {
+            Control::Carry => {}
+            Control::Cancel { .. } => {
+                /* Handed back to the outer loop, which owns cancellation and
+                will write `run.cancelled` at its own checkpoint. Two writers
+                for one ending is how a log grows two of them. */
+                return Err(CANCELLING.to_string());
+            }
+            Control::Pause { actor, reason } => {
+                emit(
+                    pool,
+                    store,
+                    run,
+                    "agent.paused",
+                    Some(&node.id),
+                    json!({
+                        "actor": actor,
+                        "reason": reason,
+                        "iteration": iteration,
+                        "tokens": spent,
+                        /* The loop itself, so resuming continues the
+                        conversation rather than starting a new one. It is a
+                        payload like any other: large ones spill to the store
+                        and the chain keeps their hash. */
+                        "history": history,
+                        "transcript": transcript,
+                        "last_input_tokens": last_input_tokens,
+                    }),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                return Err(PAUSING.to_string());
+            }
+        }
+
         if let Some(why) = bounds.exceeded(iteration, spent) {
             /* A clean stop, with the transcript so far kept: an agent that hit
             its budget has still done work somebody needs to see. */
@@ -1793,6 +1938,75 @@ fn agent_metrics(
         }
     }
     metrics
+}
+
+/// Where an agent was when somebody paused it.
+///
+/// Read back from `agent.paused`, and only the newest one — a run paused and
+/// resumed three times continues from the third pause, not the first. Anything
+/// unreadable is `None`: resuming from a corrupted transcript would be worse
+/// than starting the loop again, and starting again is what the caller does.
+struct Resumed {
+    history: Vec<Value>,
+    transcript: Vec<Value>,
+    spent: i64,
+    iteration: i64,
+    last_input_tokens: i64,
+}
+
+async fn paused_loop(
+    pool: &PgPool,
+    store: &PayloadStore,
+    run: &Run,
+    node: &str,
+) -> Result<Option<Resumed>, EngineError> {
+    let mut tx = tenant_tx(pool, run.org_id).await?;
+    let row: Option<(Option<Value>, String)> = sqlx::query_as(
+        "SELECT payload, payload_hash FROM events
+         WHERE run_id = $1 AND node = $2 AND event_type = 'agent.paused'
+         ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(run.id)
+    .bind(node)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let Some((inline, hash)) = row else {
+        return Ok(None);
+    };
+
+    /* A conversation of any size spills to the store, and an agent's history
+    is exactly the payload that will. The column is NULL then and the hash is
+    its address there — which is inside the hashed event either way, so where
+    the bytes live changes nothing about what the chain covers. */
+    let payload = match inline {
+        Some(payload) => payload,
+        None => match store.get(&hash).await {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            /* Starting the loop again is the caller's fallback, and it is a
+            better answer than resuming from a conversation we could not
+            read. */
+            Err(_) => return Ok(None),
+        },
+    };
+
+    let list = |key: &str| -> Vec<Value> {
+        payload
+            .get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let number = |key: &str| payload.get(key).and_then(Value::as_i64).unwrap_or(0);
+
+    Ok(Some(Resumed {
+        history: list("history"),
+        transcript: list("transcript"),
+        spent: number("tokens"),
+        iteration: number("iteration"),
+        last_input_tokens: number("last_input_tokens"),
+    }))
 }
 
 /// The turns that are about to be dropped, in a paragraph.

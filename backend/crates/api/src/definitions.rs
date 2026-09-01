@@ -121,6 +121,26 @@ pub async fn create(
     .rows_affected()
         == 1;
 
+    /* The push is what creates the workflow. A definition names the workflow it
+    is a version of, so a container that only appeared after a separate call
+    would be a step every pipeline forgets exactly once — and the symptom is a
+    version nobody can promote. Policies have no container of their own: they
+    are bound to a workflow rather than being versions of one. */
+    if kind == "workflow"
+        && let Some(name) = content.get("name").and_then(|n| n.as_str())
+        && let Some(slug) = crate::workflows::slugify(name)
+    {
+        crate::workflows::upsert(
+            &mut tx,
+            auth.org_id(),
+            &slug,
+            name,
+            crate::workflows::trigger_of(&content),
+            &auth.actor(),
+        )
+        .await?;
+    }
+
     let stored = load(&mut tx, &def_hash).await?.expect("just written");
     tx.commit().await?;
 

@@ -31,6 +31,7 @@ pub mod runs;
 pub mod tokens;
 pub mod usage;
 pub mod verify;
+pub mod workflows;
 pub mod workos;
 
 use axum::{
@@ -116,6 +117,15 @@ fn routes() -> Router<AppState> {
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
         .route("/v1/environments", get(refs::environments))
+        .route(
+            "/v1/workflows",
+            get(workflows::list).post(workflows::create),
+        )
+        .route("/v1/workflows/{slug}", get(workflows::get))
+        .route(
+            "/v1/workflows/{slug}/draft",
+            get(workflows::get_draft).put(workflows::put_draft),
+        )
         .route("/v1/refs", get(refs::list))
         .route("/v1/workflows/{slug}/refs", get(refs::for_workflow))
         .route("/v1/workflows/{slug}/hooks", get(hooks::list))

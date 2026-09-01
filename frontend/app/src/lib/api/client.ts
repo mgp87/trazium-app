@@ -26,10 +26,12 @@ import {
   runEventSchema,
   runSchema,
   verifyResultSchema,
+  workflowDefinitionSchema,
   workflowRefSchema,
+  workflowSchema,
 } from '../schema'
 import * as fx from './fixtures'
-import { api } from './http'
+import { ApiError, api } from './http'
 import { getProfile, inviteToOrganization, listInvitations, revokeInvitation } from './session'
 import type {
   AlertChannel,
@@ -220,19 +222,29 @@ function inScopeOf(scope: Scope): (slug: string) => boolean {
   return (slug) => slugs.has(slug)
 }
 
-/** GET /v1/workflows?project= */
+/**
+ * GET /v1/workflows — every workflow, with what is live and how it has run.
+ *
+ * The project narrows server-side rather than here: a project is a column on
+ * the workflow, so the filter belongs where the rows are.
+ */
 export const listWorkflows = (scope?: Scope): Promise<Workflow[]> =>
-  resolve(fx.WORKFLOWS.filter((w) => inScopeOf(scope)(w.slug)))
+  checked(
+    'GET /v1/workflows',
+    z.array(workflowSchema) as unknown as z.ZodType<Workflow[]>,
+    api.get(`/v1/workflows${scope ? `?project=${encodeURIComponent(scope.slug)}` : ''}`),
+  )
 
 /** Every workflow, ignoring the scope. For pickers that must offer them all. */
-export const listAllWorkflows = (): Promise<Workflow[]> => resolve(fx.WORKFLOWS)
+export const listAllWorkflows = (): Promise<Workflow[]> => listWorkflows()
 
 /** GET /v1/workflows/:slug */
-export async function getWorkflow(slug: string): Promise<Workflow> {
-  const wf = fx.WORKFLOWS.find((w) => w.slug === slug)
-  if (!wf) throw new NotFoundError(`workflow ${slug}`)
-  return resolve(wf)
-}
+export const getWorkflow = (slug: string): Promise<Workflow> =>
+  checked(
+    `GET /v1/workflows/${slug}`,
+    workflowSchema as unknown as z.ZodType<Workflow>,
+    api.get(`/v1/workflows/${slug}`),
+  )
 
 /** GET /v1/definitions */
 export async function listDefinitions(): Promise<Definition[]> {
@@ -546,19 +558,36 @@ export async function deleteSecret(name: string): Promise<void> {
   await api.del(`/v1/secrets/${name}`)
 }
 
-/** The working copy the editor opens with. GET /v1/workflows/:slug/draft */
-export const getDefinitionDraft = (slug: string): Promise<WorkflowDefinition> =>
-  resolve(fx.draftFor(slug))
+/**
+ * The working copy the editor opens with. GET /v1/workflows/:slug/draft
+ *
+ * A workflow that has only ever been pushed has no draft — its graph is a
+ * version, not a working copy. The editor opens on what is live in that case,
+ * and falls back to an empty graph for a container created with neither.
+ */
+export async function getDefinitionDraft(slug: string): Promise<WorkflowDefinition> {
+  try {
+    return parseResponse(
+      `GET /v1/workflows/${slug}/draft`,
+      workflowDefinitionSchema as unknown as z.ZodType<WorkflowDefinition>,
+      await api.get(`/v1/workflows/${slug}/draft`),
+    )
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 404) throw error
+  }
+
+  const wf = await getWorkflow(slug)
+  const live = Object.values(wf.refs)[0]
+  if (live) return getDefinition(live)
+  /* The slug, not the name: a definition's `name` is slug-shaped, and it is
+     what the workflow will be called when this graph is first pushed. */
+  return { version: 1, name: wf.slug, nodes: [], edges: [] }
+}
 
 /** PUT /v1/workflows/:slug/draft — saves without promoting anything. */
 export async function saveDefinitionDraft(slug: string, def: WorkflowDefinition): Promise<number> {
-  fx.setDraft(slug, def)
-  const wf = fx.WORKFLOWS.find((w) => w.slug === slug)
-  if (!wf) throw new NotFoundError(`workflow ${slug}`)
-  wf.revision += 1
-  wf.updatedAt = new Date().toISOString()
-  wf.updatedBy = 'you'
-  return resolve(wf.revision)
+  const saved = (await api.put(`/v1/workflows/${slug}/draft`, def)) as { revision: number }
+  return saved.revision
 }
 
 export interface Webhook {
@@ -1093,29 +1122,22 @@ export async function createWorkflow(input: {
   definition?: WorkflowDefinition
 }): Promise<Workflow> {
   const slug = slugify(input.name)
-  if (fx.WORKFLOWS.some((w) => w.slug === slug)) throw new Error(`${slug} already exists`)
-  const workflow: Workflow = {
-    slug,
-    name: input.name.trim(),
-    description: input.description.trim(),
-    trigger: input.trigger,
-    refs: {},
-    revision: 1,
-    runs24h: 0,
-    failures24h: 0,
-    lastRunAt: null,
-    updatedBy: 'you',
-    updatedAt: new Date().toISOString(),
-  }
-  fx.WORKFLOWS.push(workflow)
-  fx.PROJECTS.find((p) => p.id === input.projectId)?.workflows.push(slug)
-  fx.setDraft(
-    slug,
-    input.definition
-      ? { ...input.definition, name: workflow.name }
-      : fx.blankDefinition(workflow.name, input.trigger),
+  /* The container and its first draft in one call: a workflow whose creation
+     succeeded and whose canvas did not would leave somebody looking at an
+     editor with nothing in it and no way to tell why. */
+  return checked(
+    'POST /v1/workflows',
+    workflowSchema as unknown as z.ZodType<Workflow>,
+    api.post('/v1/workflows', {
+      name: input.name.trim(),
+      description: input.description.trim(),
+      trigger: input.trigger,
+      project: fx.PROJECTS.find((p) => p.id === input.projectId)?.slug ?? null,
+      draft: input.definition
+        ? { ...input.definition, name: slug }
+        : fx.blankDefinition(slug, input.trigger),
+    }),
   )
-  return resolve(workflow)
 }
 
 /** Lowercase, hyphens, no leading or trailing punctuation. */

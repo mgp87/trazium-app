@@ -80,6 +80,25 @@ curl -X POST $API/v1/runs -H "authorization: Bearer $TOKEN" \
 Paginate events by `seq` and logs by the opaque `nextBefore` cursor. Both grow
 at the head, so an offset would walk backwards while you read it.
 
+## Workflows
+
+A workflow is the named container a version belongs to: the name people say
+out loud, what a ref points at, what a run reports against. It is created by
+the push — a definition carries a `name`, and its slug is that name — so there
+is no call to make before the first `POST /v1/definitions`. `POST` here is for
+somebody starting on an empty canvas rather than from a file.
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/workflows` | `read` — `?project=` narrows to one project. |
+| `POST` | `/v1/workflows` | `write` — `{"name", "description", "trigger", "project", "draft"}`. `409` when the slug is taken. |
+| `GET` | `/v1/workflows/{slug}` | `read` |
+| `GET` | `/v1/workflows/{slug}/draft` | `read` — the editor's working copy. `404` when nothing is saved. |
+| `PUT` | `/v1/workflows/{slug}/draft` | `write` — saves without promoting anything; returns the new `revision`. |
+
+The draft is the one mutable thing in this product: nothing is hashed, nothing
+is versioned, no event is written. It becomes a version when it is pushed.
+
 ## Definitions and refs
 
 | | | |

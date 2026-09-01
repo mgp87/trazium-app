@@ -157,6 +157,23 @@ export const definitionSchema = z.object({
   nodeCount: z.number().int().nonnegative(),
 })
 
+export const workflowSchema = z.object({
+  slug: z.string().min(1),
+  name: z.string(),
+  description: z.string(),
+  trigger: triggerKindSchema,
+  revision: z.number().int().nonnegative(),
+  /* Environment slug to the hash it points at. An environment nothing was ever
+     promoted to has no key rather than a null: "staging has never had this" and
+     "staging holds nothing" are the same sentence, and the map says it once. */
+  refs: z.record(environmentSchema, hashSchema),
+  runs24h: z.number().int().nonnegative(),
+  failures24h: z.number().int().nonnegative(),
+  lastRunAt: isoSchema.nullable(),
+  updatedBy: z.string(),
+  updatedAt: isoSchema,
+})
+
 export const workflowRefSchema = z.object({
   env: environmentSchema,
   hash: hashSchema.nullable(),

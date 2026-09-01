@@ -47,6 +47,8 @@ security:
 tags:
   - name: Runs
     description: Starting executions, reading them, and proving what happened.
+  - name: Workflows
+    description: The named container a version belongs to.
   - name: Definitions
     description: Versions, addressed by the hash of their canonical form.
   - name: Triggers
@@ -484,6 +486,83 @@ paths:
       summary: The organisation's ordered pipeline
       responses:
         '200': { description: Environments }
+
+  /v1/workflows:
+    get:
+      tags: [Workflows]
+      summary: Every workflow, with what is live and how it has run
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema: { type: string }
+          description: Narrow to one project, by slug.
+      responses:
+        '200':
+          description: Workflows
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Workflow' } } } }
+    post:
+      tags: [Workflows]
+      summary: Create an empty workflow
+      description: |
+        Only for somebody starting on a canvas. A push creates the container it
+        names, so a pipeline never needs this call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                trigger: { type: string, enum: [manual, webhook, cron] }
+                project: { type: [string, 'null'], description: 'Project slug.' }
+                draft: { type: object, description: 'A template graph the editor opens with.' }
+      responses:
+        '201':
+          description: Created
+          content: { application/json: { schema: { $ref: '#/components/schemas/Workflow' } } }
+        '409': { description: The slug is taken }
+
+  /v1/workflows/{slug}:
+    get:
+      tags: [Workflows]
+      summary: One workflow
+      parameters: [{ $ref: '#/components/parameters/Slug' }]
+      responses:
+        '200': { description: Workflow, content: { application/json: { schema: { $ref: '#/components/schemas/Workflow' } } } }
+        '404': { description: No such workflow }
+
+  /v1/workflows/{slug}/draft:
+    get:
+      tags: [Workflows]
+      summary: The editor's working copy
+      description: |
+        Mutable by design and the only mutable thing here: nothing is hashed,
+        nothing is versioned, no event is written. It becomes a version when it
+        is pushed.
+      parameters: [{ $ref: '#/components/parameters/Slug' }]
+      responses:
+        '200': { description: The draft graph, content: { application/json: { schema: { type: object } } } }
+        '404': { description: Nothing has been saved }
+    put:
+      tags: [Workflows]
+      summary: Save the working copy
+      parameters: [{ $ref: '#/components/parameters/Slug' }]
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { revision: { type: integer } }
 
   /v1/workflows/{slug}/refs:
     get:
@@ -1111,6 +1190,26 @@ components:
         name: { type: string }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
+
+    Workflow:
+      type: object
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        description: { type: string }
+        trigger: { type: string, enum: [manual, webhook, cron] }
+        revision:
+          type: integer
+          description: Human counter of draft saves. Not a version and not a hash.
+        refs:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/Hash' }
+          description: Environment slug to the hash it points at. An environment that has never been promoted to has no key.
+        runs24h: { type: integer }
+        failures24h: { type: integer }
+        lastRunAt: { type: [string, 'null'], format: date-time }
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
 
     Ref:
       type: object

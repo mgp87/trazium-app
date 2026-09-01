@@ -50,6 +50,12 @@ pub enum ApiError {
     #[error("{0}")]
     BadRequest(String),
 
+    /// The name is taken. Distinct from a bad request because the caller sent
+    /// nothing wrong — somebody else got there first, and the fix is a
+    /// different name rather than a corrected field.
+    #[error("{0}")]
+    Conflict(String),
+
     #[error("too many requests")]
     RateLimited,
 
@@ -88,6 +94,7 @@ impl ApiError {
             Self::NotOwner => (StatusCode::FORBIDDEN, "not_owner", self.to_string()),
             Self::QuotaExceeded(m) => (StatusCode::PAYMENT_REQUIRED, "quota_exceeded", m.clone()),
             Self::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m.clone()),
+            Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.clone()),
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",

@@ -875,6 +875,106 @@ pub async fn schedule_of(
     ))
 }
 
+/// One entry of the organisation's timetable.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Schedule {
+    pub id: Uuid,
+    pub workflow: String,
+    pub workflow_name: String,
+    pub env: String,
+    pub cron: String,
+    pub timezone: String,
+    pub enabled: bool,
+    pub last_run_at: Option<DateTime<Utc>>,
+    pub next_run_at: DateTime<Utc>,
+    pub created_by: String,
+}
+
+/// `GET /v1/schedules` — every cron entry in the organisation.
+///
+/// These rows are not authored. They are reconciled from what each environment
+/// points at: a workflow whose promoted definition has a `trigger.cron` node
+/// has a schedule, and one whose definition loses it stops having one within
+/// the minute. Timing is part of the version, which is why promoting a
+/// definition promotes its timing too — and why there is no endpoint here that
+/// creates one.
+pub async fn schedules(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Query(query): Query<crate::usage::ScopeQuery>,
+) -> ApiResult<Json<Vec<Schedule>>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let rows = sqlx::query(
+        "SELECT s.id, s.workflow_slug, w.name AS workflow_name, s.env_slug, s.cron,
+                s.timezone, s.enabled, s.last_run_at, s.next_run_at, s.created_by
+           FROM schedules s
+           JOIN workflows w ON w.org_id = s.org_id AND w.slug = s.workflow_slug
+          WHERE $1::text IS NULL
+             OR w.project_id = (SELECT id FROM projects WHERE slug = $1)
+          ORDER BY s.next_run_at",
+    )
+    .bind(&query.project)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(
+        rows.iter()
+            .map(|r| Schedule {
+                id: r.get("id"),
+                workflow: r.get("workflow_slug"),
+                workflow_name: r.get("workflow_name"),
+                env: r.get("env_slug"),
+                cron: r.get("cron"),
+                timezone: r.get("timezone"),
+                enabled: r.get("enabled"),
+                last_run_at: r.get("last_run_at"),
+                next_run_at: r.get("next_run_at"),
+                created_by: r.get("created_by"),
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Enablement {
+    pub enabled: bool,
+}
+
+/// `PATCH /v1/schedules/{id}` — pause a timetable entry, or let it run again.
+///
+/// The one thing about a schedule that is operational rather than versioned.
+/// Reconciling leaves it alone, so a schedule paused at 3am stays paused
+/// through the next deploy — which is the point: the person who paused it did
+/// not mean "until somebody promotes something".
+///
+/// Scoped `deploy`, because silencing a timetable changes what production does.
+pub async fn set_schedule_enabled(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Path(id): Path<Uuid>,
+    Json(input): Json<Enablement>,
+) -> ApiResult<StatusCode> {
+    auth.require(Scope::Deploy)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let changed = sqlx::query("UPDATE schedules SET enabled = $2 WHERE id = $1")
+        .bind(id)
+        .bind(input.enabled)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    tx.commit().await?;
+
+    if changed == 0 {
+        return Err(ApiError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// The ticker: reconcile what the environments point at, then fire whatever is
 /// due.
 ///

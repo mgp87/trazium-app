@@ -157,6 +157,19 @@ export const definitionSchema = z.object({
   nodeCount: z.number().int().nonnegative(),
 })
 
+export const scheduleSchema = z.object({
+  id: z.string().min(1),
+  workflow: z.string().min(1),
+  workflowName: z.string(),
+  env: environmentSchema,
+  cron: z.string().min(1),
+  timezone: z.string(),
+  enabled: z.boolean(),
+  lastRunAt: isoSchema.nullable(),
+  nextRunAt: isoSchema,
+  createdBy: z.string(),
+})
+
 export const grantSchema = z.object({
   memberId: z.string().min(1),
   role: roleSchema,

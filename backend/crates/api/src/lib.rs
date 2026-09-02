@@ -117,7 +117,10 @@ fn routes() -> Router<AppState> {
         .route("/v1/approvals/{run}/{seq}", post(approvals::decide))
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
-        .route("/v1/environments", get(refs::environments))
+        .route(
+            "/v1/environments",
+            get(refs::environments).post(refs::create_environment),
+        )
         .route("/v1/projects", get(projects::list).post(projects::create))
         .route(
             "/v1/projects/{id}",
@@ -137,6 +140,8 @@ fn routes() -> Router<AppState> {
         .route("/v1/workflows/{slug}/refs", get(refs::for_workflow))
         .route("/v1/workflows/{slug}/hooks", get(hooks::list))
         .route("/v1/workflows/{slug}/schedule", get(runs::schedule_of))
+        .route("/v1/schedules", get(runs::schedules))
+        .route("/v1/schedules/{id}", patch(runs::set_schedule_enabled))
         .route(
             "/v1/workflows/{slug}/hooks/{env}",
             put(hooks::create).delete(hooks::delete),

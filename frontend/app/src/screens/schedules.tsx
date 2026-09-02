@@ -1,69 +1,35 @@
 import { Link, useRouter } from '@tanstack/react-router'
-import { Plus } from 'lucide-react'
-import { useState } from 'react'
-import {
-  Btn,
-  Empty,
-  Field,
-  Input,
-  Modal,
-  PageHeader,
-  Select,
-  Stamp,
-  Table,
-  Td,
-  Th,
-} from '#/components/ui'
-import {
-  createSchedule,
-  listEnvironments,
-  listSchedules,
-  listWorkflows,
-  type Scope,
-  setScheduleEnabled,
-} from '#/lib/api/client'
+import { Btn, Empty, PageHeader, Stamp, Table, Td, Th } from '#/components/ui'
+import { listSchedules, type Scope, setScheduleEnabled } from '#/lib/api/client'
 import { relative } from '#/lib/format'
 import { useSpace } from '#/lib/space'
 import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 
-/* The zone list is short on purpose: a schedule that runs "at 02:00" needs to
-   say whose 02:00, and a full IANA picker is a list nobody reads. Anything
-   missing is a one-line addition. */
-const ZONES = ['UTC', 'Europe/Madrid', 'Europe/London', 'America/New_York', 'Asia/Singapore']
+/* There is no "new schedule" button, and that is the design rather than a gap.
+   A schedule is reconciled from what an environment points at: a promoted
+   definition with a `trigger.cron` node has one, and a definition that loses
+   the node stops having one within the minute. A button here would create a
+   row the reconciler deletes on its next pass — a control that undoes itself
+   is worse than no control. Pausing is the exception, because it is the one
+   thing about a schedule that is operational rather than versioned. */
 
 export async function loadSchedules(scope: Scope) {
-  return {
-    schedules: await listSchedules(scope),
-    workflows: await listWorkflows(scope),
-    environments: await listEnvironments(),
-  }
+  return { schedules: await listSchedules(scope) }
 }
 
-export function SchedulesScreen({
-  schedules,
-  workflows,
-  environments,
-}: Awaited<ReturnType<typeof loadSchedules>>) {
+export function SchedulesScreen({ schedules }: Awaited<ReturnType<typeof loadSchedules>>) {
   const space = useSpace()
   const router = useRouter()
   const locale = getLocale()
-  const [newOpen, setNewOpen] = useState(false)
-
-  const newButton = (
-    <Btn variant="primary" size="sm" onClick={() => setNewOpen(true)}>
-      <Plus className="size-3.5" />
-      {m.sched_new()}
-    </Btn>
-  )
 
   return (
     <>
-      <PageHeader title={m.sched_title()} subtitle={m.sched_subtitle()} actions={newButton} />
+      <PageHeader title={m.sched_title()} subtitle={m.sched_subtitle()} />
 
       {schedules.length === 0 ? (
-        <Empty title={m.sched_empty()} hint={m.sched_empty_hint()} action={newButton} />
+        <Empty title={m.sched_empty()} hint={m.sched_empty_hint()} />
       ) : (
         <Table>
           <thead>
@@ -131,127 +97,6 @@ export function SchedulesScreen({
           </tbody>
         </Table>
       )}
-
-      <NewScheduleDialog
-        open={newOpen}
-        workflows={workflows.map((w) => ({ slug: w.slug, name: w.name }))}
-        environments={environments
-          .filter((e) => e.kind !== 'draft')
-          .map((e) => ({ slug: e.slug, name: e.name }))}
-        onClose={() => setNewOpen(false)}
-        onCreated={() => router.invalidate()}
-      />
     </>
-  )
-}
-
-function NewScheduleDialog({
-  open,
-  workflows,
-  environments,
-  onClose,
-  onCreated,
-}: {
-  open: boolean
-  workflows: { slug: string; name: string }[]
-  environments: { slug: string; name: string }[]
-  onClose: () => void
-  onCreated: () => void
-}) {
-  const [workflow, setWorkflow] = useState(workflows[0]?.slug ?? '')
-  const [env, setEnv] = useState(environments[environments.length - 1]?.slug ?? '')
-  const [cron, setCron] = useState('0 2 * * *')
-  const [timezone, setTimezone] = useState('UTC')
-
-  /* Five whitespace-separated fields. The API validates properly; this only
-     stops an obviously wrong string reaching it. */
-  const cronLooksRight = cron.trim().split(/\s+/).length === 5
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={m.sched_new()}
-      description={m.sched_subtitle()}
-      footer={
-        <>
-          <Btn size="sm" variant="quiet" onClick={onClose}>
-            {m.common_cancel()}
-          </Btn>
-          <Btn
-            size="sm"
-            variant="primary"
-            disabled={!workflow || !cronLooksRight}
-            onClick={async () => {
-              await createSchedule({
-                workflow,
-                env,
-                cron: cron.trim(),
-                timezone,
-              })
-              onCreated()
-              onClose()
-            }}
-          >
-            {m.common_create()}
-          </Btn>
-        </>
-      }
-    >
-      <Field label={m.common_workflow()}>
-        <Select
-          value={workflow}
-          onChange={(e) => setWorkflow(e.target.value)}
-          className="w-full normal-case tracking-normal"
-        >
-          {workflows.map((w) => (
-            <option key={w.slug} value={w.slug}>
-              {w.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-
-      <Field label={m.common_environment()}>
-        <Select
-          value={env}
-          onChange={(e) => setEnv(e.target.value)}
-          className="w-full normal-case tracking-normal"
-        >
-          {environments.map((e) => (
-            <option key={e.slug} value={e.slug}>
-              {e.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-
-      <Field
-        label={m.sched_cron()}
-        hint={m.sched_cron_hint()}
-        error={cronLooksRight ? undefined : m.sched_cron_hint()}
-      >
-        <Input
-          value={cron}
-          onChange={(e) => setCron(e.target.value)}
-          spellCheck={false}
-          className="font-mono"
-        />
-      </Field>
-
-      <Field label={m.sched_timezone()}>
-        <Select
-          value={timezone}
-          onChange={(e) => setTimezone(e.target.value)}
-          className="w-full normal-case tracking-normal"
-        >
-          {ZONES.map((z) => (
-            <option key={z} value={z}>
-              {z}
-            </option>
-          ))}
-        </Select>
-      </Field>
-    </Modal>
   )
 }

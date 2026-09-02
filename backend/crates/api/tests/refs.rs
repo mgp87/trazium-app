@@ -311,6 +311,67 @@ async fn production_is_a_pointer_and_moving_it_is_evidence() {
         vec!["draft", "staging", "prod"],
         "in promotion order, the customer's own pipeline"
     );
+
+    // -------------------------------------------- a stage in the middle
+    /* Ranks are an order rather than an index. Staging was seeded at 50 and
+    prod at 100 — inserting after staging puts the new stage between them, and
+    the pipeline comes back renumbered from zero with the gaps gone. */
+    let admin = seed_token(&owner_again(&owner_url).await, org, &["admin"]).await;
+    let (status, added) = call(
+        &app,
+        "POST",
+        "/v1/environments",
+        Some(&admin),
+        Some(
+            &json!({"name": "Canary", "kind": "protected", "afterRank": 50, "description": "d"})
+                .to_string(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{added}");
+    assert_eq!(added["slug"], "canary");
+
+    let (_, body) = call(&app, "GET", "/v1/environments", Some(&pusher), None).await;
+    let stages: Vec<(&str, i64)> = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["slug"].as_str().unwrap(), e["rank"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(
+        stages,
+        vec![("draft", 0), ("staging", 1), ("canary", 2), ("prod", 3)],
+        "renumbered from zero, in the order somebody described"
+    );
+
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/v1/environments",
+        Some(&admin),
+        Some(&json!({"name": "canary", "kind": "standard", "afterRank": 0}).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/v1/environments",
+        Some(&admin),
+        Some(&json!({"name": "Sketch", "kind": "draft", "afterRank": 0}).to_string()),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "there is one draft and it is seeded"
+    );
+}
+
+/// A second owner connection, for a token minted after the first was closed.
+async fn owner_again(url: &str) -> PgPool {
+    PgPool::connect(url).await.expect("connect owner")
 }
 
 async fn promote(app: &Router, token: &str, env: &str, hash: &str) -> (StatusCode, Value) {

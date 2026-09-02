@@ -126,6 +126,7 @@ application remembers between visits.
 | `GET` | `/v1/workflows/{slug}/refs` | `read` — including the empty environments. |
 | `PUT` | `/v1/workflows/{slug}/refs/{env}` | `deploy` — `{"defHash": "…"}`. Moves the pointer, writes the event. |
 | `GET` | `/v1/environments` | `read` — the organisation's ordered pipeline. |
+| `POST` | `/v1/environments` | `admin` — `{"name", "kind", "description", "afterRank"}`. Ranks are an order: everything after the insertion point shifts up and the pipeline is renumbered from zero. |
 | `GET` | `/v1/schema/workflow-v1.json` | public — the JSON Schema, for editors. |
 | `GET` | `/v1/openapi.yaml` | public — the OpenAPI 3.1 contract, for whatever generates a client. |
 
@@ -146,9 +147,19 @@ does not have, and says which one.
 | `PUT` | `/v1/workflows/{slug}/hooks/{env}` | `deploy` — create or rotate. |
 | `DELETE` | `/v1/workflows/{slug}/hooks/{env}` | `deploy` |
 | `GET` | `/v1/workflows/{slug}/schedule` | `read` |
+| `GET` | `/v1/schedules` | `read` — `?project=`. Every cron entry in the organisation. |
+| `PATCH` | `/v1/schedules/{id}` | `deploy` — `{"enabled": false}`. Pause a timetable entry, or let it run again. |
 
 One token per workflow **and** environment: staging must not be able to fire
 production, and rotating one must not silently disable the other.
+
+A schedule is not authored. It is reconciled from what each environment points
+at: a promoted definition with a `trigger.cron` node has one, and a definition
+that loses the node stops having one within the minute. Timing is part of the
+version, which is why promoting a definition promotes its timing too — and why
+nothing here creates a schedule. `enabled` is the exception, and the only
+operational fact about a schedule: reconciling leaves it alone, so an entry
+paused at 3am stays paused through the next deploy.
 
 ## Approvals
 

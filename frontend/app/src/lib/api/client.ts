@@ -28,6 +28,7 @@ import {
   projectSchema,
   runEventSchema,
   runSchema,
+  scheduleSchema,
   tenantLimitsSchema,
   verifyResultSchema,
   workflowDefinitionSchema,
@@ -958,37 +959,29 @@ export async function acknowledgeAlert(id: string): Promise<void> {
   event.acknowledgedBy = 'you'
 }
 
-/** GET /v1/schedules */
+/**
+ * GET /v1/schedules — every cron entry in the organisation.
+ *
+ * Not authored, reconciled: a promoted definition with a `trigger.cron` node
+ * has a schedule and one that loses the node stops having one within the
+ * minute. Timing is part of the version, so there is nothing here that creates
+ * a schedule — promoting a definition promotes its timing too.
+ */
 export const listSchedules = (scope?: Scope): Promise<Schedule[]> =>
-  resolve(fx.SCHEDULES.filter((s) => inScopeOf(scope)(s.workflow)))
+  checked(
+    'GET /v1/schedules',
+    z.array(scheduleSchema) as unknown as z.ZodType<Schedule[]>,
+    api.get(`/v1/schedules${scoped(scope)}`),
+  )
 
-/** POST /v1/schedules */
-export async function createSchedule(input: {
-  workflow: string
-  env: string
-  cron: string
-  timezone: string
-}): Promise<Schedule> {
-  const wf = fx.WORKFLOWS.find((w) => w.slug === input.workflow)
-  if (!wf) throw new NotFoundError(`workflow ${input.workflow}`)
-  const schedule: Schedule = {
-    ...input,
-    id: `sch_${input.workflow}_${fx.SCHEDULES.length}`,
-    workflowName: wf.name,
-    enabled: true,
-    lastRunAt: null,
-    nextRunAt: new Date(Date.now() + 3_600_000).toISOString(),
-    createdBy: 'you',
-  }
-  fx.SCHEDULES.push(schedule)
-  return resolve(schedule)
-}
-
-/** PATCH /v1/schedules/:id */
+/**
+ * PATCH /v1/schedules/:id — pause an entry, or let it run again.
+ *
+ * The one operational fact about a schedule. Reconciling leaves it alone, so
+ * an entry paused at 3am stays paused through the next deploy.
+ */
 export async function setScheduleEnabled(id: string, enabled: boolean): Promise<void> {
-  const schedule = fx.SCHEDULES.find((s) => s.id === id)
-  if (!schedule) throw new NotFoundError(`schedule ${id}`)
-  schedule.enabled = enabled
+  await api.patch(`/v1/schedules/${id}`, { enabled })
 }
 
 /** GET /v1/org/permissions — the capability matrix the admin screen renders. */
@@ -1093,29 +1086,22 @@ export async function createSecret(input: {
 }
 
 /** POST /v1/environments */
-export async function createEnvironment(input: {
+export const createEnvironment = (input: {
   name: string
   kind: 'standard' | 'protected'
   description: string
   afterRank: number
-}): Promise<EnvironmentDef> {
-  const slug = slugify(input.name)
-  if (fx.ENVIRONMENTS.some((e) => e.slug === slug)) throw new Error(`${slug} already exists`)
-  const env: EnvironmentDef = {
-    slug,
-    name: input.name.trim(),
-    rank: input.afterRank + 0.5,
-    kind: input.kind,
-    mandatory: false,
-    description: input.description.trim(),
-  }
-  fx.ENVIRONMENTS.push(env)
-  // Ranks are an order, not an index. Re-number so the halves disappear.
-  fx.ENVIRONMENTS.sort((a, b) => a.rank - b.rank).forEach((e, i) => {
-    e.rank = i
-  })
-  return resolve(env)
-}
+}): Promise<EnvironmentDef> =>
+  checked(
+    'POST /v1/environments',
+    environmentDefSchema as unknown as z.ZodType<EnvironmentDef>,
+    api.post('/v1/environments', {
+      name: input.name.trim(),
+      kind: input.kind,
+      description: input.description.trim(),
+      afterRank: input.afterRank,
+    }),
+  )
 
 /** POST /v1/workflows */
 export async function createWorkflow(input: {

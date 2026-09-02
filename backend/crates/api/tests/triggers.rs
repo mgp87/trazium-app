@@ -232,6 +232,16 @@ async fn a_run_starts_three_ways_and_the_log_says_which() {
     .expect("the promotion created a schedule");
     assert_eq!(scheduled.0, "* * * * * * *", "five fields were widened");
 
+    /* The timetable as the application reads it: reconciled from the
+    promotion, never authored, which is why nothing here creates one. */
+    let (status, timetable) = call(&app, "GET", "/v1/schedules", Some(&key), None).await;
+    assert_eq!(status, StatusCode::OK, "{timetable}");
+    assert_eq!(timetable.as_array().map(Vec::len), Some(1), "{timetable}");
+    assert_eq!(timetable[0]["workflow"], "nightly");
+    assert_eq!(timetable[0]["createdBy"], "promotion", "nobody authored it");
+    assert!(timetable[0]["enabled"].as_bool().unwrap());
+    let schedule_id = timetable[0]["id"].as_str().expect("id").to_string();
+
     api::runs::start_scheduler(pool.clone(), store.clone());
 
     let fired = wait_for_trigger(&app, &key, "cron").await;
@@ -256,6 +266,27 @@ async fn a_run_starts_three_ways_and_the_log_says_which() {
         .expect("a run says how it started");
     assert_eq!(started["payload"]["trigger"], "cron");
     assert_eq!(started["actor"], "schedule");
+
+    /* Pausing is the one operational fact about a schedule, and it survives a
+    reconcile: somebody who paused an entry at 3am did not mean "until the next
+    deploy". */
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        &format!("/v1/schedules/{schedule_id}"),
+        Some(&key),
+        Some(&json!({ "enabled": false }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    trazium_runtime::schedule::reconcile(&pool)
+        .await
+        .expect("reconcile");
+    let (_, timetable) = call(&app, "GET", "/v1/schedules", Some(&key), None).await;
+    assert!(
+        !timetable[0]["enabled"].as_bool().unwrap(),
+        "a pause is not undone by reconciling: {timetable}"
+    );
 
     // ------------------------------------------------- 4. all three, distinct
     let (_, manual) = call(

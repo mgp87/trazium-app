@@ -303,3 +303,107 @@ pub async fn environments(
             .collect(),
     ))
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewEnvironment {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// `standard` or `protected`. There is exactly one `draft` and it is
+    /// seeded, so nothing may declare itself another.
+    pub kind: String,
+    /// The rank this one goes after. The pipeline is an order, so a new stage
+    /// is described by where it sits rather than by a number to invent.
+    pub after_rank: i32,
+}
+
+/// `POST /v1/environments` — a new stage in the customer's own pipeline.
+///
+/// Ranks are an order, not an index: everything after the insertion point
+/// shifts up, and the result is renumbered from zero so no gaps or halves
+/// survive the call. The shift is done in two passes because the uniqueness of
+/// `(org_id, rank)` is checked row by row — incrementing in place would collide
+/// with the row it is about to move.
+pub async fn create_environment(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Json(input): Json<NewEnvironment>,
+) -> ApiResult<(axum::http::StatusCode, Json<EnvironmentDef>)> {
+    auth.require(Scope::Admin)?;
+
+    let name = input.name.trim();
+    let slug = crate::workflows::slugify(name)
+        .ok_or_else(|| ApiError::BadRequest("a name needs at least one letter or digit".into()))?;
+    if !matches!(input.kind.as_str(), "standard" | "protected") {
+        return Err(ApiError::BadRequest(format!(
+            "`{}` is not an environment kind — use standard or protected",
+            input.kind
+        )));
+    }
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+
+    let taken: i64 = sqlx::query_scalar("SELECT count(*) FROM environments WHERE slug = $1")
+        .bind(&slug)
+        .fetch_one(&mut *tx)
+        .await?;
+    if taken > 0 {
+        return Err(ApiError::Conflict(format!("{slug} already exists")));
+    }
+
+    /* Everything is moved far out of the way first, then brought back down.
+    `(org_id, rank)` is unique and Postgres checks it row by row, so a
+    renumbering that reused a value some row had not vacated yet would trip the
+    index halfway through the statement — the classic way this operation
+    fails, and only under whichever plan the query happens to pick.
+
+    Spreading by a factor rather than by an offset leaves a slot between every
+    pair of stages, which is where the new one goes. The final pass brings the
+    whole pipeline back to 0..n-1, so the numbers never grow. */
+    sqlx::query("UPDATE environments SET rank = rank * 1000 + 1000")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO environments (org_id, slug, name, rank, kind, mandatory, description)
+         VALUES ($1, $2, $3, $4, $5::env_kind, false, $6)",
+    )
+    .bind(auth.org_id())
+    .bind(&slug)
+    .bind(name)
+    .bind(input.after_rank * 1000 + 1500)
+    .bind(&input.kind)
+    .bind(input.description.trim())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE environments e
+            SET rank = ordered.position
+           FROM (SELECT slug, (row_number() OVER (ORDER BY rank) - 1)::int AS position
+                   FROM environments) AS ordered
+          WHERE e.slug = ordered.slug AND e.rank <> ordered.position",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    let row = sqlx::query(
+        "SELECT slug, name, rank, kind::text AS kind, mandatory, description
+           FROM environments WHERE slug = $1",
+    )
+    .bind(&slug)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok((
+        axum::http::StatusCode::CREATED,
+        Json(EnvironmentDef {
+            slug: row.get("slug"),
+            name: row.get("name"),
+            rank: row.get("rank"),
+            kind: row.get("kind"),
+            mandatory: row.get("mandatory"),
+            description: row.get("description"),
+        }),
+    ))
+}

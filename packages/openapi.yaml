@@ -488,6 +488,40 @@ paths:
       summary: The organisation's ordered pipeline
       responses:
         '200': { description: Environments }
+    post:
+      tags: [Definitions]
+      summary: Add a stage to the pipeline
+      description: |
+        Ranks are an order, not an index: everything after the insertion point
+        shifts up, and the pipeline is renumbered from zero so no gaps survive
+        the call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind, afterRank]
+              properties:
+                name: { type: string }
+                kind: { type: string, enum: [standard, protected] }
+                description: { type: string }
+                afterRank: { type: integer, description: 'The rank this one goes after.' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  slug: { type: string }
+                  name: { type: string }
+                  rank: { type: integer }
+                  kind: { type: string, enum: [draft, standard, protected] }
+                  mandatory: { type: boolean }
+                  description: { type: string }
+        '409': { description: The slug is taken }
 
   /v1/projects:
     get:
@@ -642,6 +676,42 @@ paths:
               schema:
                 type: object
                 properties: { revision: { type: integer } }
+
+  /v1/schedules:
+    get:
+      tags: [Triggers]
+      summary: Every cron entry in the organisation
+      description: |
+        These rows are not authored. They are reconciled from what each
+        environment points at: a promoted definition with a `trigger.cron` node
+        has a schedule, and one that loses the node stops having one within the
+        minute. There is no endpoint that creates one.
+      parameters:
+        - { name: project, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Schedules
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Schedule' } } } }
+
+  /v1/schedules/{id}:
+    patch:
+      tags: [Triggers]
+      summary: Pause a timetable entry, or let it run again
+      description: |
+        The one operational fact about a schedule. Reconciling leaves it alone,
+        so an entry paused at 3am stays paused through the next deploy.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties: { enabled: { type: boolean } }
+      responses:
+        '204': { description: Changed }
+        '404': { description: No such schedule }
 
   /v1/workflows/{slug}/refs:
     get:
@@ -1363,6 +1433,20 @@ components:
         createdAt: { type: string, format: date-time }
         updatedBy: { type: string }
         updatedAt: { type: string, format: date-time }
+
+    Schedule:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        workflow: { type: string }
+        workflowName: { type: string }
+        env: { type: string }
+        cron: { type: string, description: 'Standard five-field cron, from the definition.' }
+        timezone: { type: string }
+        enabled: { type: boolean }
+        lastRunAt: { type: [string, 'null'], format: date-time }
+        nextRunAt: { type: string, format: date-time }
+        createdBy: { type: string }
 
     Workflow:
       type: object

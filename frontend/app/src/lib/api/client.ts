@@ -50,6 +50,7 @@ import type {
   Cassette,
   Definition,
   DisarmChallenge,
+  Environment,
   EnvironmentDef,
   Hash,
   KillSwitch,
@@ -553,20 +554,62 @@ export async function decideApproval(
   await api.post(`/v1/approvals/${runId}/${seq}`, { decision, comment })
 }
 
-/** GET /v1/secrets — names and dates. There is no endpoint that returns a
-    value, so there is none anybody can be tricked into calling. */
+/**
+ * The names a definition may reference, and nothing that could rebuild a value.
+ *
+ * Two endpoints, one list: `/v1/secrets` holds what the workspace set and
+ * `/v1/credentials` what a provider issued, and a definition referencing
+ * `{{secrets.x}}` does not care which it was. Both are stored per environment,
+ * so the rows are folded by name — "this name is set in prod and staging" is
+ * the sentence the promotion check answers with, and one row per environment
+ * would make a screen that reads like a list of duplicates.
+ *
+ * There is no endpoint that returns a value, so there is none anybody can be
+ * tricked into calling.
+ */
 export async function listSecrets(): Promise<Secret[]> {
-  const live = (await api.get('/v1/secrets').catch(() => [])) as Array<Record<string, unknown>>
-  const rows: Secret[] = live.map((s) => ({
-    name: s.name as string,
-    kind: 'secret',
-    referencedBy: [],
-    lastUsedAt: (s.lastUsedAt as string | null) ?? null,
-    updatedAt: s.updatedAt as string,
-    updatedBy: s.updatedBy as string,
-    setIn: [s.env as string],
-  }))
-  return rows.length > 0 ? rows : fx.SECRETS
+  const [secrets, credentials] = (await Promise.all([
+    api.get('/v1/secrets'),
+    api.get('/v1/credentials'),
+  ])) as Array<Array<Record<string, unknown>>>
+
+  const byName = new Map<string, Secret>()
+  for (const [kind, rows] of [
+    ['secret', secrets],
+    ['credential', credentials],
+  ] as const) {
+    for (const row of rows) {
+      const name = row.name as string
+      const found = byName.get(name)
+      const updatedAt = row.updatedAt as string
+      const lastUsedAt = (row.lastUsedAt as string | null) ?? null
+      if (found) {
+        found.setIn.push(row.env as Environment)
+        /* The newest write and the newest use, across the environments this
+           name is set in: a screen showing the oldest would look like the
+           secret is stale when only one stage's copy is. */
+        if (updatedAt > found.updatedAt) {
+          found.updatedAt = updatedAt
+          found.updatedBy = row.updatedBy as string
+        }
+        if (lastUsedAt && (!found.lastUsedAt || lastUsedAt > found.lastUsedAt)) {
+          found.lastUsedAt = lastUsedAt
+        }
+        continue
+      }
+      byName.set(name, {
+        name,
+        kind,
+        provider: (row.provider as string | null) ?? undefined,
+        referencedBy: [],
+        lastUsedAt,
+        updatedAt,
+        updatedBy: row.updatedBy as string,
+        setIn: [row.env as Environment],
+      })
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** PUT /v1/secrets/:name — set it, or rotate it. The value is written and
@@ -1059,7 +1102,19 @@ export async function revokeToken(id: string): Promise<void> {
   await api.del(`/v1/tokens/${id}`)
 }
 
-/** POST /v1/secrets — the value is written, never read back. */
+/**
+ * Set a name in every environment it can be set in.
+ *
+ * A secret goes to `PUT /v1/secrets/:name` once per environment and a
+ * credential to `POST /v1/credentials`, because a provider key is checked
+ * against the provider before it is stored and a workspace secret has nobody
+ * to check it with. Draft is left out: it is not somewhere anything is
+ * promoted into.
+ *
+ * Set everywhere until somebody scopes it down. The alternative — set nowhere
+ * until somebody picks — means the first promotion after adding a secret is
+ * refused for a secret that was, in every sense a person meant, added.
+ */
 export async function createSecret(input: {
   name: string
   kind: Secret['kind']
@@ -1067,22 +1122,24 @@ export async function createSecret(input: {
   value: string
 }): Promise<Secret> {
   if (!input.value.trim()) throw new Error('a secret needs a value')
-  if (fx.SECRETS.some((s) => s.name === input.name)) {
-    throw new Error(`${input.name} already exists`)
+
+  const environments = (await listEnvironments()).filter((e) => e.kind !== 'draft')
+  for (const env of environments) {
+    if (input.kind === 'credential') {
+      await api.post('/v1/credentials', {
+        name: input.name,
+        provider: input.provider ?? '',
+        env: env.slug,
+        value: input.value,
+      })
+    } else {
+      await setSecret(input.name, env.slug, input.value)
+    }
   }
-  const secret: Secret = {
-    name: input.name,
-    kind: input.kind,
-    provider: input.provider ?? undefined,
-    referencedBy: [],
-    lastUsedAt: null,
-    updatedAt: new Date().toISOString(),
-    updatedBy: 'you',
-    // A new secret is set everywhere it can be until somebody scopes it down.
-    setIn: fx.ENVIRONMENTS.filter((e) => e.kind !== 'draft').map((e) => e.slug),
-  }
-  fx.SECRETS.push(secret)
-  return resolve(secret)
+
+  const stored = (await listSecrets()).find((s) => s.name === input.name)
+  if (!stored) throw new NotFoundError(`secret ${input.name}`)
+  return stored
 }
 
 /** POST /v1/environments */

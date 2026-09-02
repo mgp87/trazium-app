@@ -984,6 +984,7 @@ pub async fn set_schedule_enabled(
 pub fn start_scheduler(pool: PgPool, store: Arc<PayloadStore>) {
     tokio::spawn(async move {
         let mut last_reconcile = std::time::Instant::now() - schedule::RECONCILE;
+        let mut last_alert = std::time::Instant::now() - trazium_runtime::alerts::TICK;
 
         loop {
             if last_reconcile.elapsed() >= schedule::RECONCILE {
@@ -999,6 +1000,18 @@ pub fn start_scheduler(pool: PgPool, store: Arc<PayloadStore>) {
                     Err(e) => tracing::warn!("scheduler: sweeping approvals: {e}"),
                 }
                 last_reconcile = std::time::Instant::now();
+            }
+
+            /* The alerter, on its own interval and on this same loop. Standing
+            questions about the ledger are the third thing the clock owes
+            somebody, and a third loop would be a third thing to operate. */
+            if last_alert.elapsed() >= trazium_runtime::alerts::TICK {
+                match trazium_runtime::alerts::sweep(&pool, &store).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!("scheduler: {n} alert(s) fired"),
+                    Err(e) => tracing::warn!("scheduler: sweeping alerts: {e}"),
+                }
+                last_alert = std::time::Instant::now();
             }
 
             match schedule::claim_due(&pool).await {

@@ -629,12 +629,25 @@ export interface Project {
    "is the spend past the line" — evaluated on a window and delivered to a
    channel. Firings are recorded so the answer is auditable after the fact. */
 
+/**
+ * What a rule asks about.
+ *
+ * `failure_rate` is a percentage of the window's runs rather than a count —
+ * three failures mean something different on a Tuesday morning than at four on
+ * a Sunday. `queue_depth` and `approvals_waiting` are about now rather than
+ * about the window; the window still throttles how often they are said.
+ *
+ * There is no metric for money. Nothing in this product knows what a model
+ * costs until billing brings a price list with an effective date, and a rule
+ * about spend would be one that never fires — a silence indistinguishable from
+ * everything being fine.
+ */
 export type AlertMetric =
-  | 'run.failed'
-  | 'chain.diverged'
-  | 'approval.waiting'
-  | 'spend.usd'
-  | 'run.duration_ms'
+  | 'failure_rate'
+  | 'divergences'
+  | 'run_duration_p95'
+  | 'queue_depth'
+  | 'approvals_waiting'
 
 export type AlertChannel = 'email' | 'slack' | 'webhook'
 
@@ -644,6 +657,11 @@ export interface AlertRule {
   metric: AlertMetric
   /** Fires when the metric over `windowMinutes` goes above this. */
   threshold: number
+  /**
+   * The window, and also the throttle: a metric over fifteen minutes stays
+   * over the line for fifteen minutes, so a rule that fired waits a window
+   * before firing again.
+   */
   windowMinutes: number
   /** Empty means every workflow. */
   workflows: string[]

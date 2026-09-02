@@ -55,6 +55,8 @@ tags:
     description: Versions, addressed by the hash of their canonical form.
   - name: Triggers
     description: What starts a run when nobody is watching.
+  - name: Alerts
+    description: Standing questions about the ledger, and their answers.
   - name: Approvals
     description: The decisions a run is waiting on.
   - name: Secrets
@@ -801,6 +803,127 @@ paths:
       responses:
         '200': { description: 'The schedule, and when it next fires' }
 
+  /v1/alerts/rules:
+    get:
+      tags: [Alerts]
+      summary: The standing questions
+      description: |
+        A project scope narrows to rules naming its workflows and keeps every
+        org-wide rule, which names none — filtering those out would hide the
+        divergence alert from the project that needed it.
+      parameters:
+        - { name: project, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Rules
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AlertRule' } } } }
+    post:
+      tags: [Alerts]
+      summary: Write one down
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, metric, threshold, windowMinutes, channel, target]
+              properties:
+                name: { type: string }
+                metric: { $ref: '#/components/schemas/AlertMetric' }
+                threshold: { type: number }
+                windowMinutes: { type: integer, minimum: 1, description: 'Also the throttle: a rule that fired waits a window before firing again.' }
+                workflows: { type: array, items: { type: string }, description: 'Empty is every workflow.' }
+                environments: { type: array, items: { type: string }, description: 'Empty is every environment.' }
+                channel: { type: string, enum: [email, slack, webhook] }
+                target: { type: string, description: 'An address, a Slack incoming-webhook URL, or a URL to POST to.' }
+      responses:
+        '201':
+          description: Created
+          content: { application/json: { schema: { $ref: '#/components/schemas/AlertRule' } } }
+
+  /v1/alerts/rules/{id}:
+    patch:
+      tags: [Alerts]
+      summary: Retune it, or silence it
+      description: |
+        Silencing is the change most worth recording: an alert nobody hears is
+        indistinguishable from one that never fired, so the event in the chain
+        names who made it so.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                threshold: { type: number }
+                windowMinutes: { type: integer, minimum: 1 }
+                enabled: { type: boolean }
+                target: { type: string }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/AlertRule' } } } }
+        '404': { description: No such rule }
+    delete:
+      tags: [Alerts]
+      summary: Remove a rule
+      description: The firings it produced survive it.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '204': { description: Gone }
+
+  /v1/alerts/events:
+    get:
+      tags: [Alerts]
+      summary: What fired, newest first
+      responses:
+        '200':
+          description: Firings
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AlertEvent' } } } }
+    delete:
+      tags: [Alerts]
+      summary: Clear the list
+      description: The rules are untouched.
+      responses:
+        '200':
+          description: How many
+          content: { application/json: { schema: { type: object, properties: { deleted: { type: integer } } } } }
+
+  /v1/alerts/events/ack:
+    post:
+      tags: [Alerts]
+      summary: Acknowledge everything unread
+      responses:
+        '200':
+          description: How many
+          content: { application/json: { schema: { type: object, properties: { acknowledged: { type: integer } } } } }
+
+  /v1/alerts/events/{id}:
+    delete:
+      tags: [Alerts]
+      summary: Remove one firing from the list
+      description: |
+        The list is operational and clearing it loses nothing that matters:
+        every firing is also `alert.fired` in the chain, which is append-only.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '204': { description: Gone }
+        '404': { description: No such firing }
+
+  /v1/alerts/events/{id}/ack:
+    post:
+      tags: [Alerts]
+      summary: Somebody has this
+      description: |
+        Not a delete. The firing stays and who picked it up sits beside it — a
+        list that empties when somebody looks at it is a list nobody can review
+        afterwards.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '204': { description: Acknowledged }
+        '404': { description: No such firing, or already acknowledged }
+
   /v1/approvals:
     get:
       tags: [Approvals]
@@ -1408,6 +1531,47 @@ components:
       properties:
         used: { type: integer }
         limit: { type: integer, description: 'Zero means unmetered — a plan somebody negotiated, not a plan of none.' }
+
+    AlertMetric:
+      type: string
+      enum: [failure_rate, divergences, run_duration_p95, queue_depth, approvals_waiting]
+      description: |
+        `failure_rate` is a percentage of the window's runs; `divergences` and
+        `run_duration_p95` are over the window; `queue_depth` and
+        `approvals_waiting` are about now, throttled by the window. There is no
+        `spend`: nothing here knows what a model costs.
+
+    AlertRule:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        metric: { $ref: '#/components/schemas/AlertMetric' }
+        threshold: { type: number }
+        windowMinutes: { type: integer }
+        workflows: { type: array, items: { type: string } }
+        environments: { type: array, items: { type: string } }
+        channel: { type: string, enum: [email, slack, webhook] }
+        target: { type: string }
+        enabled: { type: boolean }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastFiredAt: { type: [string, 'null'], format: date-time }
+        firedCount: { type: integer }
+
+    AlertEvent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ruleId: { type: string, format: uuid }
+        ruleName: { type: string }
+        severity: { type: string, enum: [critical, warning, info] }
+        message: { type: string, description: 'Carries the number and the line, so nobody opens a dashboard to learn what the alert already knew.' }
+        observed: { type: number }
+        threshold: { type: number }
+        runId: { type: [string, 'null'], format: uuid }
+        firedAt: { type: string, format: date-time }
+        acknowledgedBy: { type: [string, 'null'] }
 
     Grant:
       type: object

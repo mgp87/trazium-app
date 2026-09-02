@@ -9,6 +9,7 @@
 //!     internal route, which is why the app can be replaced by `curl` and the
 //!     CLI is never a second-class citizen.
 
+pub mod alerts;
 pub mod approvals;
 pub mod auth;
 pub mod cassettes;
@@ -111,6 +112,21 @@ fn routes() -> Router<AppState> {
             "/v1/secrets/{name}",
             put(credentials::put_secret).delete(credentials::delete_secret),
         )
+        .route(
+            "/v1/alerts/rules",
+            get(alerts::list_rules).post(alerts::create_rule),
+        )
+        .route(
+            "/v1/alerts/rules/{id}",
+            patch(alerts::update_rule).delete(alerts::delete_rule),
+        )
+        .route(
+            "/v1/alerts/events",
+            get(alerts::list_events).delete(alerts::clear_events),
+        )
+        .route("/v1/alerts/events/ack", post(alerts::acknowledge_all))
+        .route("/v1/alerts/events/{id}", delete(alerts::delete_event))
+        .route("/v1/alerts/events/{id}/ack", post(alerts::acknowledge))
         .route("/v1/approvals", get(approvals::list))
         /* Optional principal: this is also the endpoint an email link posts
         to, carrying a token signed for one approval instead of a session. */

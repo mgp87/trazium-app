@@ -157,6 +157,44 @@ export const definitionSchema = z.object({
   nodeCount: z.number().int().nonnegative(),
 })
 
+export const alertMetricSchema = z.enum([
+  'failure_rate',
+  'divergences',
+  'run_duration_p95',
+  'queue_depth',
+  'approvals_waiting',
+])
+
+export const alertRuleSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  metric: alertMetricSchema,
+  threshold: z.number(),
+  windowMinutes: z.number().int().positive(),
+  workflows: z.array(z.string()),
+  environments: z.array(environmentSchema),
+  channel: z.enum(['email', 'slack', 'webhook']),
+  target: z.string(),
+  enabled: z.boolean(),
+  createdBy: z.string(),
+  createdAt: isoSchema,
+  lastFiredAt: isoSchema.nullable(),
+  firedCount: z.number().int().nonnegative(),
+})
+
+export const alertEventSchema = z.object({
+  id: z.string().min(1),
+  ruleId: z.string().min(1),
+  ruleName: z.string(),
+  severity: z.enum(['critical', 'warning', 'info']),
+  message: z.string(),
+  observed: z.number(),
+  threshold: z.number(),
+  runId: z.string().nullable(),
+  firedAt: isoSchema,
+  acknowledgedBy: z.string().nullable(),
+})
+
 export const scheduleSchema = z.object({
   id: z.string().min(1),
   workflow: z.string().min(1),

@@ -7,8 +7,6 @@
    and a seeded PRNG keyed by a stable string. */
 
 import type {
-  AlertEvent,
-  AlertRule,
   ApiToken,
   Approval,
   Definition,
@@ -1026,112 +1024,6 @@ export const PROJECTS: Project[] = [
 ]
 
 /* --------------------------------------------------------------- alerts */
-
-export const ALERT_RULES: AlertRule[] = [
-  {
-    id: 'alr_diverge',
-    name: 'Any chain divergence',
-    metric: 'chain.diverged',
-    threshold: 0,
-    windowMinutes: 60,
-    workflows: [],
-    environments: [],
-    channel: 'slack',
-    target: '#trazium-alerts',
-    enabled: true,
-    createdBy: 'd.okoye',
-    createdAt: iso(88 * DAY),
-    lastFiredAt: iso(3 * HOUR),
-    firedCount: 4,
-  },
-  {
-    id: 'alr_fail',
-    name: 'Production failures above 3/hour',
-    metric: 'run.failed',
-    threshold: 3,
-    windowMinutes: 60,
-    workflows: [],
-    environments: ['prod'],
-    channel: 'email',
-    target: 'ops@northwind.example',
-    enabled: true,
-    createdBy: 'm.giron',
-    createdAt: iso(61 * DAY),
-    lastFiredAt: iso(19 * HOUR),
-    firedCount: 12,
-  },
-  {
-    id: 'alr_wait',
-    name: 'Approval waiting over 4 hours',
-    metric: 'approval.waiting',
-    threshold: 240,
-    windowMinutes: 240,
-    workflows: ['contract-review'],
-    environments: [],
-    channel: 'slack',
-    target: '#legal-ops',
-    enabled: true,
-    createdBy: 'p.raman',
-    createdAt: iso(24 * DAY),
-    lastFiredAt: null,
-    firedCount: 0,
-  },
-  {
-    id: 'alr_spend',
-    name: 'Model spend above $200/day',
-    metric: 'spend.usd',
-    threshold: 200,
-    windowMinutes: 1440,
-    workflows: [],
-    environments: [],
-    channel: 'webhook',
-    target: 'https://hooks.northwind.example/trazium',
-    enabled: false,
-    createdBy: 'd.okoye',
-    createdAt: iso(9 * DAY),
-    lastFiredAt: iso(6 * DAY),
-    firedCount: 2,
-  },
-]
-
-export const ALERT_EVENTS: AlertEvent[] = [
-  {
-    id: 'ale_1',
-    ruleId: 'alr_diverge',
-    ruleName: 'Any chain divergence',
-    severity: 'critical',
-    message: 'chain.walk failed: a stored event hash no longer matches its recomputed value.',
-    observed: 1,
-    threshold: 0,
-    runId: RUNS.find((r) => r.chainOk === false)?.id ?? null,
-    firedAt: iso(3 * HOUR),
-    acknowledgedBy: null,
-  },
-  {
-    id: 'ale_2',
-    ruleId: 'alr_fail',
-    ruleName: 'Production failures above 3/hour',
-    severity: 'warning',
-    message: 'Production recorded 5 failed runs in the last hour.',
-    observed: 5,
-    threshold: 3,
-    runId: null,
-    firedAt: iso(19 * HOUR),
-    acknowledgedBy: null,
-  },
-  {
-    id: 'ale_3',
-    ruleId: 'alr_spend',
-    ruleName: 'Model spend above $200/day',
-    severity: 'info',
-    message: 'Model spend reached $214.80 over the trailing day.',
-    observed: 214.8,
-    threshold: 200,
-    runId: null,
-    firedAt: iso(6 * DAY),
-    acknowledgedBy: 'm.giron',
-  },
-]
 
 /* ------------------------------------------------------------ schedules */
 

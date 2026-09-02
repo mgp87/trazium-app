@@ -161,6 +161,44 @@ nothing here creates a schedule. `enabled` is the exception, and the only
 operational fact about a schedule: reconciling leaves it alone, so an entry
 paused at 3am stays paused through the next deploy.
 
+## Alerts
+
+A rule is a metric, a window, a line and somewhere to say so. The evaluator
+runs on the same tick as the scheduler; every figure it compares is counted
+from rows somebody can go and look at.
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/alerts/rules` | `read` — `?project=` narrows to rules naming its workflows, and keeps every org-wide rule. |
+| `POST` | `/v1/alerts/rules` | `admin` — `{"name", "metric", "threshold", "windowMinutes", "workflows", "environments", "channel", "target"}`. |
+| `PATCH` | `/v1/alerts/rules/{id}` | `admin` — retune it, or silence it. |
+| `DELETE` | `/v1/alerts/rules/{id}` | `admin` — the firings it produced survive it. |
+| `GET` | `/v1/alerts/events` | `read` — what fired, newest first. |
+| `POST` | `/v1/alerts/events/{id}/ack` | `write` — somebody has this. Not a delete: the firing stays, with who picked it up beside it. |
+| `POST` | `/v1/alerts/events/ack` | `write` — everything currently unread, in one call. |
+| `DELETE` | `/v1/alerts/events/{id}` | `write` — remove one from the list. |
+| `DELETE` | `/v1/alerts/events` | `write` — clear the list. The rules are untouched, and `alert.fired` stays in the chain. |
+
+Metrics: `failure_rate` (percent of runs in the window), `divergences`,
+`run_duration_p95` (ms), `queue_depth` and `approvals_waiting` — the last two
+about now rather than about the window. Channels: `email`, `slack`, `webhook`.
+
+**The window is the throttle.** A metric over fifteen minutes stays over the
+line for fifteen minutes, so a rule that fired does not fire again until its
+window has passed. Delivery is best effort and never retried: the firing is
+already in `alert_events` and in the chain as `alert.fired`, and a retry loop
+against a provider having a bad afternoon turns one incident into two.
+
+Every change to a rule is an event in the organisation's chain —
+`alert.rule.created`, `.updated`, `.deleted` — naming the actor and, for an
+update, what the rule was before. An alert nobody hears is indistinguishable
+from one that never fired, so who silenced it is not a row somebody could edit.
+
+There is no `spend` metric, though the schema's enum has one. Nothing here
+knows what a model costs until billing brings a price list with an effective
+date, and a rule about money would be one that never fires — a silence
+indistinguishable from everything being fine.
+
 ## Approvals
 
 | | | |

@@ -31,12 +31,15 @@ import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 
+/* The vocabulary is the evaluator's, not a second one invented for the screen:
+   a label somebody reads here has to be the metric the API refuses or accepts
+   by name. There is no entry for money — nothing knows what a model costs. */
 const METRIC_LABEL: Record<AlertMetric, () => string> = {
-  'run.failed': m.alerts_metric_run_failed,
-  'chain.diverged': m.alerts_metric_chain_diverged,
-  'approval.waiting': m.alerts_metric_approval_waiting,
-  'spend.usd': m.alerts_metric_spend_usd,
-  'run.duration_ms': m.alerts_metric_run_duration,
+  failure_rate: m.alerts_metric_failure_rate,
+  divergences: m.alerts_metric_divergences,
+  run_duration_p95: m.alerts_metric_run_duration_p95,
+  queue_depth: m.alerts_metric_queue_depth,
+  approvals_waiting: m.alerts_metric_approvals_waiting,
 }
 
 const SEVERITY_LABEL: Record<AlertEvent['severity'], () => string> = {
@@ -261,7 +264,7 @@ function NewAlertDialog({
   onCreated: () => void
 }) {
   const [name, setName] = useState('')
-  const [metric, setMetric] = useState<AlertMetric>('chain.diverged')
+  const [metric, setMetric] = useState<AlertMetric>('divergences')
   const [threshold, setThreshold] = useState(0)
   const [windowMinutes, setWindowMinutes] = useState(60)
   const [channel, setChannel] = useState<AlertChannel>('slack')

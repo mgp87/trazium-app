@@ -13,6 +13,8 @@ import { fromFile, toYaml } from '../canon'
 import { type RangeKey, resolveRange, within } from '../range'
 import {
   activityHourSchema,
+  alertEventSchema,
+  alertRuleSchema,
   apiTokenSchema,
   boundarySchema,
   cassetteSchema,
@@ -934,22 +936,36 @@ export async function setProjectMembers(
   await api.put(`/v1/projects/${id}/members`, members)
 }
 
-/* An org-wide rule (empty `workflows`) belongs to every scope: narrowing it
-   out would hide the divergence alert exactly when a project needs it. */
-/** GET /v1/alerts/rules */
+/* ------------------------------------------------------------------ alerts
+
+   A rule is a metric, a window, a line and somewhere to say so. The evaluator
+   runs on the server's tick; everything here writes rules down and reads
+   firings back. */
+
+/**
+ * GET /v1/alerts/rules
+ *
+ * An org-wide rule names no workflow and therefore belongs to every scope:
+ * narrowing it out would hide the divergence alert from exactly the project
+ * that needed to see it. The API applies that rule, not this.
+ */
 export const listAlertRules = (scope?: Scope): Promise<AlertRule[]> =>
-  resolve(
-    fx.ALERT_RULES.filter(
-      (r) => r.workflows.length === 0 || r.workflows.some((slug) => inScopeOf(scope)(slug)),
-    ),
+  checked(
+    'GET /v1/alerts/rules',
+    z.array(alertRuleSchema) as unknown as z.ZodType<AlertRule[]>,
+    api.get(`/v1/alerts/rules${scoped(scope)}`),
   )
 
 /** GET /v1/alerts/events — newest first. */
 export const listAlertEvents = (): Promise<AlertEvent[]> =>
-  resolve([...fx.ALERT_EVENTS].sort((a, b) => Date.parse(b.firedAt) - Date.parse(a.firedAt)))
+  checked(
+    'GET /v1/alerts/events',
+    z.array(alertEventSchema) as unknown as z.ZodType<AlertEvent[]>,
+    api.get('/v1/alerts/events'),
+  )
 
 /** POST /v1/alerts/rules */
-export async function createAlertRule(input: {
+export const createAlertRule = (input: {
   name: string
   metric: AlertMetric
   threshold: number
@@ -958,48 +974,47 @@ export async function createAlertRule(input: {
   environments: string[]
   channel: AlertChannel
   target: string
-}): Promise<AlertRule> {
-  const rule: AlertRule = {
-    ...input,
-    id: `alr_${fx.ALERT_RULES.length + 1}_${slugify(input.name)}`,
-    enabled: true,
-    createdBy: 'you',
-    createdAt: new Date().toISOString(),
-    lastFiredAt: null,
-    firedCount: 0,
-  }
-  fx.ALERT_RULES.push(rule)
-  return resolve(rule)
+}): Promise<AlertRule> =>
+  checked(
+    'POST /v1/alerts/rules',
+    alertRuleSchema as unknown as z.ZodType<AlertRule>,
+    api.post('/v1/alerts/rules', input),
+  )
+
+/**
+ * PATCH /v1/alerts/rules/:id
+ *
+ * Silencing writes `alert.rule.updated` into the organisation's chain with
+ * who did it, because an alert nobody hears is indistinguishable from one that
+ * never fired.
+ */
+export async function setAlertRuleEnabled(id: string, enabled: boolean): Promise<void> {
+  await api.patch(`/v1/alerts/rules/${id}`, { enabled })
 }
 
-/** PATCH /v1/alerts/rules/:id */
-export async function setAlertRuleEnabled(id: string, enabled: boolean): Promise<void> {
-  const rule = fx.ALERT_RULES.find((r) => r.id === id)
-  if (!rule) throw new NotFoundError(`alert rule ${id}`)
-  rule.enabled = enabled
+/** DELETE /v1/alerts/rules/:id — the rule, and the firings it produced. */
+export async function deleteAlertRule(id: string): Promise<void> {
+  await api.del(`/v1/alerts/rules/${id}`)
 }
 
 /** DELETE /v1/alerts/events/:id */
 export async function deleteAlert(id: string): Promise<void> {
-  const at = fx.ALERT_EVENTS.findIndex((e) => e.id === id)
-  if (at >= 0) fx.ALERT_EVENTS.splice(at, 1)
+  await api.del(`/v1/alerts/events/${id}`)
 }
 
-/** DELETE /v1/alerts/events — clears the inbox, not the rules. */
+/** DELETE /v1/alerts/events — clears the list, not the rules. */
 export async function clearAlerts(): Promise<void> {
-  fx.ALERT_EVENTS.length = 0
+  await api.del('/v1/alerts/events')
 }
 
 /** POST /v1/alerts/events/ack — acknowledge everything currently unread. */
 export async function acknowledgeAllAlerts(): Promise<void> {
-  for (const event of fx.ALERT_EVENTS) event.acknowledgedBy ??= 'you'
+  await api.post('/v1/alerts/events/ack')
 }
 
-/** POST /v1/alerts/events/:id/ack */
+/** POST /v1/alerts/events/:id/ack — not a delete: the firing stays. */
 export async function acknowledgeAlert(id: string): Promise<void> {
-  const event = fx.ALERT_EVENTS.find((e) => e.id === id)
-  if (!event) throw new NotFoundError(`alert ${id}`)
-  event.acknowledgedBy = 'you'
+  await api.post(`/v1/alerts/events/${id}/ack`)
 }
 
 /**

@@ -144,6 +144,13 @@ paths:
         - { name: env, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { $ref: '#/components/schemas/RunState' } }
         - { name: parent, in: query, description: The replays of one run, schema: { type: string, format: uuid } }
+        - { name: project, in: query, description: Narrow to one project, by slug, schema: { type: string } }
+        - name: q
+          in: query
+          description: Free text over the run id and the workflow's name. Answered here rather than by the caller, since a browser filtering the page it was handed reports a run on the next page as "no results".
+          schema: { type: string }
+        - { name: from, in: query, description: Inclusive start over startedAt, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Exclusive end over startedAt, schema: { type: string, format: date-time } }
         - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 500 } }
       responses:
         '200':

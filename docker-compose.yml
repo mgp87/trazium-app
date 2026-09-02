@@ -27,11 +27,10 @@
 #            reachable). Rust has no HMR: rebuild with `up -d --build backend`,
 #            or run `cargo run -p api` on the host against these same services.
 #   app      http://localhost:3001  — the application (TanStack Start, HMR).
-#            Mostly fixtures still, but the screens that are wired (API tokens,
-#            environments, versions, refs) call the real /v1 with the signed-in
-#            person's WorkOS token, so they need WORKOS_CLIENT_ID and the app's
-#            own AuthKit variables set. Without them those screens report that
-#            you are not signed in, which is the truth.
+#            Every screen calls the real /v1 with the signed-in person's WorkOS
+#            token, so they need WORKOS_CLIENT_ID and the app's own AuthKit
+#            variables set. Without them the screens report that you are not
+#            signed in, which is the truth.
 #   landing  http://localhost:4321  — trazium.ai (Astro dev).
 #   docs     http://localhost:4322  — trazium.dev (Astro dev).
 

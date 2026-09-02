@@ -1,8 +1,13 @@
-import { EPOCH } from './api/fixtures'
-
-/** Relative time against the fixture epoch — deterministic across SSR. */
-export function relative(iso: string, locale: string): string {
-  const diff = Date.parse(iso) - EPOCH
+/**
+ * Relative time against the wall clock.
+ *
+ * `now` is a parameter so a test can pin it; nothing else passes one. It used
+ * to be the fixture epoch, which made every "3 minutes ago" on the screen
+ * relative to a day in July — right for demonstration data pinned there, and
+ * silently wrong for a run that happened this morning.
+ */
+export function relative(iso: string, locale: string, now = Date.now()): string {
+  const diff = Date.parse(iso) - now
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
   const abs = Math.abs(diff)
   const min = 60_000

@@ -390,6 +390,16 @@ pub struct RunQuery {
     pub state: Option<String>,
     /// The replays of one run — what a run detail asks to show its attempts.
     pub parent: Option<Uuid>,
+    /// Free text over the run id and the workflow's name. Answered here rather
+    /// than in the caller: a browser filtering the page it was given finds
+    /// nothing on the run somebody is looking for as soon as the history is
+    /// longer than a page, and reports it as "no results".
+    pub q: Option<String>,
+    /// Half-open window over `startedAt`, either end optional.
+    pub from: Option<DateTime<Utc>>,
+    pub to: Option<DateTime<Utc>>,
+    /// Narrow to one project, by slug.
+    pub project: Option<String>,
     pub limit: Option<i64>,
 }
 
@@ -412,13 +422,32 @@ pub async fn list(
             AND ($2::text IS NULL OR r.env_slug = $2)
             AND ($3::text IS NULL OR r.state::text = $3)
             AND ($4::uuid IS NULL OR r.parent_run_id = $4)
+            /* `position`, not `ILIKE`: a search for `%` is a search for a
+            per-cent sign, and with `ILIKE` it would silently be a wildcard
+            matching every run in the organisation. */
+            AND ($5::text IS NULL
+                 OR position(lower($5) in lower(r.id::text)) > 0
+                 OR position(lower($5) in lower(w.name)) > 0)
+            AND ($6::timestamptz IS NULL OR r.started_at >= $6)
+            AND ($7::timestamptz IS NULL OR r.started_at < $7)
+            AND ($8::text IS NULL
+                 OR w.project_id = (SELECT id FROM projects WHERE slug = $8))
           ORDER BY r.started_at DESC
-          LIMIT $5"
+          LIMIT $9"
     ))
     .bind(query.workflow.filter(|w| w != "all"))
     .bind(query.env.filter(|e| e != "all"))
     .bind(query.state.filter(|s| s != "all"))
     .bind(query.parent)
+    .bind(
+        query
+            .q
+            .map(|q| q.trim().to_string())
+            .filter(|q| !q.is_empty()),
+    )
+    .bind(query.from)
+    .bind(query.to)
+    .bind(query.project)
     .bind(query.limit.unwrap_or(200).clamp(1, 500))
     .fetch_all(&mut *tx)
     .await?;

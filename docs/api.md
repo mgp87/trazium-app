@@ -47,7 +47,7 @@ a person to read.
 
 | | | |
 |---|---|---|
-| `GET` | `/v1/runs` | `read` — newest first. `?workflow=` `?env=` `?state=` `?parent=` `?limit=` |
+| `GET` | `/v1/runs` | `read` — `?workflow=`, `?env=`, `?state=`, `?parent=`, `?project=`, `?q=` (run id or workflow name), `?from=`/`?to=` (instants over `startedAt`), `?limit=` (max 500). Newest first. |
 | `POST` | `/v1/runs` | `write` — start one. Returns **202** as soon as it exists, not when it finishes. |
 | `GET` | `/v1/runs/{id}` | `read` |
 | `POST` | `/v1/runs/{id}/cancel` | `write` — asks rather than kills; the engine stops at its next checkpoint. Needs a `reason`. |

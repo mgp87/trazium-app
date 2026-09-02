@@ -10,7 +10,7 @@
 import { z } from 'zod'
 import { getLocale } from '#/paraglide/runtime'
 import { fromFile, toYaml } from '../canon'
-import { type RangeKey, resolveRange, within } from '../range'
+import { type RangeKey, resolveRange } from '../range'
 import {
   activityHourSchema,
   alertEventSchema,
@@ -102,12 +102,6 @@ async function checked<T>(route: string, schema: z.ZodType<T>, value: unknown): 
   // the call site and swapping one for the other is a one-line change.
   return parseResponse(route, schema, await value)
 }
-
-/* A run id from the API is a uuid; the fixtures use their own readable ids
-   ("run_9f3a…"). Both kinds are in play until every screen is wired, and the
-   shape of the id is the only honest way to tell which is which. */
-const isRealRun = (id: string) =>
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
 
 export class NotFoundError extends Error {
   constructor(what: string) {
@@ -297,54 +291,42 @@ export interface RunQuery {
   to?: string
 }
 
-/** GET /v1/runs */
+/**
+ * GET /v1/runs — newest first.
+ *
+ * Every filter is the API's, including the free text and the window. A browser
+ * filtering the page it was handed finds nothing on the run somebody is
+ * looking for as soon as the history is longer than a page — and says "no
+ * results", which is the wrong answer rather than a slow one.
+ */
 export async function listRuns(query: RunQuery = {}, scope?: Scope): Promise<Run[]> {
-  const q = query.search?.trim().toLowerCase()
-  const scoped = inScopeOf(scope)
-  /* Resolved against the fixture epoch, not the wall clock: the demo data is
-     pinned there, and "last 24 hours" of real time would be empty. The real
-     client resolves against the server's now. */
-  const window = resolveRange(query.range ?? 'all', fx.EPOCH, {
+  /* Resolved against the wall clock, and against the server's rows: the
+     window a person picked is sent as two instants rather than applied to
+     whatever the first page happened to contain. */
+  const window = resolveRange(query.range ?? 'all', Date.now(), {
     from: query.from,
     to: query.to,
   })
-  const live = (await api.get(
-    `/v1/runs?${new URLSearchParams({
-      ...(query.workflow && query.workflow !== 'all' ? { workflow: query.workflow } : {}),
-      ...(query.env && query.env !== 'all' ? { env: query.env } : {}),
-      ...(query.state && query.state !== 'all' ? { state: query.state } : {}),
-      limit: '200',
-    })}`,
-  )) as unknown[]
-
-  /* Fixture runs still exist for the screens the runtime has not reached, and
-     a free-text search the API does not implement yet is applied here. Both
-     go when F-021 and the search endpoint land. */
-  const rows = fx.RUNS.filter((r) => {
-    if (!scoped(r.workflow)) return false
-    if (!within(r.startedAt, window)) return false
-    if (query.workflow && query.workflow !== 'all' && r.workflow !== query.workflow) return false
-    if (query.env && query.env !== 'all' && r.env !== query.env) return false
-    if (query.state && query.state !== 'all' && r.state !== query.state) return false
-    if (q && !r.id.toLowerCase().includes(q) && !r.workflowName.toLowerCase().includes(q)) {
-      return false
-    }
-    return true
-  }).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
-
-  const all = [...(live as Run[]), ...rows].filter(
-    (r) => !q || r.id.toLowerCase().includes(q) || r.workflowName.toLowerCase().includes(q),
-  )
-  return checked('GET /v1/runs', z.array(runSchema), all)
+  const params = new URLSearchParams({
+    ...(query.workflow && query.workflow !== 'all' ? { workflow: query.workflow } : {}),
+    ...(query.env && query.env !== 'all' ? { env: query.env } : {}),
+    ...(query.state && query.state !== 'all' ? { state: query.state } : {}),
+    ...(query.search?.trim() ? { q: query.search.trim() } : {}),
+    /* Either end may be open — a custom range with only an end date has no
+       start — and an infinity is not a timestamp anything can parse. */
+    ...(window && Number.isFinite(window.fromMs)
+      ? { from: new Date(window.fromMs).toISOString() }
+      : {}),
+    ...(window && Number.isFinite(window.toMs) ? { to: new Date(window.toMs).toISOString() } : {}),
+    ...(scope ? { project: scope.slug } : {}),
+    limit: '200',
+  })
+  return checked('GET /v1/runs', z.array(runSchema), api.get(`/v1/runs?${params}`))
 }
 
 /** GET /v1/runs/:id */
-export async function getRun(id: string): Promise<Run> {
-  if (isRealRun(id)) return checked(`GET /v1/runs/${id}`, runSchema, api.get(`/v1/runs/${id}`))
-  const run = fx.RUNS.find((r) => r.id === id)
-  if (!run) throw new NotFoundError(`run ${id}`)
-  return checked(`GET /v1/runs/${id}`, runSchema, run)
-}
+export const getRun = (id: string): Promise<Run> =>
+  checked(`GET /v1/runs/${id}`, runSchema, api.get(`/v1/runs/${id}`))
 
 /** POST /v1/runs — start one. Returns as soon as the run exists, not when it
     finishes: the caller watches it from the list or the timeline. */
@@ -477,14 +459,6 @@ export async function resumeRun(id: string): Promise<Run> {
 
 /** GET /v1/runs/:id/events — the raw view's source. */
 export async function listEvents(id: string): Promise<RunEvent[]> {
-  if (!isRealRun(id)) {
-    return checked(
-      `GET /v1/runs/${id}/events`,
-      z.array(runEventSchema) as unknown as z.ZodType<RunEvent[]>,
-      fx.eventsFor(await getRun(id)),
-    )
-  }
-
   /* Paginated by seq. A raw view that stops at the first page is a raw view
      that lies about the log, so it follows the cursor to the end. */
   const events: unknown[] = []
@@ -510,7 +484,7 @@ export async function verifyRun(id: string): Promise<VerifyResult> {
   return checked(
     `POST /v1/runs/${id}/verify`,
     verifyResultSchema as unknown as z.ZodType<VerifyResult>,
-    isRealRun(id) ? api.post(`/v1/runs/${id}/verify`) : fx.verifyFor(await getRun(id)),
+    api.post(`/v1/runs/${id}/verify`),
   )
 }
 
@@ -770,9 +744,6 @@ export async function listLogs(query: LogQuery = {}, scope?: Scope): Promise<Log
 
 /** GET /v1/definitions/:hash — the graph a run executed, not the current draft. */
 export async function getDefinition(hash: string): Promise<WorkflowDefinition> {
-  /* A full digest is a real version; anything shorter is a fixture's elided
-     display hash, and the screens still on fixtures pass those. */
-  if (!/^[0-9a-f]{64}$/.test(hash)) return resolve(fx.definitionFor(hash))
   const stored = (await api.get(`/v1/definitions/${hash}`)) as { content: unknown }
   return fromFile(stored.content)
 }
@@ -812,7 +783,6 @@ export async function replayRun(runId: string, fromSeq: number): Promise<Run> {
 
 /** GET /v1/runs?parent=:id — the replays of one run, newest first. */
 export async function listReplays(runId: string): Promise<Run[]> {
-  if (!isRealRun(runId)) return resolve(fx.RUNS.filter((r) => r.parentRunId === runId))
   const rows = (await api.get(`/v1/runs?parent=${runId}`)) as unknown[]
   return checked(
     `GET /v1/runs?parent=${runId}`,
@@ -834,8 +804,6 @@ export async function listReplays(runId: string): Promise<Run[]> {
  * are fetched on demand, and only for the step somebody actually opened.
  */
 export async function getStepDetail(runId: string, node: string): Promise<StepDetail> {
-  if (!isRealRun(runId)) return resolve(fx.stepDetail(await getRun(runId), node))
-
   const events = (await listEvents(runId)).filter((e) => e.node === node)
   const started = events.find((e) => e.type === 'step.started')
   const ended = [...events]

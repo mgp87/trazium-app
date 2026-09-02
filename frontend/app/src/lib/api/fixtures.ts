@@ -1,5 +1,10 @@
-/* Demonstration data. There is no backend yet (backend/ is a Cargo scaffold),
-   so every screen runs on this module.
+/* Demonstration data.
+
+   No screen reads this any more — every one of them goes through the seam in
+   `client.ts` to `/v1`. What is left has two users: the unit tests, which want
+   a run and its events without a database, and the permission matrix, which is
+   waiting for RBAC (F-130) to give it somewhere to live. A screen importing
+   from here again would be a screen showing a customer somebody else's data.
 
    Everything here is deterministic on purpose: the app server-renders, and
    random fixtures would produce a different tree on the server than on the

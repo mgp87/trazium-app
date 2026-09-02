@@ -372,6 +372,49 @@ async fn a_workflow_runs_resumes_and_stops_when_asked() {
     let (_, body) = call(&app, "GET", "/v1/runs?state=cancelled", &key, None).await;
     assert_eq!(body.as_array().map(|a| a.len()), Some(1), "filters apply");
 
+    /* Free text and the window are the API's too. A browser filtering the page
+    it was handed answers "no results" for a run that exists on the next one,
+    which is a wrong answer rather than a slow one. */
+    let one = body[0]["id"].as_str().unwrap().to_string();
+    let (_, found) = call(
+        &app,
+        "GET",
+        &format!("/v1/runs?q={}", &one[..8]),
+        &key,
+        None,
+    )
+    .await;
+    assert_eq!(found.as_array().map(|a| a.len()), Some(1), "{found}");
+    assert_eq!(found[0]["id"], one);
+
+    let (_, by_name) = call(&app, "GET", "/v1/runs?q=creen", &key, None).await;
+    assert_eq!(
+        by_name.as_array().map(|a| a.len()),
+        Some(4),
+        "the workflow's name, case-insensitively: {by_name}"
+    );
+
+    let (_, wild) = call(&app, "GET", "/v1/runs?q=%25", &key, None).await;
+    assert_eq!(
+        wild.as_array().map(|a| a.len()),
+        Some(0),
+        "a per-cent sign is a per-cent sign, not a wildcard matching everything"
+    );
+
+    let (_, ahead) = call(
+        &app,
+        "GET",
+        "/v1/runs?from=2999-01-01T00:00:00Z",
+        &key,
+        None,
+    )
+    .await;
+    assert_eq!(
+        ahead.as_array().map(|a| a.len()),
+        Some(0),
+        "the window is applied where the rows are"
+    );
+
     let (status, _) = call(
         &app,
         "GET",

@@ -26,6 +26,7 @@ pub mod members;
 pub mod observe;
 pub mod payloads;
 pub mod policies;
+pub mod projects;
 pub mod refs;
 pub mod runs;
 pub mod tokens;
@@ -117,6 +118,12 @@ fn routes() -> Router<AppState> {
         .route("/v1/tokens", get(tokens::list).post(tokens::create))
         .route("/v1/tokens/{id}", delete(tokens::revoke))
         .route("/v1/environments", get(refs::environments))
+        .route("/v1/projects", get(projects::list).post(projects::create))
+        .route(
+            "/v1/projects/{id}",
+            patch(projects::update).delete(projects::delete),
+        )
+        .route("/v1/projects/{id}/members", put(projects::set_members))
         .route(
             "/v1/workflows",
             get(workflows::list).post(workflows::create),

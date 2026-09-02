@@ -49,6 +49,8 @@ tags:
     description: Starting executions, reading them, and proving what happened.
   - name: Workflows
     description: The named container a version belongs to.
+  - name: Projects
+    description: The unit of ownership — what a workflow files under, and who is granted a role in it.
   - name: Definitions
     description: Versions, addressed by the hash of their canonical form.
   - name: Triggers
@@ -486,6 +488,83 @@ paths:
       summary: The organisation's ordered pipeline
       responses:
         '200': { description: Environments }
+
+  /v1/projects:
+    get:
+      tags: [Projects]
+      summary: Every project
+      responses:
+        '200':
+          description: Projects
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Project' } } } }
+    post:
+      tags: [Projects]
+      summary: Create a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                tag: { type: string }
+                members: { type: array, items: { $ref: '#/components/schemas/Grant' } }
+                ownerId: { type: [string, 'null'], format: uuid }
+      responses:
+        '201':
+          description: Created
+          content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } }
+        '409': { description: The slug is taken }
+
+  /v1/projects/{id}:
+    patch:
+      tags: [Projects]
+      summary: Rename, retag, reassign, refile
+      description: |
+        The slug never follows a rename — it is what links, bookmarks and the
+        remembered scope point at. `workflows` is the whole set: what is left
+        out stops being filed, and the workflow itself is untouched.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                tag: { type: string }
+                ownerId: { type: [string, 'null'], format: uuid }
+                workflows: { type: array, items: { type: string } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } } }
+        '404': { description: No such project }
+    delete:
+      tags: [Projects]
+      summary: Delete a project
+      description: The workflows survive; they stop being filed.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '204': { description: Gone }
+        '404': { description: No such project }
+
+  /v1/projects/{id}/members:
+    put:
+      tags: [Projects]
+      summary: Set the grants, as the whole set
+      description: An owner who is no longer a member stops being the owner.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, items: { $ref: '#/components/schemas/Grant' } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } } }
 
   /v1/workflows:
     get:
@@ -1259,6 +1338,31 @@ components:
       properties:
         used: { type: integer }
         limit: { type: integer, description: 'Zero means unmetered — a plan somebody negotiated, not a plan of none.' }
+
+    Grant:
+      type: object
+      properties:
+        memberId: { type: string, format: uuid }
+        role: { type: string, enum: [owner, admin, developer, auditor] }
+        title:
+          type: string
+          description: How the organisation describes the person. Decides nothing; a reader still needs it.
+
+    Project:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, description: 'Identity. Never follows a rename.' }
+        name: { type: string }
+        description: { type: string }
+        tag: { type: string }
+        members: { type: array, items: { $ref: '#/components/schemas/Grant' } }
+        ownerId: { type: [string, 'null'], format: uuid }
+        workflows: { type: array, items: { type: string }, description: 'Workflow slugs filed under this project.' }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedBy: { type: string }
+        updatedAt: { type: string, format: date-time }
 
     Workflow:
       type: object

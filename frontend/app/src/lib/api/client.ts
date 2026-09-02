@@ -25,6 +25,7 @@ import {
   parseResponse,
   policyRefSchema,
   policyViolationSchema,
+  projectSchema,
   runEventSchema,
   runSchema,
   tenantLimitsSchema,
@@ -818,14 +819,20 @@ async function payloadOf(event?: RunEvent): Promise<Record<string, unknown> | nu
   return event.payloadBytes > 0 ? getPayload(event.payloadHash) : null
 }
 
-/* ------------------------------------------------------------- mutations
+/* ---------------------------------------------------------------- projects
 
-   There is no backend yet, so a create writes into the fixture arrays and the
-   caller invalidates the router. Each one is named for the /v1 route it will
-   become; when the API lands the body changes and the call sites do not. */
+   A project is the unit of ownership: workflows file under one, people are
+   granted a role in one. The slug is identity and never follows a rename —
+   links, bookmarks and the scope this application remembers between visits all
+   point at it. */
 
 /** GET /v1/projects */
-export const listProjects = (): Promise<Project[]> => resolve(fx.PROJECTS)
+export const listProjects = (): Promise<Project[]> =>
+  checked(
+    'GET /v1/projects',
+    z.array(projectSchema) as unknown as z.ZodType<Project[]>,
+    api.get('/v1/projects'),
+  )
 
 /** POST /v1/projects */
 export async function createProject(input: {
@@ -834,33 +841,27 @@ export async function createProject(input: {
   tag: string
   memberIds: Uuid[]
 }): Promise<Project> {
-  const slug = slugify(input.name)
-  if (fx.PROJECTS.some((p) => p.name.trim() === input.name.trim())) {
-    throw new Error(`a project called ${input.name.trim()} already exists`)
-  }
-  const project: Project = {
-    id: `prj_${slug}`,
-    slug,
-    name: input.name.trim(),
-    description: input.description.trim(),
-    tag: input.tag.trim(),
-    members: input.memberIds.map((memberId) => ({
-      memberId,
-      role: fx.MEMBERS.find((mem) => mem.id === memberId)?.role ?? 'developer',
-    })),
-    ownerId: input.memberIds[0] ?? null,
-    workflows: [],
-    createdBy: 'you',
-    createdAt: new Date().toISOString(),
-    updatedBy: 'you',
-    updatedAt: new Date().toISOString(),
-  }
-  fx.PROJECTS.push(project)
-  return resolve(project)
+  /* The role somebody holds in a project starts as the one they hold in the
+     organisation. A grant narrows from there; it never widens. */
+  const org = await listMembers()
+  return checked(
+    'POST /v1/projects',
+    projectSchema as unknown as z.ZodType<Project>,
+    api.post('/v1/projects', {
+      name: input.name.trim(),
+      description: input.description.trim(),
+      tag: input.tag.trim(),
+      members: input.memberIds.map((memberId) => ({
+        memberId,
+        role: org.find((mem) => mem.id === memberId)?.role ?? 'developer',
+      })),
+      ownerId: input.memberIds[0] ?? null,
+    }),
+  )
 }
 
 /** PATCH /v1/projects/:id */
-export async function updateProject(
+export const updateProject = (
   id: string,
   patch: {
     name?: string
@@ -869,23 +870,16 @@ export async function updateProject(
     ownerId?: Uuid | null
     workflows?: string[]
   },
-): Promise<Project> {
-  const project = fx.PROJECTS.find((p) => p.id === id)
-  if (!project) throw new NotFoundError(`project ${id}`)
-  /* The id is never derived again from a new name: it is what links, bookmarks
-     and the scope switcher's stored value point at. Renaming is a label change,
-     never an identity change. */
-  Object.assign(project, patch, {
-    updatedBy: 'you',
-    updatedAt: new Date().toISOString(),
-  })
-  return resolve(project)
-}
+): Promise<Project> =>
+  checked(
+    `PATCH /v1/projects/${id}`,
+    projectSchema as unknown as z.ZodType<Project>,
+    api.patch(`/v1/projects/${id}`, patch),
+  )
 
 /** DELETE /v1/projects/:id — the workflows survive; they stop being filed. */
 export async function deleteProject(id: string): Promise<void> {
-  const at = fx.PROJECTS.findIndex((p) => p.id === id)
-  if (at >= 0) fx.PROJECTS.splice(at, 1)
+  await api.del(`/v1/projects/${id}`)
 }
 
 /** PUT /v1/projects/:id/members */
@@ -893,16 +887,7 @@ export async function setProjectMembers(
   id: string,
   members: { memberId: Uuid; role: Role; title?: string }[],
 ): Promise<void> {
-  const project = fx.PROJECTS.find((p) => p.id === id)
-  if (!project) throw new NotFoundError(`project ${id}`)
-  project.members = members
-  /* An owner who is no longer a member is not an owner. Clearing it here beats
-     rendering a name the project no longer contains. */
-  if (project.ownerId && !members.some((g) => g.memberId === project.ownerId)) {
-    project.ownerId = null
-  }
-  project.updatedBy = 'you'
-  project.updatedAt = new Date().toISOString()
+  await api.put(`/v1/projects/${id}/members`, members)
 }
 
 /* An org-wide rule (empty `workflows`) belongs to every scope: narrowing it
@@ -1152,7 +1137,9 @@ export async function createWorkflow(input: {
       name: input.name.trim(),
       description: input.description.trim(),
       trigger: input.trigger,
-      project: fx.PROJECTS.find((p) => p.id === input.projectId)?.slug ?? null,
+      project: input.projectId
+        ? ((await listProjects()).find((p) => p.id === input.projectId)?.slug ?? null)
+        : null,
       draft: input.definition
         ? { ...input.definition, name: slug }
         : fx.blankDefinition(slug, input.trigger),

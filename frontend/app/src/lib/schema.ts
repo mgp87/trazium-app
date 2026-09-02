@@ -157,6 +157,27 @@ export const definitionSchema = z.object({
   nodeCount: z.number().int().nonnegative(),
 })
 
+export const grantSchema = z.object({
+  memberId: z.string().min(1),
+  role: roleSchema,
+  title: z.string().optional(),
+})
+
+export const projectSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string().min(1),
+  name: z.string(),
+  description: z.string(),
+  tag: z.string(),
+  members: z.array(grantSchema),
+  ownerId: z.string().nullable(),
+  workflows: z.array(z.string()),
+  createdBy: z.string(),
+  createdAt: isoSchema,
+  updatedBy: z.string(),
+  updatedAt: isoSchema,
+})
+
 export const overviewSchema = z.object({
   runs24h: z.number().int().nonnegative(),
   failures24h: z.number().int().nonnegative(),

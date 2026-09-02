@@ -99,6 +99,22 @@ somebody starting on an empty canvas rather than from a file.
 The draft is the one mutable thing in this product: nothing is hashed, nothing
 is versioned, no event is written. It becomes a version when it is pushed.
 
+## Projects
+
+A project is the unit of ownership: workflows file under one, people are
+granted a role in one. The grant narrows and never widens — the organisation
+role still bounds what somebody may do. The slug is identity and never follows
+a rename: it is in bookmarks, in links an auditor filed, and in the scope the
+application remembers between visits.
+
+| | | |
+|---|---|---|
+| `GET` | `/v1/projects` | `read` |
+| `POST` | `/v1/projects` | `admin` — `{"name", "description", "tag", "members", "ownerId"}`. `409` when the slug is taken. |
+| `PATCH` | `/v1/projects/{id}` | `admin` — label, owner, and `workflows` as the whole set. |
+| `DELETE` | `/v1/projects/{id}` | `admin` — the workflows survive; they stop being filed. |
+| `PUT` | `/v1/projects/{id}/members` | `admin` — the grants, as the whole set. An owner who is no longer a member stops being the owner. |
+
 ## Definitions and refs
 
 | | | |

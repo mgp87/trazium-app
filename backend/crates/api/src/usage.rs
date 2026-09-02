@@ -404,3 +404,215 @@ async fn slice_by(
         })
         .collect())
 }
+
+/* ---------------------------------------------------------------- overview
+
+The first screen anybody sees, and the one whose figures get quoted in a
+meeting. Each is folded from the rows the tables underneath it render, in
+one round trip, so a scoped overview can never disagree with the scoped list
+below it. */
+
+#[derive(Debug, Deserialize)]
+pub struct ScopeQuery {
+    /// Narrow to one project, by slug. Absent is the whole organisation.
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub runs24h: i64,
+    pub failures24h: i64,
+    pub awaiting_approval: i64,
+    /// Runs whose chain has been walked, and those where it did not add up.
+    pub verified: i64,
+    pub divergences: i64,
+    /// Model tokens over the trailing thirty days.
+    ///
+    /// Not money. Nothing in this schema knows what a model costs until
+    /// billing (F-051) brings a price list with an effective date, and a
+    /// dashboard reading `$0.00` over real traffic would be worse than one
+    /// reading nothing — zero reads as free.
+    pub tokens30d: i64,
+}
+
+/// Only the runs of one project, when a project was named.
+///
+/// A project is a column on the workflow, so the filter is a join rather than
+/// something the browser does after the fact — a scope that narrowed on
+/// arrival would page through rows it then threw away.
+const IN_SCOPE: &str = "($1::text IS NULL OR r.workflow_slug IN (
+     SELECT w.slug FROM workflows w
+      WHERE w.project_id = (SELECT id FROM projects WHERE slug = $1)))";
+
+/// `GET /v1/overview` — the figures on the front page.
+pub async fn overview(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Query(query): Query<ScopeQuery>,
+) -> ApiResult<Json<Overview>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let row = sqlx::query(&format!(
+        "SELECT
+           count(*) FILTER (WHERE r.started_at > now() - interval '24 hours') AS runs_24h,
+           count(*) FILTER (WHERE r.started_at > now() - interval '24 hours'
+                              AND r.state = 'failed')                         AS failures_24h,
+           count(*) FILTER (WHERE r.chain_ok IS TRUE)                         AS verified,
+           count(*) FILTER (WHERE r.chain_ok IS FALSE)                        AS divergences,
+           coalesce(sum(r.tokens) FILTER (
+             WHERE r.started_at > now() - interval '30 days'), 0)::bigint     AS tokens_30d,
+           (SELECT count(*) FROM approvals a
+             WHERE a.decided_at IS NULL
+               AND ($1::text IS NULL OR a.workflow_slug IN (
+                     SELECT w.slug FROM workflows w
+                      WHERE w.project_id = (SELECT id FROM projects WHERE slug = $1)))
+           ) AS awaiting
+         FROM runs r
+        WHERE {IN_SCOPE}"
+    ))
+    .bind(&query.project)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(Overview {
+        runs24h: row.get("runs_24h"),
+        failures24h: row.get("failures_24h"),
+        awaiting_approval: row.get("awaiting"),
+        verified: row.get("verified"),
+        divergences: row.get("divergences"),
+        tokens30d: row.get("tokens_30d"),
+    }))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hour {
+    /// 0 is twenty-three hours ago and 23 is the hour in progress — a position
+    /// in the strip, so the browser draws bars rather than parsing timestamps.
+    pub hour: i64,
+    pub total: i64,
+    pub failed: i64,
+}
+
+/// `GET /v1/overview/activity` — runs per hour over the last day.
+///
+/// Every hour, including the quiet ones: a strip that omits the hours nothing
+/// happened in is a strip that lies about the shape of a day.
+pub async fn activity(
+    State(pool): State<PgPool>,
+    auth: Principal,
+    Query(query): Query<ScopeQuery>,
+) -> ApiResult<Json<Vec<Hour>>> {
+    auth.require(Scope::Read)?;
+
+    let mut tx = db::tenant_tx(&pool, &auth.org_id().to_string()).await?;
+    let rows = sqlx::query(&format!(
+        "WITH spans AS (
+           SELECT generate_series(
+                    date_trunc('hour', now()) - interval '23 hours',
+                    date_trunc('hour', now()),
+                    interval '1 hour'
+                  ) AS start
+         )
+         SELECT row_number() OVER (ORDER BY s.start) - 1        AS hour,
+                count(r.id)                                     AS total,
+                count(r.id) FILTER (WHERE r.state = 'failed')   AS failed
+           FROM spans s
+           LEFT JOIN runs r
+             ON r.started_at >= s.start
+            AND r.started_at <  s.start + interval '1 hour'
+            AND {IN_SCOPE}
+          GROUP BY s.start
+          ORDER BY s.start"
+    ))
+    .bind(&query.project)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(
+        rows.iter()
+            .map(|r| Hour {
+                hour: r.get("hour"),
+                total: r.get("total"),
+                failed: r.get("failed"),
+            })
+            .collect(),
+    ))
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Used {
+    pub used: i64,
+    /// Zero means unmetered — a plan somebody negotiated, not a plan of none.
+    pub limit: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TenantLimits {
+    pub concurrency: Used,
+    pub runs_this_month: Used,
+    pub retention_days: i64,
+    pub max_run_minutes: i64,
+    pub max_step_payload_mb: i64,
+    pub max_steps: i64,
+}
+
+/// `GET /v1/org/limits` — what the plan allows, and where this month stands.
+///
+/// The two `used` figures are counted rather than kept: a counter and the rows
+/// it claims to count can disagree, and eventually will.
+pub async fn limits(State(pool): State<PgPool>, auth: Principal) -> ApiResult<Json<TenantLimits>> {
+    auth.require(Scope::Read)?;
+    let org = auth.org_id();
+
+    let standing = trazium_runtime::quota::standing(&pool, org)
+        .await
+        .map_err(|e| ApiError::Server(e.to_string()))?;
+    let (running, _queued, concurrency) = trazium_runtime::queue::slots(&pool, org)
+        .await
+        .map_err(|e| ApiError::Server(e.to_string()))?;
+
+    let mut tx = db::tenant_tx(&pool, &org.to_string()).await?;
+    let row = sqlx::query(
+        "SELECT retention_days, max_run_minutes, max_step_payload_mb, max_steps
+           FROM tenant_limits WHERE org_id = $1",
+    )
+    .bind(org)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    /* Defaults matching the table's own, for an organisation whose row has not
+    been written yet. The alternative is a screen that says the plan is zero of
+    everything on the day somebody signs up. */
+    let (retention, minutes, payload_mb, steps) = match &row {
+        Some(r) => (
+            r.get::<i32, _>("retention_days") as i64,
+            r.get::<i32, _>("max_run_minutes") as i64,
+            r.get::<i32, _>("max_step_payload_mb") as i64,
+            r.get::<i32, _>("max_steps") as i64,
+        ),
+        None => (90, 30, 10, 500),
+    };
+
+    Ok(Json(TenantLimits {
+        concurrency: Used {
+            used: running,
+            limit: concurrency as i64,
+        },
+        runs_this_month: Used {
+            used: standing.used,
+            limit: standing.allowed,
+        },
+        retention_days: retention,
+        max_run_minutes: minutes,
+        max_step_payload_mb: payload_mb,
+        max_steps: steps,
+    }))
+}

@@ -17,7 +17,6 @@ import type {
   Member,
   NodeKind,
   Org,
-  OverviewStats,
   PermissionMatrix,
   Project,
   Run,
@@ -819,44 +818,6 @@ export const LIMITS: TenantLimits = {
   maxRunMinutes: 30,
   maxStepPayloadMb: 10,
   maxSteps: 500,
-}
-
-/* --------------------------------------------------------------- derived */
-
-export function overview(inScope: (slug: string) => boolean = () => true): OverviewStats {
-  const since = EPOCH - DAY
-  /* Folded from the same rows the tables below the figures render, so a scoped
-     overview can never disagree with the scoped list underneath it. */
-  const runs = RUNS.filter((r) => inScope(r.workflow))
-  const recent = runs.filter((r) => Date.parse(r.startedAt) >= since)
-  return {
-    runs24h: recent.length,
-    failures24h: recent.filter((r) => r.state === 'failed').length,
-    awaitingApproval: APPROVALS.filter((a) => inScope(a.workflow)).length,
-    verified: runs.filter((r) => r.chainOk === true).length,
-    divergences: runs.filter((r) => r.chainOk === false).length,
-    spendUsd30d: Math.round(runs.reduce((a, r) => a + r.costUsd, 0) * 100) / 100,
-  }
-}
-
-/** Runs per hour over the last 24h, for the activity strip. */
-export function activity(
-  inScope: (slug: string) => boolean = () => true,
-): { hour: number; total: number; failed: number }[] {
-  return Array.from({ length: 24 }, (_, i) => {
-    const hi = EPOCH - i * HOUR
-    const lo = hi - HOUR
-    const inBucket = RUNS.filter((r) => {
-      if (!inScope(r.workflow)) return false
-      const t = Date.parse(r.startedAt)
-      return t > lo && t <= hi
-    })
-    return {
-      hour: 23 - i,
-      total: inBucket.length,
-      failed: inBucket.filter((r) => r.state === 'failed').length,
-    }
-  }).reverse()
 }
 
 /* ---------------------------------------------------------------- usage

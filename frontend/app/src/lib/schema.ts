@@ -157,6 +157,36 @@ export const definitionSchema = z.object({
   nodeCount: z.number().int().nonnegative(),
 })
 
+export const overviewSchema = z.object({
+  runs24h: z.number().int().nonnegative(),
+  failures24h: z.number().int().nonnegative(),
+  awaitingApproval: z.number().int().nonnegative(),
+  verified: z.number().int().nonnegative(),
+  divergences: z.number().int().nonnegative(),
+  tokens30d: z.number().int().nonnegative(),
+})
+
+export const activityHourSchema = z.object({
+  hour: z.number().int().min(0).max(23),
+  total: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+})
+
+const usedSchema = z.object({
+  used: z.number().int().nonnegative(),
+  /** Zero is unmetered — a plan somebody negotiated, not a plan of none. */
+  limit: z.number().int().nonnegative(),
+})
+
+export const tenantLimitsSchema = z.object({
+  concurrency: usedSchema,
+  runsThisMonth: usedSchema,
+  retentionDays: z.number().int().nonnegative(),
+  maxRunMinutes: z.number().int().nonnegative(),
+  maxStepPayloadMb: z.number().int().nonnegative(),
+  maxSteps: z.number().int().nonnegative(),
+})
+
 export const workflowSchema = z.object({
   slug: z.string().min(1),
   name: z.string(),

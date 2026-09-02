@@ -5,7 +5,7 @@ import { RunsTable } from '#/components/runs-table'
 import { Empty, Metric, PageHeader, Panel, Stamp } from '#/components/ui'
 import { getActivity, getOverview, listApprovals, listRuns, type Scope } from '#/lib/api/client'
 import type { Project } from '#/lib/api/types'
-import { count, money, waiting } from '#/lib/format'
+import { count, waiting } from '#/lib/format'
 import { useSpace } from '#/lib/space'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -99,9 +99,9 @@ export function OverviewScreen({
           params={space.logs.params}
         />
         <Metric
-          label={m.overview_spend()}
-          value={money(stats.spendUsd30d, locale)}
-          explain={m.overview_explain_spend()}
+          label={m.overview_tokens()}
+          value={count(stats.tokens30d, locale)}
+          explain={m.overview_explain_tokens()}
           to={space.usage.to}
           params={space.usage.params}
         />

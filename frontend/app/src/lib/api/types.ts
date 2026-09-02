@@ -272,7 +272,13 @@ export interface OverviewStats {
   /** Runs whose chain has been verified against the retention window. */
   verified: number
   divergences: number
-  spendUsd30d: number
+  /**
+   * Model tokens over the trailing thirty days. Not money: nothing in this
+   * product knows what a model costs until billing brings a price list with an
+   * effective date, and a tile reading `$0.00` over real traffic would be
+   * worse than one reading nothing — zero reads as free.
+   */
+  tokens30d: number
 }
 
 /* ------------------------------------------------------------ definitions */

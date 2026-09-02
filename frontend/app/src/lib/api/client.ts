@@ -12,6 +12,7 @@ import { getLocale } from '#/paraglide/runtime'
 import { fromFile, toYaml } from '../canon'
 import { type RangeKey, resolveRange, within } from '../range'
 import {
+  activityHourSchema,
   apiTokenSchema,
   boundarySchema,
   cassetteSchema,
@@ -20,11 +21,13 @@ import {
   killSwitchSchema,
   logLineSchema,
   memberSchema,
+  overviewSchema,
   parseResponse,
   policyRefSchema,
   policyViolationSchema,
   runEventSchema,
   runSchema,
+  tenantLimitsSchema,
   verifyResultSchema,
   workflowDefinitionSchema,
   workflowRefSchema,
@@ -186,15 +189,29 @@ export const listMembers = (): Promise<Member[]> =>
 export const listTokens = (): Promise<ApiToken[]> =>
   checked('GET /v1/tokens', z.array(apiTokenSchema), api.get('/v1/tokens'))
 
-/** GET /v1/org/limits */
-export const getLimits = (): Promise<TenantLimits> => resolve(fx.LIMITS)
+/** GET /v1/org/limits — what the plan allows, and where this month stands. */
+export const getLimits = (): Promise<TenantLimits> =>
+  checked(
+    'GET /v1/org/limits',
+    tenantLimitsSchema as unknown as z.ZodType<TenantLimits>,
+    api.get('/v1/org/limits'),
+  )
 
 /** GET /v1/overview */
 export const getOverview = (scope?: Scope): Promise<OverviewStats> =>
-  resolve(fx.overview(inScopeOf(scope)))
+  checked(
+    'GET /v1/overview',
+    overviewSchema as unknown as z.ZodType<OverviewStats>,
+    api.get(`/v1/overview${scoped(scope)}`),
+  )
 
-/** GET /v1/overview/activity */
-export const getActivity = (scope?: Scope) => resolve(fx.activity(inScopeOf(scope)))
+/** GET /v1/overview/activity — twenty-four hours, quiet ones included. */
+export const getActivity = (scope?: Scope) =>
+  checked(
+    'GET /v1/overview/activity',
+    z.array(activityHourSchema),
+    api.get(`/v1/overview/activity${scoped(scope)}`),
+  )
 
 /** GET /v1/environments — the organisation's ordered pipeline. */
 export const listEnvironments = (): Promise<EnvironmentDef[]> =>
@@ -215,6 +232,9 @@ export const listRefs = (slug: string): Promise<WorkflowRef[]> =>
  */
 export type Scope = Project | null | undefined
 
+/** A scope as the query string the API takes, or nothing at all. */
+const scoped = (scope: Scope): string => (scope ? `?project=${encodeURIComponent(scope.slug)}` : '')
+
 /** The membership predicate for a scope, in the shape the fixtures take. */
 function inScopeOf(scope: Scope): (slug: string) => boolean {
   if (!scope) return () => true
@@ -232,7 +252,7 @@ export const listWorkflows = (scope?: Scope): Promise<Workflow[]> =>
   checked(
     'GET /v1/workflows',
     z.array(workflowSchema) as unknown as z.ZodType<Workflow[]>,
-    api.get(`/v1/workflows${scope ? `?project=${encodeURIComponent(scope.slug)}` : ''}`),
+    api.get(`/v1/workflows${scoped(scope)}`),
   )
 
 /** Every workflow, ignoring the scope. For pickers that must offer them all. */

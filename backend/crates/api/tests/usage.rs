@@ -280,6 +280,104 @@ async fn usage_counts_rows_and_invents_nothing() {
     assert_eq!(body["totals"]["runs"], 0, "{body}");
     assert_eq!(body["models"].as_array().map(Vec::len), Some(0));
 
+    // -------------------------------------------------------- the overview
+    /* One run parked on a decision, so "awaiting" is a row rather than a
+    guess, and one project holding only screening, so a scope can be seen to
+    narrow rather than merely to be accepted. */
+    sqlx::query(
+        "INSERT INTO approvals (org_id, run_id, seq, workflow_slug, env_slug, node, question)
+         VALUES ($1, $2, 1, 'screening', 'prod', 'sign_off', 'ship it?')",
+    )
+    .bind(org)
+    .bind(ids[0])
+    .execute(&db)
+    .await
+    .expect("approval");
+
+    let project: Uuid = sqlx::query_scalar(
+        "INSERT INTO projects (org_id, slug, name, created_by, updated_by)
+         VALUES ($1, 'hiring', 'Hiring', 'test', 'test') RETURNING id",
+    )
+    .bind(org)
+    .fetch_one(&db)
+    .await
+    .expect("project");
+    sqlx::query("UPDATE workflows SET project_id = $2 WHERE org_id = $1 AND slug = 'screening'")
+        .bind(org)
+        .bind(project)
+        .execute(&db)
+        .await
+        .expect("filed");
+
+    let (status, body) = call(&app, "/v1/overview", &key).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["runs24h"], 3, "{body}");
+    assert_eq!(body["failures24h"], 0, "the failure was thirty hours ago");
+    assert_eq!(body["awaitingApproval"], 1);
+    assert_eq!(body["verified"], 2, "chains walked and found sound");
+    assert_eq!(body["divergences"], 1);
+    assert_eq!(body["tokens30d"], 1_350);
+    assert!(
+        body.get("spendUsd30d").is_none(),
+        "no money here either: nothing knows what a model costs — {body}"
+    );
+
+    let (_, scoped) = call(&app, "/v1/overview?project=hiring", &key).await;
+    assert_eq!(
+        scoped["runs24h"], 2,
+        "the project's own runs, billing's excluded: {scoped}"
+    );
+
+    let (status, body) = call(&app, "/v1/overview/activity", &key).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hours = body.as_array().expect("hours");
+    assert_eq!(hours.len(), 24, "a day, including the hours nothing ran in");
+    assert_eq!(hours[0]["hour"], 0);
+    assert_eq!(hours[23]["hour"], 23);
+    assert_eq!(
+        hours
+            .iter()
+            .map(|h| h["total"].as_i64().unwrap())
+            .sum::<i64>(),
+        3,
+        "the same three runs the overview counted: {body}"
+    );
+
+    // ---------------------------------------------------------- the limits
+    let (status, body) = call(&app, "/v1/org/limits", &key).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    /* Counted from the runs rather than kept in a column — so the expectation
+    is counted the same way. The seeded runs straddle a month boundary on the
+    first days of one, and a hard 6 here would be a test that fails for two
+    days in twelve. */
+    let this_month: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM runs
+          WHERE org_id = $1 AND started_at >= date_trunc('month', now())",
+    )
+    .bind(org)
+    .fetch_one(&db)
+    .await
+    .expect("count");
+    assert_eq!(
+        body["runsThisMonth"]["used"].as_i64().unwrap(),
+        this_month,
+        "counted from the runs rather than kept in a column: {body}"
+    );
+    assert_eq!(
+        body["runsThisMonth"]["limit"], 10_000,
+        "an organisation with no row of its own still has the table's defaults"
+    );
+    assert_eq!(body["retentionDays"], 90);
+    assert_eq!(body["maxSteps"], 500);
+    assert_eq!(
+        body["concurrency"]["limit"], 5,
+        "the table's default, for an organisation with no row of its own"
+    );
+    assert_eq!(
+        body["concurrency"]["used"], 0,
+        "a slot is a claimed piece of queued work, and nothing here was queued: {body}"
+    );
+
     db.close().await;
 }
 

@@ -167,6 +167,7 @@ characters — enough to tell two keys apart, not enough to use one.
 | `GET` | `/v1/tokens` | session only |
 | `POST` | `/v1/tokens` | session only — the secret exists in this one response and nowhere else. |
 | `DELETE` | `/v1/tokens/{id}` | session only |
+| `GET` | `/v1/org/limits` | `read` — what the plan allows, and where this month stands against it. |
 
 An organisation always has an owner: the last one cannot be demoted or
 removed. Only an owner grants ownership — and an API key holds `admin` without
@@ -178,10 +179,15 @@ being anybody, so it cannot.
 |---|---|---|
 | `GET` | `/v1/usage` | `read` — `?range=24h\|7d\|30d`. Runs, failures, latency, approvals, tokens, models, and the plan's standing. |
 | `GET` | `/v1/usage/slots` | `read` — how busy this organisation is and how busy it may be. |
+| `GET` | `/v1/overview` | `read` — `?project=`. The figures on the front page, folded from the rows underneath them. |
+| `GET` | `/v1/overview/activity` | `read` — `?project=`. Runs per hour over the last day, including the quiet hours. |
 | `GET` | `/v1/metrics` | `read` — Prometheus text for whatever scrapes this deployment. Aggregate only, and behind a credential like everything else: a scrape endpoint left open is a public read of how busy a company is. |
 
-No money in it. Nothing here knows what a model costs, and a spend column
-reading `$0.00` for real traffic would be worse than no column.
+No money in it, on `/v1/usage` or on `/v1/overview`. Nothing here knows what a
+model costs until billing brings a price list with an effective date, and a
+spend column reading `$0.00` for real traffic would be worse than no column —
+zero reads as free. The overview reports tokens instead, which is a number
+somebody can go and look at.
 
 `plan` carries where this month stands: `runsUsed`, `runsAllowed` (zero means
 unmetered), `resetsAt`, `retentionDays`, `concurrency`, and `oldestRun` — a

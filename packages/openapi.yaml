@@ -955,6 +955,69 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /v1/overview:
+    get:
+      tags: [Usage]
+      summary: The figures on the front page
+      parameters:
+        - { name: project, in: query, required: false, schema: { type: string }, description: 'Narrow to one project, by slug.' }
+      responses:
+        '200':
+          description: Overview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs24h: { type: integer }
+                  failures24h: { type: integer }
+                  awaitingApproval: { type: integer }
+                  verified: { type: integer }
+                  divergences: { type: integer }
+                  tokens30d:
+                    type: integer
+                    description: Model tokens over the trailing thirty days. Not money — nothing here knows what a model costs.
+
+  /v1/overview/activity:
+    get:
+      tags: [Usage]
+      summary: Runs per hour over the last day
+      description: Every hour, including the quiet ones.
+      parameters:
+        - { name: project, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Twenty-four hours
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    hour: { type: integer, description: '0 is twenty-three hours ago; 23 is the hour in progress.' }
+                    total: { type: integer }
+                    failed: { type: integer }
+
+  /v1/org/limits:
+    get:
+      tags: [Organisation]
+      summary: What the plan allows, and where this month stands
+      responses:
+        '200':
+          description: Limits
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  concurrency: { $ref: '#/components/schemas/Used' }
+                  runsThisMonth: { $ref: '#/components/schemas/Used' }
+                  retentionDays: { type: integer }
+                  maxRunMinutes: { type: integer }
+                  maxStepPayloadMb: { type: integer }
+                  maxSteps: { type: integer }
+
   /v1/usage/slots:
     get:
       tags: [Usage]
@@ -1190,6 +1253,12 @@ components:
         name: { type: string }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
+
+    Used:
+      type: object
+      properties:
+        used: { type: integer }
+        limit: { type: integer, description: 'Zero means unmetered — a plan somebody negotiated, not a plan of none.' }
 
     Workflow:
       type: object

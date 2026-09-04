@@ -1278,6 +1278,30 @@ paths:
                     total: { type: integer }
                     failed: { type: integer }
 
+  /v1/org/permissions:
+    get:
+      tags: [Organisation]
+      summary: What each role may do
+      description: |
+        Computed from the function that enforces the rules rather than stored
+        beside it, so it cannot describe a rule this build does not apply.
+        Read-only: roles become configurable with RBAC.
+      responses:
+        '200':
+          description: The rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    capability: { type: string }
+                    scope: { type: string, enum: [read, write, deploy, admin, ingest] }
+                    roles: { type: array, items: { type: string, enum: [owner, admin, developer, auditor] } }
+                    peopleOnly: { type: boolean, description: 'An API key cannot do this however it was scoped.' }
+                    ownerOnly: { type: boolean }
+
   /v1/org/limits:
     get:
       tags: [Organisation]

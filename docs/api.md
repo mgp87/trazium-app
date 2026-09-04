@@ -233,10 +233,17 @@ characters — enough to tell two keys apart, not enough to use one.
 | `POST` | `/v1/tokens` | session only — the secret exists in this one response and nowhere else. |
 | `DELETE` | `/v1/tokens/{id}` | session only |
 | `GET` | `/v1/org/limits` | `read` — what the plan allows, and where this month stands against it. |
+| `GET` | `/v1/org/permissions` | `read` — what each role may do, and the scope behind it. |
 
 An organisation always has an owner: the last one cannot be demoted or
 removed. Only an owner grants ownership — and an API key holds `admin` without
 being anybody, so it cannot.
+
+`/v1/org/permissions` is computed from the function that enforces the rules
+rather than stored beside it, so it cannot describe a rule this build does not
+apply. It follows that it is read-only: roles become configurable with RBAC,
+and until then a control that changed nothing would be worse than a table
+somebody can read.
 
 ## Usage
 

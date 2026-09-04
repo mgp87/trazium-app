@@ -93,6 +93,7 @@ fn routes() -> Router<AppState> {
         .route("/v1/logs", get(logs::list))
         .route("/v1/org", patch(members::rename))
         .route("/v1/members", get(members::list))
+        .route("/v1/org/permissions", get(members::permissions))
         .route(
             "/v1/members/{id}",
             patch(members::set_role).delete(members::remove),

@@ -2,7 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { Avatar } from '#/components/avatar'
 import { Hash, PageHeader, Panel, Stamp } from '#/components/ui'
 import { getPermissions, getViewer, listProjects, listRuns, listWorkflows } from '#/lib/api/client'
-import type { Capability, Role } from '#/lib/api/types'
+import type { Role } from '#/lib/api/types'
 import { absolute, relative } from '#/lib/format'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
@@ -14,7 +14,7 @@ const ROLE_LABEL: Record<Role, () => string> = {
   auditor: m.role_auditor,
 }
 
-const CAP_LABEL: Record<Capability, () => string> = {
+const CAP_LABEL: Record<string, () => string> = {
   'workflow.read': m.cap_workflow_read,
   'workflow.write': m.cap_workflow_write,
   'definition.push': m.cap_definition_push,
@@ -50,11 +50,9 @@ function Profile() {
 
   const nameOf = (slug: string) => workflows.find((w) => w.slug === slug)?.name ?? slug
 
-  /* What this person may do is read off the same matrix the admin screen
-     edits — never a second list that can drift from it. */
-  const can = (Object.keys(CAP_LABEL) as Capability[]).filter((cap) =>
-    (permissions[cap] ?? []).includes(viewer.role),
-  )
+  /* What this person may do is read off the same rules the API applies —
+     never a second list that can drift from them. */
+  const can = permissions.filter((rule) => rule.roles.includes(viewer.role))
 
   /* Runs the viewer's projects own. With no project, everything they can see. */
   const ownedSlugs = new Set(projects.flatMap((p) => p.workflows))
@@ -131,12 +129,12 @@ function Profile() {
             {m.profile_capabilities_hint()}
           </p>
           <ul className="flex flex-wrap gap-2">
-            {can.map((cap) => (
+            {can.map((rule) => (
               <li
-                key={cap}
+                key={rule.capability}
                 className="app-micro text-bone-dim border border-rule px-2 py-1 whitespace-nowrap"
               >
-                {CAP_LABEL[cap]()}
+                {CAP_LABEL[rule.capability]?.() ?? rule.capability}
               </li>
             ))}
           </ul>

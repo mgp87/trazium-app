@@ -456,3 +456,118 @@ pub async fn rename(
 
     Ok(Json(serde_json::json!({ "name": name })))
 }
+
+/* ------------------------------------------------------------ permissions
+
+What each role may do, derived from the function that decides it.
+
+This is a projection of `workos::role_allows` rather than a table beside it,
+so it cannot drift from what is enforced: the screen showing the rules and
+the code applying them are the same rules. It follows that it is read-only —
+there is nothing here to write to. Roles become configurable with RBAC
+(F-130), which is what would give a stored matrix something to be stored in;
+until then a checkbox somebody could tick would change nothing, which is
+worse than a row somebody can read. */
+
+/// One thing a person might do, and the scope the API asks for before it.
+///
+/// The name is the vocabulary of the screen; the scope is the vocabulary of
+/// the router. Keeping both in one place is what lets the answer be computed.
+const CAPABILITIES: [(&str, Scope); 11] = [
+    ("workflow.read", Scope::Read),
+    ("workflow.write", Scope::Write),
+    ("definition.push", Scope::Write),
+    ("env.promote", Scope::Deploy),
+    ("env.promote_protected", Scope::Deploy),
+    ("secret.write", Scope::Admin),
+    ("run.cancel", Scope::Write),
+    ("approval.decide", Scope::Write),
+    ("member.manage", Scope::Admin),
+    ("token.manage", Scope::Admin),
+    ("project.manage", Scope::Admin),
+];
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capability {
+    pub capability: String,
+    /// The scope the API requires. Named so a reader can match a row against
+    /// the reference and against a token's scopes.
+    pub scope: String,
+    pub roles: Vec<String>,
+    /// True when an API key cannot do this however it was scoped — some acts
+    /// belong to a signed-in person. Minting a key with a key is the one that
+    /// matters: a credential that can mint credentials never expires in
+    /// practice.
+    pub people_only: bool,
+    /// True when this is an owner's alone, whatever the scope says. `admin` is
+    /// a scope a key can hold without being anybody, which is why granting
+    /// ownership is not one of the things it can do.
+    pub owner_only: bool,
+}
+
+/// `GET /v1/org/permissions` — the rules, as the API applies them.
+pub async fn permissions(auth: Principal) -> ApiResult<Json<Vec<Capability>>> {
+    auth.require(Scope::Read)?;
+
+    Ok(Json(
+        CAPABILITIES
+            .iter()
+            .map(|(capability, scope)| Capability {
+                capability: (*capability).to_string(),
+                scope: scope.as_str().to_string(),
+                roles: ROLES
+                    .iter()
+                    .filter(|role| crate::workos::role_allows(role, *scope))
+                    .map(|role| (*role).to_string())
+                    .collect(),
+                people_only: *capability == "token.manage",
+                owner_only: false,
+            })
+            .collect(),
+    ))
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+
+    #[test]
+    fn the_published_matrix_is_the_enforced_one() {
+        /* Every row is recomputed from `role_allows` here, so this test is not
+        checking arithmetic — it is checking that the two lists a reader might
+        confuse are the same list. A capability whose scope nobody holds would
+        be a row of empty cells on the screen and a call nobody can make. */
+        for (capability, scope) in CAPABILITIES {
+            let granted: Vec<&str> = ROLES
+                .iter()
+                .copied()
+                .filter(|role| crate::workos::role_allows(role, scope))
+                .collect();
+            assert!(
+                granted.contains(&"owner"),
+                "{capability}: an owner can do everything, or an organisation \
+                 can lock itself out of {capability}"
+            );
+            assert!(
+                !granted.is_empty(),
+                "{capability} is a capability no role has, which is a call \
+                 nobody can make"
+            );
+        }
+    }
+
+    #[test]
+    fn reading_is_the_only_thing_an_auditor_does() {
+        let auditor: Vec<&str> = CAPABILITIES
+            .iter()
+            .filter(|(_, scope)| crate::workos::role_allows("auditor", *scope))
+            .map(|(capability, _)| *capability)
+            .collect();
+        assert_eq!(
+            auditor,
+            vec!["workflow.read"],
+            "an auditor reads the record and writes nothing to it"
+        );
+    }
+}

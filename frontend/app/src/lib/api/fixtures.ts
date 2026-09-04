@@ -20,7 +20,6 @@ import type {
   Member,
   NodeKind,
   Org,
-  PermissionMatrix,
   Project,
   Run,
   RunEvent,
@@ -1072,23 +1071,6 @@ export const SCHEDULES: Schedule[] = [
 ]
 
 /* ---------------------------------------------------------- permissions */
-
-/* Read down a column to see what a role may do; read across a row to see who
-   may do one thing. Owner is deliberately not implicit — it is listed, so the
-   screen never has to special-case it. */
-export const PERMISSIONS: PermissionMatrix = {
-  'workflow.read': ['owner', 'admin', 'developer', 'auditor'],
-  'workflow.write': ['owner', 'admin', 'developer'],
-  'definition.push': ['owner', 'admin', 'developer'],
-  'env.promote': ['owner', 'admin', 'developer'],
-  'env.promote_protected': ['owner', 'admin'],
-  'secret.write': ['owner', 'admin'],
-  'run.cancel': ['owner', 'admin', 'developer'],
-  'approval.decide': ['owner', 'admin', 'developer'],
-  'member.manage': ['owner', 'admin'],
-  'token.manage': ['owner', 'admin'],
-  'project.manage': ['owner', 'admin'],
-}
 
 /* ----------------------------------------------------------- draft store
 

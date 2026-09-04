@@ -7,12 +7,10 @@ import {
   listMembers,
   listProjects,
   renameOrg,
-  setCapabilityRoles,
   setMemberRole,
 } from '#/lib/api/client'
-import type { Capability, Org, Role } from '#/lib/api/types'
+import type { Org, Role } from '#/lib/api/types'
 import { relative } from '#/lib/format'
-import { cn } from '#/lib/utils'
 import { m } from '#/paraglide/messages'
 import { getLocale } from '#/paraglide/runtime'
 
@@ -25,7 +23,11 @@ const ROLE_LABEL: Record<Role, () => string> = {
   auditor: m.role_auditor,
 }
 
-const CAP_LABEL: Record<Capability, () => string> = {
+/* The label for a row the server sent. Keyed by string rather than by
+   `Capability`, so a capability added on the server renders as its own name
+   instead of failing to render — the table's job is to tell the truth about
+   the rules, and a missing translation is not a reason to hide one. */
+const CAP_LABEL: Record<string, () => string> = {
   'workflow.read': m.cap_workflow_read,
   'workflow.write': m.cap_workflow_write,
   'definition.push': m.cap_definition_push,
@@ -153,6 +155,7 @@ function Admin() {
           <thead>
             <tr>
               <Th>{m.admin_capability()}</Th>
+              <Th>{m.admin_scope()}</Th>
               {ROLES.map((role) => (
                 <Th key={role} className="text-center">
                   {ROLE_LABEL[role]()}
@@ -161,48 +164,37 @@ function Admin() {
             </tr>
           </thead>
           <tbody>
-            {(Object.keys(CAP_LABEL) as Capability[]).map((capability) => {
-              const granted = permissions[capability] ?? []
-              return (
-                <tr key={capability} className="transition-colors hover:bg-copper/5">
-                  <Td className="whitespace-normal">
-                    <span className="text-bone font-sans">{CAP_LABEL[capability]()}</span>
-                    <span className="block app-micro text-bone-faint mt-0.5">{capability}</span>
+            {permissions.map((rule) => (
+              <tr key={rule.capability} className="transition-colors hover:bg-copper/5">
+                <Td className="whitespace-normal">
+                  <span className="text-bone font-sans">
+                    {CAP_LABEL[rule.capability]?.() ?? rule.capability}
+                  </span>
+                  <span className="block app-micro text-bone-faint mt-0.5">
+                    {rule.capability}
+                    {rule.peopleOnly && ` · ${m.admin_people_only()}`}
+                  </span>
+                </Td>
+                <Td className="text-bone-faint font-mono">{rule.scope}</Td>
+                {ROLES.map((role) => (
+                  <Td key={role} className="text-center">
+                    {/* The glyph is decoration; a reader that cannot see the
+                        column carries the sentence instead. */}
+                    <span className="sr-only">
+                      {`${ROLE_LABEL[role]()}: ${
+                        rule.roles.includes(role) ? m.common_yes() : m.common_no()
+                      }`}
+                    </span>
+                    <span
+                      aria-hidden
+                      className={rule.roles.includes(role) ? 'text-verdigris' : 'text-bone-faint'}
+                    >
+                      {rule.roles.includes(role) ? '✓' : '·'}
+                    </span>
                   </Td>
-                  {ROLES.map((role) => {
-                    const on = granted.includes(role)
-                    /* Owner is not togglable: an organisation that can lock its
-                       owner out of a capability is one support call away from
-                       having nobody who can grant it back. */
-                    const locked = role === 'owner'
-                    return (
-                      <Td key={role} className="text-center">
-                        <label className="inline-flex items-center justify-center">
-                          <span className="sr-only">
-                            {CAP_LABEL[capability]()} · {ROLE_LABEL[role]()}
-                          </span>
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            disabled={locked}
-                            onChange={async (e) => {
-                              await setCapabilityRoles(
-                                capability,
-                                e.target.checked
-                                  ? [...granted, role]
-                                  : granted.filter((r) => r !== role),
-                              )
-                              router.invalidate()
-                            }}
-                            className={cn('size-4 accent-copper', locked && 'opacity-50')}
-                          />
-                        </label>
-                      </Td>
-                    )
-                  })}
-                </tr>
-              )
-            })}
+                ))}
+              </tr>
+            ))}
           </tbody>
         </Table>
       </section>

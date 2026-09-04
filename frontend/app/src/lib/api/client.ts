@@ -1,11 +1,12 @@
 /* The seam.
 
-   Every screen reads through this module and nothing else. Today it resolves
-   fixtures; when crates/api exists, each function becomes a fetch against the
-   same /v1 route named in its comment and the rest of the app does not move.
+   Every screen reads through this module and nothing else, and every function
+   here is a fetch against the `/v1` route named in its comment. A screen
+   reaching past it is a screen that can show somebody something the API would
+   not have given them.
 
-   The UI calls the same endpoints the CLI does — there is no privileged
-   internal route, so nothing may be added here that /v1 would not expose. */
+   The UI calls the same endpoints the CLI does. There is no privileged
+   internal route, so nothing may be added here that `/v1` would not expose. */
 
 import { z } from 'zod'
 import { getLocale } from '#/paraglide/runtime'
@@ -17,6 +18,7 @@ import {
   alertRuleSchema,
   apiTokenSchema,
   boundarySchema,
+  capabilityRuleSchema,
   cassetteSchema,
   definitionSchema,
   environmentDefSchema,
@@ -48,7 +50,7 @@ import type {
   ApiToken,
   Approval,
   Boundary,
-  Capability,
+  CapabilityRule,
   Cassette,
   Definition,
   DisarmChallenge,
@@ -61,7 +63,6 @@ import type {
   Member,
   Org,
   OverviewStats,
-  PermissionMatrix,
   PolicyRef,
   PolicyViolation,
   Project,
@@ -84,22 +85,17 @@ import type {
   WorkflowRef,
 } from './types'
 
-/** Stand-in for network latency so loading states are real during development. */
-const LATENCY_MS = 0
-
-async function resolve<T>(value: T): Promise<T> {
-  if (LATENCY_MS > 0) await new Promise((r) => setTimeout(r, LATENCY_MS))
-  return value
-}
-
 /* Parse at the boundary. Today the input is a fixture and TypeScript already
    guarantees the shape, so this is a no-op safety net; the moment these become
    real HTTP responses it is the thing that turns a drifted backend into a loud
    failure at the edge instead of `undefined` three components deep. */
+/* Parse what came back before anything renders it.
+
+   A response that does not match its schema fails here, naming the route,
+   rather than three components later as an undefined somebody has to trace
+   back. The API is the same codebase, so this is a drift alarm rather than a
+   trust boundary — and drift is exactly what it catches. */
 async function checked<T>(route: string, schema: z.ZodType<T>, value: unknown): Promise<T> {
-  if (LATENCY_MS > 0) await new Promise((r) => setTimeout(r, LATENCY_MS))
-  // Takes a value or a promise of one, so a fixture and a fetch read alike at
-  // the call site and swapping one for the other is a one-line change.
   return parseResponse(route, schema, await value)
 }
 
@@ -1010,13 +1006,20 @@ export async function setScheduleEnabled(id: string, enabled: boolean): Promise<
   await api.patch(`/v1/schedules/${id}`, { enabled })
 }
 
-/** GET /v1/org/permissions — the capability matrix the admin screen renders. */
-export const getPermissions = (): Promise<PermissionMatrix> => resolve(fx.PERMISSIONS)
-
-/** PUT /v1/org/permissions */
-export async function setCapabilityRoles(capability: Capability, roles: Role[]): Promise<void> {
-  fx.PERMISSIONS[capability] = roles
-}
+/**
+ * GET /v1/org/permissions — the rules, as the API applies them.
+ *
+ * Computed on the server from the function that enforces them, so this cannot
+ * describe a rule the API does not have. There is no write: roles become
+ * configurable with RBAC, and until then a control that changed nothing would
+ * be worse than a table somebody can read.
+ */
+export const getPermissions = (): Promise<CapabilityRule[]> =>
+  checked(
+    'GET /v1/org/permissions',
+    z.array(capabilityRuleSchema) as unknown as z.ZodType<CapabilityRule[]>,
+    api.get('/v1/org/permissions'),
+  )
 
 /**
  * PATCH /v1/members/:id — change what somebody may do.

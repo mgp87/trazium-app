@@ -157,6 +157,14 @@ export const definitionSchema = z.object({
   nodeCount: z.number().int().nonnegative(),
 })
 
+export const capabilityRuleSchema = z.object({
+  capability: z.string().min(1),
+  scope: tokenScopeSchema,
+  roles: z.array(roleSchema),
+  peopleOnly: z.boolean(),
+  ownerOnly: z.boolean(),
+})
+
 export const alertMetricSchema = z.enum([
   'failure_rate',
   'divergences',

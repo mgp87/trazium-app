@@ -723,7 +723,25 @@ export type Capability =
   | 'token.manage'
   | 'project.manage'
 
-export type PermissionMatrix = Record<Capability, Role[]>
+/**
+ * One thing a person might do, and who may do it.
+ *
+ * Derived on the server from the function that decides it, rather than stored
+ * beside it, so the rules a screen shows cannot drift from the rules the API
+ * applies. That also makes it read-only: there is nothing to write to. Roles
+ * become configurable with RBAC; until then a checkbox somebody could tick
+ * would change nothing, which is worse than a row somebody can read.
+ */
+export interface CapabilityRule {
+  capability: Capability
+  /** The scope the API asks for, so a row can be matched against a token's. */
+  scope: TokenScope
+  roles: Role[]
+  /** An API key cannot do this however it was scoped — it belongs to a person. */
+  peopleOnly: boolean
+  /** An owner's alone, whatever the scope says. */
+  ownerOnly: boolean
+}
 
 /* ---------------------------------------------------------------- viewer
 

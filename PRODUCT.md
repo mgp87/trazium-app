@@ -30,7 +30,7 @@ The mechanism a neighboring workflow tool cannot truthfully copy: **the log is t
 - Human oversight is recorded as evidence, on the EU AI Act Art. 14 taxonomy: per-step approval, live intervention, hierarchical kill-switch.
 - **Accountability is nominal, versioned, and ordered.** A named person — not a committee, not a mailbox, not a vacant role — is accountable for each definition in each environment, and the assignment is a chained event like everything else. Because the log preserves order, `verify` can prove the impact assessment was signed *before* production, which is the one thing a post-hoc governance artifact can never claim. Governance without a name attached is management wearing the word "governance"; the product's position is that the name is part of the record or the record is incomplete.
 - Everything as code — workflows, policies, harness, boundaries, risk register, evals, alert rules are all YAML → canon → hash, pushed and promoted, changed as events.
-- The verifier ships Apache-2.0 and standalone (<500 lines, no core dependency), because evidence must be checkable without trusting us. The core is proprietary.
+- The whole build ships Apache-2.0. The verifier is also standalone (<500 lines, no core dependency), because evidence must be checkable without trusting us — and now so is the code that produced it.
 
 ## Operating Context
 
@@ -86,7 +86,7 @@ trazium verify <run_id>           # CI-friendly exit codes
 
 - **Name:** Trazium.
 - **Binding visual commitment:** *ink-and-copper theme, ledger-style tables — the visual language must read as a record, not a dashboard.* This is a fixed constraint on all future design work, not a starting suggestion.
-- **License stance is a brand position, not a footnote:** the verifier is Apache-2.0 and independently checkable. Say so plainly wherever trust is being claimed.
+- **License stance is a brand position, not a footnote:** everything is Apache-2.0, and the verifier is independently checkable on top of that. Say so plainly wherever trust is being claimed.
 - **Voice:** the existing docs are the voice of record — precise, unhedged, willing to name what was rejected and why ("no Redis", "no Kubernetes", "revisit only when the queue is measurably the bottleneck"). Claims are specific and falsifiable. Do not soften this into marketing register.
 
 ## Evidence on Hand

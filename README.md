@@ -69,4 +69,6 @@ the person who notices is a customer who concluded the feature did not exist.
 
 ## License
 
-The core is proprietary. The standalone verifier (`trazium/verify`) ships Apache-2.0: evidence must be checkable without trusting us.
+Apache-2.0 ([LICENSE](LICENSE)), the whole repository. The standalone verifier
+(`trazium/verify`) was always going to ship under this licence — evidence must be
+checkable without trusting us — and the rest of the build now ships the same way.

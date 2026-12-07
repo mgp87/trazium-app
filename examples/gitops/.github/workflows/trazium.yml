@@ -5,7 +5,7 @@
 # secret with the `write`, `deploy` and `read` scopes, and change the workflow
 # name in the promote step. That is the whole setup.
 #
-# `Trazium/trazium-app/actions/setup` downloads the CLI and checks it against
+# `mgp87/trazium-app/actions/setup` downloads the CLI and checks it against
 # the checksum published beside it. Pin `version:` to a tag once you have one
 # you like — `latest` is convenient and means a release can change what your
 # pipeline runs.
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       # No token here on purpose: `validate` needs no account, and a job that
       # runs on pull requests is a job that runs code from forks.
-      - uses: Trazium/trazium-app/actions/setup@v1
+      - uses: mgp87/trazium-app/actions/setup@v1
       - run: trazium validate workflows/*.yaml
 
   # The suite: every case in tests.yaml, run against a non-production
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Trazium/trazium-app/actions/setup@v1
+      - uses: mgp87/trazium-app/actions/setup@v1
         with:
           token: ${{ secrets.TRAZIUM_TOKEN }}
       - run: trazium test --suite tests.yaml
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Trazium/trazium-app/actions/setup@v1
+      - uses: mgp87/trazium-app/actions/setup@v1
         with:
           # write + deploy + read. Never an admin token: that one can mint
           # other tokens, and a pipeline has no reason to.

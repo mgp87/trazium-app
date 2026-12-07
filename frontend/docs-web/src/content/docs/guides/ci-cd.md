@@ -11,7 +11,7 @@ Everything below is the `trazium` binary and whatever runner you already use.
 There is no packaged Action yet and you do not need one — the CLI is a single
 static binary and the API it calls is the same one your own scripts can call.
 
-Copy-paste version of this page: [`examples/gitops`](https://github.com/Trazium/trazium-app/tree/main/examples/gitops).
+Copy-paste version of this page: [`examples/gitops`](https://github.com/mgp87/trazium-app/tree/main/examples/gitops).
 
 ## Before you start
 
@@ -34,7 +34,7 @@ config file, so a runner never writes a credential to disk.
 ## Install the CLI
 
 ```bash
-curl -fsSL https://github.com/Trazium/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
+curl -fsSL https://github.com/mgp87/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
   | tar xz -C /usr/local/bin
 trazium --version
 ```
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Trazium
         run: |
-          curl -fsSL https://github.com/Trazium/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
+          curl -fsSL https://github.com/mgp87/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
             | tar xz -C /usr/local/bin
       - name: Validate definitions
         run: trazium validate workflows/*.yaml
@@ -105,7 +105,7 @@ jobs:
 
       - name: Install Trazium
         run: |
-          curl -fsSL https://github.com/Trazium/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
+          curl -fsSL https://github.com/mgp87/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
             | tar xz -C /usr/local/bin
 
       - name: Push definitions

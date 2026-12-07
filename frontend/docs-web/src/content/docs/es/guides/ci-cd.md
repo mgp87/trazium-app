@@ -11,7 +11,7 @@ Todo lo de abajo es el binario `trazium` y el runner que ya uses. Todavía no ha
 Action empaquetada y no te hace falta: la CLI es un único binario estático y la
 API que llama es la misma que pueden llamar tus propios scripts.
 
-Versión copiable de esta página: [`examples/gitops`](https://github.com/Trazium/trazium-app/tree/main/examples/gitops).
+Versión copiable de esta página: [`examples/gitops`](https://github.com/mgp87/trazium-app/tree/main/examples/gitops).
 
 ## Antes de empezar
 
@@ -34,7 +34,7 @@ configuración, así que el runner nunca escribe una credencial en disco.
 ## Instalar la CLI
 
 ```bash
-curl -fsSL https://github.com/Trazium/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
+curl -fsSL https://github.com/mgp87/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
   | tar xz -C /usr/local/bin
 trazium --version
 ```
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Instalar Trazium
         run: |
-          curl -fsSL https://github.com/Trazium/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
+          curl -fsSL https://github.com/mgp87/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
             | tar xz -C /usr/local/bin
       - name: Validar definiciones
         run: trazium validate workflows/*.yaml
@@ -105,7 +105,7 @@ jobs:
 
       - name: Instalar Trazium
         run: |
-          curl -fsSL https://github.com/Trazium/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
+          curl -fsSL https://github.com/mgp87/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
             | tar xz -C /usr/local/bin
 
       - name: Subir definiciones

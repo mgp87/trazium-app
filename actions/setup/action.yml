@@ -3,7 +3,7 @@ description: Install the Trazium CLI, verified against its published checksum.
 
 # Referenced as:
 #
-#   - uses: Trazium/trazium-app/actions/setup@v1
+#   - uses: mgp87/trazium-app/actions/setup@v1
 #     with:
 #       version: v0.1.0
 #
@@ -65,7 +65,7 @@ runs:
             exit 1 ;;
         esac
 
-        repo=Trazium/trazium-app
+        repo=mgp87/trazium-app
         if [ "$VERSION" = latest ]; then
           VERSION=$(gh release list --repo "$repo" --limit 1 \
             --json tagName --jq '.[0].tagName')

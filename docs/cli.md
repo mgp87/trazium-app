@@ -549,7 +549,7 @@ The environment outranks the file, so a pipeline does not need a login step.
 ## In GitHub Actions
 
 ```yaml
-- uses: Trazium/trazium-app/actions/setup@v1
+- uses: mgp87/trazium-app/actions/setup@v1
   with:
     token: ${{ secrets.TRAZIUM_TOKEN }}
 - run: trazium validate workflows/*.yaml

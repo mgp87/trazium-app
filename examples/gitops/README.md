@@ -10,7 +10,7 @@ tests.yaml                          a test suite: cassettes and faults
 .github/workflows/trazium.yml       validate + test on PR, deploy on merge
 ```
 
-The CLI arrives via `Trazium/trazium-app/actions/setup@v1`, which
+The CLI arrives via `mgp87/trazium-app/actions/setup@v1`, which
 downloads the release for the runner it is on and checks it against the
 checksum published beside it — so there is no vendored installer in your
 repository to go stale.
@@ -78,7 +78,7 @@ it cannot drift from what a push will accept.
 
 ## The action
 
-`Trazium/trazium-app/actions/setup@v1` is a composite action — it downloads a
+`mgp87/trazium-app/actions/setup@v1` is a composite action — it downloads a
 file, checks its hash, and puts it on `PATH`. There is no `node_modules` behind
 it, because three lines of shell do not need a supply chain.
 

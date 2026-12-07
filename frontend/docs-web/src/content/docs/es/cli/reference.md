@@ -13,7 +13,7 @@ para que puedas diseñar contra ello sin llevarte sorpresas.
 ## Instalación
 
 ```bash
-curl -fsSL https://github.com/Trazium/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
+curl -fsSL https://github.com/mgp87/trazium-app/releases/latest/download/trazium-x86_64-unknown-linux-gnu.tar.gz \
   | tar xz -C /usr/local/bin
 ```
 
